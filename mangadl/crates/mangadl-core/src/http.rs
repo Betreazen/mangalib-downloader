@@ -72,7 +72,8 @@ pub async fn request_with_retries(
     client: &reqwest::Client,
     method: reqwest::Method,
     url: &str,
-    query: Option<&HashMap<String, String>>,
+    // Пары, а не HashMap: *Lib-API требует повторяющиеся ключи (`fields[]`).
+    query: Option<&[(String, String)]>,
     headers: Option<&HashMap<String, String>>,
     limiter: Option<&Limiter>,
     policy: &RetryPolicy,

@@ -17,6 +17,17 @@ pub enum SourceStatus {
     Stub,
 }
 
+impl SourceStatus {
+    /// Строковое имя как в Python (`status: str`).
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            SourceStatus::Verified => "verified",
+            SourceStatus::Unverified => "unverified",
+            SourceStatus::Stub => "stub",
+        }
+    }
+}
+
 /// Найденный тайтл на конкретном сайте.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SearchResult {

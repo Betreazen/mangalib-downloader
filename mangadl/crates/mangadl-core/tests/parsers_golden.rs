@@ -1,0 +1,111 @@
+//! AC-2: golden-фикстуры Senkuro/*Lib (TESTING §4) — офлайн-парсер-тесты
+//! на реальных ответах API, записанных 2026-07-18.
+
+use mangadl_core::sources::{liblib, senkuro};
+
+// ---- Senkuro (GraphQL, тайтл «Берсерк») ----
+
+#[test]
+fn senkuro_parses_search_fixture() {
+    let raw = include_str!("../fixtures/senkuro/search.json");
+    let out = senkuro::parse_search(raw, 10).expect("поиск разобран");
+    assert!(!out.is_empty());
+    let first = &out[0];
+    assert_eq!(first.source_id, "senkuro");
+    assert_eq!(first.title, "Берсерк"); // RU приоритетнее EN
+    assert!(first.alt_titles.contains(&"Berserk".to_string()));
+    assert_eq!(first.url, "https://senkuro.com/manga/berserk");
+    assert!(!first.manga_id.is_empty());
+}
+
+#[test]
+fn senkuro_search_respects_limit() {
+    let raw = include_str!("../fixtures/senkuro/search.json");
+    let out = senkuro::parse_search(raw, 1).expect("поиск разобран");
+    assert_eq!(out.len(), 1);
+}
+
+#[test]
+fn senkuro_parses_chapters_fixture() {
+    let raw = include_str!("../fixtures/senkuro/chapters.json");
+    let chapters = senkuro::parse_chapters(raw).expect("главы разобраны");
+    assert_eq!(chapters.len(), 400); // Берсерк на момент записи
+    let ch = &chapters[0];
+    assert!(!ch.chapter_id.is_empty());
+    assert_eq!(ch.volume, "43");
+    assert_eq!(ch.number, "399");
+    // Ветки Senkuro в этом срезе не отдаёт.
+    assert_eq!(ch.branch_id, None);
+}
+
+#[test]
+fn senkuro_parses_pages_fixture() {
+    let raw = include_str!("../fixtures/senkuro/chapter_pages.json");
+    let pages = senkuro::parse_pages(raw).expect("страницы разобраны");
+    assert_eq!(pages.len(), 23);
+    assert_eq!(pages[0].index, 1);
+    assert!(pages[0].url.starts_with("https://"));
+}
+
+// ---- *Lib (JSON API, поиск «berserk» на site_id=1) ----
+
+#[test]
+fn liblib_parses_catalog_fixture() {
+    let raw = include_str!("../fixtures/liblib/catalog.json");
+    let out = liblib::parse_search(raw, &liblib::MANGALIB, 5).expect("каталог разобран");
+    assert_eq!(out.len(), 5); // limit из 13 найденных
+    let first = &out[0];
+    assert_eq!(first.source_id, "mangalib");
+    assert_eq!(first.manga_id, "4205--kuro-no-shoukanshi");
+    assert_eq!(first.title, "Чёрный Призыватель"); // rus_name приоритетнее
+    assert!(first.alt_titles.contains(&"Kuro no Shoukanshi".to_string()));
+    assert_eq!(
+        first.url,
+        "https://mangalib.me/ru/manga/4205--kuro-no-shoukanshi"
+    );
+    // chapters_count поиск *Lib не отдаёт — уточняется enrich'ем.
+    assert_eq!(first.chapters_count, None);
+}
+
+#[test]
+fn liblib_parses_chapters_fixture() {
+    let raw = include_str!("../fixtures/liblib/chapters.json");
+    let chapters = liblib::parse_chapters(raw, &liblib::MANGALIB).expect("главы разобраны");
+    assert_eq!(chapters.len(), 1); // Berserk Memorial — one-shot
+    let ch = &chapters[0];
+    assert_eq!(ch.chapter_id, "1/1");
+    assert_eq!((ch.volume.as_str(), ch.number.as_str()), ("1", "1"));
+    // Команда из branches[0].teams[0].name.
+    assert!(!ch.team.is_empty() && ch.team != liblib::UNSIGNED_LABEL);
+    // branch_id: null в фикстуре -> None («единственная ветка»).
+    assert_eq!(ch.branch_id, None);
+}
+
+#[test]
+fn liblib_parses_chapter_pages_fixture() {
+    let raw = include_str!("../fixtures/liblib/chapter.json");
+    let pages = liblib::parse_chapter_pages(raw, &liblib::MANGALIB).expect("страницы разобраны");
+    assert_eq!(pages.len(), 25);
+    assert_eq!(pages[0].index, 1);
+    assert_eq!(
+        pages[0].url_path,
+        "//manga/berserk-memorial/chapters/1766671/0_CK0f.jpg"
+    );
+    // Абсолютный URL собирается из CDN-сервера и относительного пути.
+    let url = liblib::build_image_url("https://img2.imglib.info", &pages[0].url_path);
+    assert_eq!(
+        url,
+        "https://img2.imglib.info/manga/berserk-memorial/chapters/1766671/0_CK0f.jpg"
+    );
+}
+
+#[test]
+fn liblib_parses_image_servers_fixture() {
+    let raw = include_str!("../fixtures/liblib/constants.json");
+    let servers = liblib::parse_image_servers(raw, 1);
+    // site_id=1: дубли схлопнуты, чужие site_ids (hentaicdn для 2) отброшены.
+    assert!(servers.contains(&"https://img2.imglib.info".to_string()));
+    assert!(!servers.iter().any(|s| s.contains("hentaicdn")));
+    let unique: std::collections::HashSet<_> = servers.iter().collect();
+    assert_eq!(unique.len(), servers.len());
+}

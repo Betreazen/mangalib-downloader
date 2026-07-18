@@ -2,6 +2,48 @@
 
 Живой лог: что сделано, что дальше. Свежее — сверху.
 
+## 2026-07-18 — Фаза 2: реестр + агрегатор + senkuro/*Lib (СДЕЛАНО; AC-2 и DoD-1 закрыты)
+
+Порт 1:1 с Python. Новые модули `mangadl-core/src/`:
+- `aggregator.rs` — порт aggregator.py: `normalize_title` (NFKD, дословно),
+  `group` (склейка по пересечению нормализованных названий), `enrich_counts`
+  (уникальные главы по (том, номер) — инвариант закреплён тестом), `best`
+  (первый максимум, как Python max). Ошибки источников изолируются и
+  возвращаются списком (аналог on_error) — один сбойный сайт не роняет поиск.
+- `registry.rs` — реестр с порядком-приоритетом как в registry.py (subset
+  Фазы 2): mangalib, senkuro, yaoilib, hentailib, ranobelib, animelib.
+- `sources/senkuro.rs` — GraphQL-адаптер; чистые `parse_search/chapters/pages`
+  + `pick_title` (RU→EN→первый) работают на сыром тексте ответа.
+- `sources/liblib.rs` — семейство *Lib: порт liblib.py + среза api.py/models.py
+  (каталог, главы с «грязными» ветками/командами, страницы с причинами пустоты
+  Unreleased/Locked/AuthRequired, imageServers с фолбэками, build_image_url,
+  нормализация Bearer-токена).
+- `tokens.rs` — tokens.json в `~/.mangalib_downloader` (тот же файл, что у
+  Python — токены переезжают без перелогина).
+- `mangadl-cli` — команды `sources` и `search <query> [--sources id1,id2]`,
+  формат вывода как у Python-CLI (для сверки паритета).
+- `http.rs`: `query` теперь пары `&[(String,String)]` — *Lib-API требует
+  повторяющиеся ключи (`fields[]`).
+
+Тесты: 48 зелёных (было 22). Порт test_aggregator.py (5 шт.) + инвариант
+уникальных глав, реестр (порядок/фильтр/switch), токены (roundtrip + грязные
+данные), senkuro pick_title/GraphQL-ошибки, liblib (токен, url, locked/
+unreleased/auth, грязные ветки) + **golden-фикстуры** с живых API 2026-07-18
+(`fixtures/senkuro/*`, `fixtures/liblib/*`: Берсерк 400 глав, Berserk Memorial,
+imageServers) — офлайн-парсер-тесты по TESTING §4.
+
+**DoD-1 (сверка с Python, 5 эталонных тайтлов, те же источники):**
+berserk (2 сайта, 1/1, best mangalib), naruto (702/700, best mangalib),
+one piece (1194/1189/15, best mangalib), атака титанов (140/14/1/0, best
+senkuro, mangalib отдал AuthRequired на обеих сторонах), тетрадь смерти
+(117/111/2, best senkuro). **Совпадение 5/5 — источники, числа, best.**
+
+`cargo fmt --check`, `clippy --workspace -D warnings`, `cargo test` — зелёные.
+Новая зависимость ядра: `unicode-normalization` (pure Rust, NFKD как в Python).
+
+Дальше — Фаза 3 (remanga/inkstory/mangahub/mangadex/shikimori/stubs) или 1b
+(AVIF/NDK spike).
+
 ## 2026-07-18 — Фаза 1: контракт + движок в mangadl-core (СДЕЛАНО; AC-1 закрыт, кроме AVIF → Фаза 1b)
 
 **Git-политика (просьба пользователя 2026-07-18): коммитить локально, на GitHub
