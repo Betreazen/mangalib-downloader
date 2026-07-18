@@ -32,3 +32,6 @@ Thumbs.db
 # Артефакты graphify и бинарные архивы
 graphify-out/
 *.rar
+
+# Claude Code: локальные разрешения этой машины
+.claude/settings.local.json
