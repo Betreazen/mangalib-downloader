@@ -1,0 +1,39 @@
+{
+  "result": "ok",
+  "response": "collection",
+  "data": [
+    {
+      "id": "801513ba-a712-498c-8f57-cae55b38cc92",
+      "type": "manga",
+      "attributes": {
+        "title": { "en": "Berserk" },
+        "altTitles": [
+          { "ja": "ベルセルク" },
+          { "ru": "Берсерк" },
+          { "ja-ro": "Berserk" },
+          {},
+          { "ko": "베르세르크" },
+          { "zh": "剑风传奇" },
+          { "es": "Berserk (ES)" }
+        ],
+        "originalLanguage": "ja",
+        "status": "ongoing"
+      },
+      "relationships": []
+    },
+    {
+      "id": "b8a3b25a-0000-4000-8000-000000000002",
+      "type": "manga",
+      "attributes": {
+        "title": { "ja-ro": "Kenpuu Denki Berserk", "ja": "剣風伝奇ベルセルク" },
+        "altTitles": [],
+        "originalLanguage": "ja",
+        "status": "completed"
+      },
+      "relationships": []
+    }
+  ],
+  "limit": 5,
+  "offset": 0,
+  "total": 2
+}

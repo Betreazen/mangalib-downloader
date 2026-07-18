@@ -82,21 +82,7 @@ pub static ANIMELIB: LibSite = LibSite {
     notes: "Аниме (видео), не манга — только метаданные/поиск.",
 };
 
-/// Python str(value): отсутствие ключа -> "", null -> "None" (да, как str(None)).
-/// Порт дословный — «грязные данные» не должны менять поведение.
-fn py_str(v: Option<&Value>) -> String {
-    match v {
-        None => String::new(),
-        Some(Value::Null) => "None".into(),
-        Some(Value::String(s)) => s.clone(),
-        Some(other) => other.to_string(),
-    }
-}
-
-/// Python `value or ""` для строковых полей: null/""/отсутствие -> "".
-fn str_or_empty(v: Option<&Value>) -> String {
-    v.and_then(Value::as_str).unwrap_or_default().to_string()
-}
+use super::{py_str, str_or_empty};
 
 /// Нормализация токена — порт из api.py: JWT не содержит пробелов, вычищаем
 /// их (частая ошибка копирования), кроме одного после "Bearer".

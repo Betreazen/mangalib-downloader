@@ -1,11 +1,13 @@
 //! mangadl-core — ядро мультисорс-загрузчика (порт `mangalib_dl/sources/`).
 //! Фаза 1: контракт (source, error) + движок (http, convert, package, storage,
 //! download). Фаза 2: реестр + агрегатор + источники senkuro/*Lib + токены.
-//! Остальные адаптеры — Фаза 3 по TZ.md.
+//! Фаза 3: остальные адаптеры (remanga/inkstory/mangadex/mangahub/shikimori,
+//! заглушки) + devtools (headless per-site прогон для test-source/doctor).
 
 pub mod aggregator;
 pub mod config;
 pub mod convert;
+pub mod devtools;
 pub mod download;
 pub mod error;
 pub mod http;

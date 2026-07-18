@@ -2,6 +2,54 @@
 
 Живой лог: что сделано, что дальше. Свежее — сверху.
 
+## 2026-07-19 — Фаза 3: все адаптеры + заглушки + test-source/doctor (СДЕЛАНО; AC-3 закрыт)
+
+Порт 1:1 с Python. Новые модули `mangadl-core/src/sources/`:
+- `remanga.rs` — JSON API: ветки по издателю, главы страницами по 100,
+  развороты (список списков) разворачиваются, Referer на картинки.
+- `inkstory.rs` — v2 API: name-словарь (ru→en→original), slug→uuid-резолв,
+  `num` (700.0→"700", 12.5→"12.5"), команды по branchId.
+- `mangadex.rs` — REST v5, **unverified** (из этой сети гео-заглушка/400):
+  фид с пагинацией по 500, команда из relationships, branch = язык.
+- `mangahub.rs` — HTML-скрапинг на `scraper` (вместо регэкспов, поведение 1:1).
+- `shikimori.rs` — meta-only (`can_download=false`), свой UA MangaAggregator/1.0.
+- `stubs.rs` — 8 заглушек из ТЗ (NotImplemented, видны в реестре).
+- Общие хелперы (`py_str`/`py_str_or_empty`/`str_or_empty`/`base_client`)
+  вынесены в `sources/mod.rs`; serde_json с `preserve_order` (порядок ключей
+  как dict в Python — «первое название» MangaDex).
+
+Реестр: полный порядок Python (19 id), статусы/notes/lang 1:1. `devtools.rs` —
+headless-прогон pipeline (SiteTestReport из TESTING §1; его же возьмёт QA-панель
+Фазы 5). CLI: `test-source <id> <query>` (JSON-отчёт + exit-код, DoD-2) и
+`doctor` (search «naruto» по всем: stub→skip, unverified→warn, exit≠0 при
+падении verified).
+
+Тесты: **70 зелёных** (было 48): golden-фикстуры с живых API 2026-07-18
+(`fixtures/remanga|inkstory|mangahub|shikimori/*`), mangadex — синтетика по
+спецификации API v5 (сеть блокирует), + порт test_parsers.py (`_num`, флаттен
+разворотов, mangahub-парсеры на синтетике, book_name). fmt/clippy/test зелёные.
+
+**Live-прогон test-source (DoD-2) и сверка с Python:**
+- remanga — полный pipeline OK (search→6 глав→40 стр→скачка, webp 105КБ).
+- senkuro — полный pipeline OK (jpg). shikimori — meta-only OK.
+- inkstory — search/chapters/pages OK; скачка отдаёт **обфусцированные байты**
+  (application/octet-stream, не картинка; Referer не помогает) — у Python
+  байт-в-байт то же → бэклог «расшифровка CDN inuko».
+- mangalib — search/chapters/pages OK; первая страница Berserk Memorial 403/404
+  на всех CDN из этой сети (Python идентично: servers[0], без Referer) —
+  разобраться на Фазе 7 (фолбэк по серверам/Referer).
+- mangahub — **сайт увёл список глав в JS** (0 глав; Python-эталон сегодня тоже
+  0) — вёрстка сменилась после верификации Python-адаптера; новый подход в
+  бэклог, порт зафиксирован 1:1.
+- mangadex — HTTP 400/гео-заглушка на этой сети (потому и unverified) — warn.
+- doctor: 10 verified ok; animelib «пустой поиск naruto» — FAIL, у Python
+  так же (особенность каталога аниме, не порта); exit-код работает.
+- Паритет `search «берсерк»` (полный прогон): группы, числа (50/50/35) и best
+  (senkuro) **идентичны Python**, включая текст ошибки mangadex.
+
+Git-политика прежняя: коммит локально, **не пушим**. Дальше — Фаза 4
+(Tauri + Svelte-фронт) или Фаза 1b-хвост не требуется (закрыт ранее).
+
 ## 2026-07-18 — Фаза 1b: spike AVIF-декода (СДЕЛАНО; AC-1b закрыт, решение зафиксировано)
 
 **Desktop — AVIF→JPEG работает.** dav1d 1.5.1 собран на этой машине из

@@ -1,12 +1,11 @@
 //! Реестр источников — порт `mangalib_dl/sources/registry.py`.
 //! Единая точка «какие сайты умеем и как их создать»; агрегатор ходит сюда
-//! и не знает про конкретные модули. Порядок = приоритет в поиске.
-//! Фаза 2: senkuro + семейство *Lib; остальные адаптеры добавит Фаза 3.
+//! и не знает про конкретные модули. Порядок = приоритет в поиске (как _ALL).
 
 use serde::Serialize;
 
 use crate::source::{MangaSource, SourceStatus};
-use crate::sources::{liblib, senkuro};
+use crate::sources::{inkstory, liblib, mangadex, mangahub, remanga, senkuro, shikimori, stubs};
 
 /// Сводка по источнику для UI/CLI — порт `source_meta()`.
 #[derive(Clone, Debug, Serialize)]
@@ -20,15 +19,14 @@ pub struct SourceMeta {
     pub notes: &'static str,
 }
 
+type MakeFn = Box<dyn Fn(Option<String>) -> Box<dyn MangaSource>>;
+
 struct Entry {
     meta: SourceMeta,
-    make: fn(Option<String>) -> Box<dyn MangaSource>,
+    make: MakeFn,
 }
 
-fn lib_entry(
-    site: &'static liblib::LibSite,
-    make: fn(Option<String>) -> Box<dyn MangaSource>,
-) -> Entry {
+fn lib_entry(site: &'static liblib::LibSite) -> Entry {
     Entry {
         meta: SourceMeta {
             id: site.id,
@@ -39,41 +37,105 @@ fn lib_entry(
             status: SourceStatus::Verified,
             notes: site.notes,
         },
-        make,
+        make: Box::new(move |t| Box::new(liblib::LibSource::new(site, t))),
     }
 }
 
-/// Все источники в порядке приоритета (относительный порядок как в Python).
+/// Все источники в порядке приоритета (порядок как в registry.py).
 fn entries() -> Vec<Entry> {
-    vec![
-        lib_entry(&liblib::MANGALIB, |t| {
-            Box::new(liblib::LibSource::new(&liblib::MANGALIB, t))
-        }),
-        Entry {
-            meta: SourceMeta {
-                id: senkuro::ID,
-                name: senkuro::NAME,
-                base_url: senkuro::BASE_URL,
-                lang: "ru",
-                can_download: true,
-                status: SourceStatus::Verified,
-                notes: "",
-            },
-            make: |t| Box::new(senkuro::SenkuroSource::new(t)),
+    let entry = |id, name, base_url, lang, can_download, status, notes, make: MakeFn| Entry {
+        meta: SourceMeta {
+            id,
+            name,
+            base_url,
+            lang,
+            can_download,
+            status,
+            notes,
         },
-        lib_entry(&liblib::YAOILIB, |t| {
-            Box::new(liblib::LibSource::new(&liblib::YAOILIB, t))
-        }),
-        lib_entry(&liblib::HENTAILIB, |t| {
-            Box::new(liblib::LibSource::new(&liblib::HENTAILIB, t))
-        }),
-        lib_entry(&liblib::RANOBELIB, |t| {
-            Box::new(liblib::LibSource::new(&liblib::RANOBELIB, t))
-        }),
-        lib_entry(&liblib::ANIMELIB, |t| {
-            Box::new(liblib::LibSource::new(&liblib::ANIMELIB, t))
-        }),
-    ]
+        make,
+    };
+    let verified = SourceStatus::Verified;
+    let mut v = vec![
+        lib_entry(&liblib::MANGALIB),
+        entry(
+            remanga::ID,
+            remanga::NAME,
+            remanga::BASE_URL,
+            "ru",
+            true,
+            verified,
+            "",
+            Box::new(|t| Box::new(remanga::ReMangaSource::new(t))),
+        ),
+        entry(
+            senkuro::ID,
+            senkuro::NAME,
+            senkuro::BASE_URL,
+            "ru",
+            true,
+            verified,
+            "",
+            Box::new(|t| Box::new(senkuro::SenkuroSource::new(t))),
+        ),
+        entry(
+            inkstory::ID,
+            inkstory::NAME,
+            inkstory::BASE_URL,
+            "ru",
+            true,
+            verified,
+            "",
+            Box::new(|t| Box::new(inkstory::InkStorySource::new(t))),
+        ),
+        entry(
+            mangahub::ID,
+            mangahub::NAME,
+            mangahub::BASE_URL,
+            "ru",
+            true,
+            verified,
+            mangahub::NOTES,
+            Box::new(|t| Box::new(mangahub::MangaHubSource::new(t))),
+        ),
+        entry(
+            mangadex::ID,
+            mangadex::NAME,
+            mangadex::BASE_URL,
+            "en",
+            true,
+            SourceStatus::Unverified,
+            mangadex::NOTES,
+            Box::new(|t| Box::new(mangadex::MangaDexSource::new(t))),
+        ),
+        lib_entry(&liblib::YAOILIB),
+        lib_entry(&liblib::HENTAILIB),
+        entry(
+            shikimori::ID,
+            shikimori::NAME,
+            shikimori::BASE_URL,
+            "ru",
+            false,
+            verified,
+            shikimori::NOTES,
+            Box::new(|t| Box::new(shikimori::ShikimoriSource::new(t))),
+        ),
+        lib_entry(&liblib::RANOBELIB),
+        lib_entry(&liblib::ANIMELIB),
+    ];
+    for meta in &stubs::STUBS {
+        v.push(entry(
+            meta.id,
+            meta.name,
+            meta.base_url,
+            "ru",
+            true,
+            SourceStatus::Stub,
+            meta.notes,
+            Box::new(move |_| Box::new(stubs::StubSource::new(meta))),
+        ));
+    }
+    v
 }
 
 /// id всех источников; `downloadable_only` — только те, откуда можно качать
@@ -106,32 +168,85 @@ mod tests {
     use super::*;
 
     #[test]
-    fn priority_order_matches_python_subset() {
-        // Относительный порядок из registry.py (без адаптеров Фазы 3).
+    fn priority_order_matches_python() {
+        // Полный порядок из registry.py (_ALL + STUB_SOURCES).
         assert_eq!(
             all_source_ids(false),
             vec![
                 "mangalib",
+                "remanga",
                 "senkuro",
+                "inkstory",
+                "mangahub",
+                "mangadex",
                 "yaoilib",
                 "hentailib",
+                "shikimori",
                 "ranobelib",
-                "animelib"
+                "animelib",
+                "readmanga",
+                "mangabuff",
+                "newmanga",
+                "desu",
+                "mangapoisk",
+                "comx",
+                "mangaplus",
+                "webtoons",
             ]
         );
     }
 
     #[test]
-    fn downloadable_only_filters_meta_sources() {
+    fn downloadable_only_filters_meta_and_stub_sources() {
         let ids = all_source_ids(true);
-        assert!(!ids.contains(&"ranobelib") && !ids.contains(&"animelib"));
-        assert!(ids.contains(&"mangalib") && ids.contains(&"senkuro"));
+        // meta-only и текстовые — вне скачивания.
+        for absent in [
+            "shikimori",
+            "ranobelib",
+            "animelib",
+            "readmanga",
+            "webtoons",
+        ] {
+            assert!(!ids.contains(&absent), "{absent} не должен качаться");
+        }
+        for present in [
+            "mangalib", "remanga", "senkuro", "inkstory", "mangahub", "mangadex",
+        ] {
+            assert!(ids.contains(&present), "{present} должен качаться");
+        }
     }
 
     #[test]
     fn create_source_switches_by_id() {
-        let src = create_source("senkuro", None).expect("senkuro есть в реестре");
-        assert_eq!(src.id(), "senkuro");
+        for (id, status) in [
+            ("senkuro", SourceStatus::Verified),
+            ("remanga", SourceStatus::Verified),
+            ("mangadex", SourceStatus::Unverified),
+            ("webtoons", SourceStatus::Stub),
+        ] {
+            let src = create_source(id, None).expect("есть в реестре");
+            assert_eq!(src.id(), id);
+            assert_eq!(src.status(), status);
+        }
         assert!(create_source("nope", None).is_none());
+    }
+
+    #[test]
+    fn statuses_for_doctor_are_correct() {
+        // AC-3: «doctor показывает верный статус по всем».
+        let metas = source_meta();
+        let stub_count = metas
+            .iter()
+            .filter(|m| m.status == SourceStatus::Stub)
+            .count();
+        assert_eq!(stub_count, 8);
+        let dex = metas.iter().find(|m| m.id == "mangadex").expect("mangadex");
+        assert_eq!(dex.status, SourceStatus::Unverified);
+        assert_eq!(dex.lang, "en");
+        let shiki = metas
+            .iter()
+            .find(|m| m.id == "shikimori")
+            .expect("shikimori");
+        assert!(!shiki.can_download);
     }
 }

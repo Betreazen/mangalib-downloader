@@ -1,0 +1,239 @@
+//! Адаптер mangadex.org — порт `mangalib_dl/sources/mangadex.py`
+//! (официальный REST API v5). Из некоторых сетей хост отдаёт HTML-заглушку
+//! (гео/прокси-блок), поэтому статус unverified — логика по спецификации API.
+//! Чистые `parse_*` принимают сырой текст ответа — тестируются на фикстурах.
+
+use async_trait::async_trait;
+use serde_json::Value;
+
+use crate::config;
+use crate::error::SourceError;
+use crate::http;
+use crate::source::{ChapterInfo, MangaSource, PageInfo, SearchResult, SourceStatus};
+
+use super::{base_client, py_str_or_empty, str_or_empty};
+
+const API: &str = "https://api.mangadex.org";
+
+pub const ID: &str = "mangadex";
+pub const NAME: &str = "MangaDex";
+pub const BASE_URL: &str = "https://mangadex.org";
+pub const NOTES: &str = "Из некоторых сетей API отдаёт HTML-заглушку; проверить на своей сети.";
+
+/// Размер страницы фида глав (limit=500 в Python).
+pub const FEED_PAGE_SIZE: usize = 500;
+
+fn parse_json(raw: &str) -> Result<Value, SourceError> {
+    serde_json::from_str(raw).map_err(|e| SourceError::Parse(NAME.into(), e.to_string()))
+}
+
+/// Разбор ответа /manga?title -> SearchResult'ы.
+/// Название: en -> первое из title -> id; альтернативы — первые значения
+/// altTitles (не больше 5, как alts[:5] в Python).
+pub fn parse_search(raw: &str, limit: usize) -> Result<Vec<SearchResult>, SourceError> {
+    let v = parse_json(raw)?;
+    let items = v
+        .get("data")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for m in items.iter().take(limit) {
+        let id = m
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| SourceError::Parse(NAME.into(), "в манге нет id".into()))?;
+        let attr = m.get("attributes").cloned().unwrap_or_default();
+        let titles = attr.get("title").and_then(Value::as_object);
+        let main = titles
+            .and_then(|t| {
+                t.get("en")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+            })
+            .or_else(|| titles.and_then(|t| t.values().next().and_then(Value::as_str)))
+            .unwrap_or(id);
+        let alts: Vec<String> = attr
+            .get("altTitles")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|a| {
+                a.as_object()
+                    .and_then(|o| o.values().next())
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .take(5)
+            .collect();
+        out.push(SearchResult {
+            source_id: ID.into(),
+            manga_id: id.into(),
+            title: main.into(),
+            alt_titles: alts,
+            url: format!("{BASE_URL}/title/{id}"),
+            ..Default::default()
+        });
+    }
+    Ok(out)
+}
+
+/// Разбор одной страницы /manga/{id}/feed -> главы.
+pub fn parse_feed(raw: &str) -> Result<Vec<ChapterInfo>, SourceError> {
+    let v = parse_json(raw)?;
+    let items = v
+        .get("data")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    items
+        .iter()
+        .map(|c| {
+            let id = c
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or_else(|| SourceError::Parse(NAME.into(), "в главе нет id".into()))?;
+            let attr = c.get("attributes").cloned().unwrap_or_default();
+            let team = c
+                .get("relationships")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .find(|rel| rel.get("type").and_then(Value::as_str) == Some("scanlation_group"))
+                .map(|rel| str_or_empty(rel.get("attributes").unwrap_or(&Value::Null).get("name")))
+                .unwrap_or_default();
+            Ok(ChapterInfo {
+                chapter_id: id.into(),
+                volume: py_str_or_empty(attr.get("volume")),
+                number: py_str_or_empty(attr.get("chapter")),
+                name: str_or_empty(attr.get("title")).trim().to_string(),
+                team,
+                branch_id: attr
+                    .get("translatedLanguage")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+            })
+        })
+        .collect()
+}
+
+/// Разбор /at-home/server/{id} -> абсолютные URL страниц.
+pub fn parse_at_home(raw: &str) -> Result<Vec<PageInfo>, SourceError> {
+    let v = parse_json(raw)?;
+    let base = v
+        .get("baseUrl")
+        .and_then(Value::as_str)
+        .ok_or_else(|| SourceError::Parse(NAME.into(), "нет baseUrl".into()))?;
+    let ch = v.get("chapter").cloned().unwrap_or_default();
+    let hash = ch
+        .get("hash")
+        .and_then(Value::as_str)
+        .ok_or_else(|| SourceError::Parse(NAME.into(), "нет hash главы".into()))?;
+    Ok(ch
+        .get("data")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter_map(|(i, f)| {
+            let fname = f.as_str()?;
+            Some(PageInfo {
+                index: (i + 1) as u32,
+                url: format!("{base}/data/{hash}/{fname}"),
+                ..Default::default()
+            })
+        })
+        .collect())
+}
+
+pub struct MangaDexSource {
+    client: reqwest::Client,
+    policy: http::RetryPolicy,
+}
+
+impl MangaDexSource {
+    pub fn new(token: Option<String>) -> Self {
+        Self {
+            client: base_client(config::USER_AGENT, token.as_deref()),
+            policy: http::RetryPolicy::default(),
+        }
+    }
+
+    async fn get_text(&self, url: &str, query: &[(String, String)]) -> Result<String, SourceError> {
+        let resp = http::request_with_retries(
+            &self.client,
+            reqwest::Method::GET,
+            url,
+            Some(query),
+            None,
+            None,
+            &self.policy,
+        )
+        .await?;
+        resp.text()
+            .await
+            .map_err(|e| SourceError::Http(NAME.into(), format!("запрос не удался: {url} :: {e}")))
+    }
+}
+
+#[async_trait]
+impl MangaSource for MangaDexSource {
+    fn id(&self) -> &'static str {
+        ID
+    }
+    fn name(&self) -> &'static str {
+        NAME
+    }
+    fn base_url(&self) -> &'static str {
+        BASE_URL
+    }
+    fn status(&self) -> SourceStatus {
+        SourceStatus::Unverified
+    }
+
+    async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchResult>, SourceError> {
+        let q = vec![
+            ("title".to_string(), query.to_string()),
+            ("limit".to_string(), limit.min(10).to_string()),
+        ];
+        let raw = self.get_text(&format!("{API}/manga"), &q).await?;
+        parse_search(&raw, limit)
+    }
+
+    async fn get_chapters(&self, manga_id: &str) -> Result<Vec<ChapterInfo>, SourceError> {
+        let mut out = Vec::new();
+        let mut offset: usize = 0;
+        loop {
+            let q = vec![
+                ("limit".to_string(), FEED_PAGE_SIZE.to_string()),
+                ("offset".to_string(), offset.to_string()),
+                ("translatedLanguage[]".to_string(), "ru".to_string()),
+                ("translatedLanguage[]".to_string(), "en".to_string()),
+                ("order[chapter]".to_string(), "asc".to_string()),
+                ("includes[]".to_string(), "scanlation_group".to_string()),
+            ];
+            let raw = self
+                .get_text(&format!("{API}/manga/{manga_id}/feed"), &q)
+                .await?;
+            let chunk = parse_feed(&raw)?;
+            let n = chunk.len();
+            out.extend(chunk);
+            if n < FEED_PAGE_SIZE {
+                break;
+            }
+            offset += FEED_PAGE_SIZE;
+        }
+        Ok(out)
+    }
+
+    async fn get_pages(
+        &self,
+        _manga_id: &str,
+        chapter: &ChapterInfo,
+    ) -> Result<Vec<PageInfo>, SourceError> {
+        let raw = self
+            .get_text(&format!("{API}/at-home/server/{}", chapter.chapter_id), &[])
+            .await?;
+        parse_at_home(&raw)
+    }
+}

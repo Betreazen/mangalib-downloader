@@ -1,0 +1,9 @@
+{
+  "result": "ok",
+  "baseUrl": "https://uploads.mangadex.org",
+  "chapter": {
+    "hash": "3303dd03ac8d27452cce3f2a882e94b2",
+    "data": ["1-abc.png", "2-def.png", "3-ghi.png"],
+    "dataSaver": ["1-abc.jpg", "2-def.jpg", "3-ghi.jpg"]
+  }
+}

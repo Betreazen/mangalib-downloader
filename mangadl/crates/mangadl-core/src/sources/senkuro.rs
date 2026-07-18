@@ -24,15 +24,7 @@ pub const ID: &str = "senkuro";
 pub const NAME: &str = "Senkuro";
 pub const BASE_URL: &str = "https://senkuro.com";
 
-/// str(x or "") из Python: null/0/"" -> "", число -> его строка.
-fn py_str_or_empty(v: Option<&Value>) -> String {
-    match v {
-        None | Some(Value::Null) => String::new(),
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Number(n)) if n.as_f64() == Some(0.0) => String::new(),
-        Some(other) => other.to_string(),
-    }
-}
+use super::py_str_or_empty;
 
 /// Разбор GraphQL-конверта: ошибки -> SourceError, иначе поле data.
 fn gql_data(raw: &str) -> Result<Value, SourceError> {

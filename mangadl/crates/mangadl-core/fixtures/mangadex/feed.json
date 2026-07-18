@@ -1,0 +1,40 @@
+{
+  "result": "ok",
+  "response": "collection",
+  "data": [
+    {
+      "id": "3f0ad3a1-0000-4000-8000-000000000101",
+      "type": "chapter",
+      "attributes": {
+        "volume": "1",
+        "chapter": "1",
+        "title": "The Black Swordsman",
+        "translatedLanguage": "en",
+        "pages": 25
+      },
+      "relationships": [
+        { "id": "u-1", "type": "user" },
+        {
+          "id": "g-1",
+          "type": "scanlation_group",
+          "attributes": { "name": "Evil Genius" }
+        }
+      ]
+    },
+    {
+      "id": "3f0ad3a1-0000-4000-8000-000000000102",
+      "type": "chapter",
+      "attributes": {
+        "volume": null,
+        "chapter": "2",
+        "title": null,
+        "translatedLanguage": "ru",
+        "pages": 20
+      },
+      "relationships": []
+    }
+  ],
+  "limit": 500,
+  "offset": 0,
+  "total": 2
+}
