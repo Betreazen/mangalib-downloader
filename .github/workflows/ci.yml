@@ -31,6 +31,11 @@ jobs:
         run: cargo build --workspace
       - name: test
         run: cargo test --workspace
+      # AC-1b: AVIF→JPEG (dav1d) — гоняем на Linux, где dav1d ставится из apt.
+      - name: test avif (dav1d)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q libdav1d-dev
+          cargo test -p mangadl-core --features avif
 
   # AC-1: ядро обязано собираться под Android (изоляция от desktop-API).
   android-core:

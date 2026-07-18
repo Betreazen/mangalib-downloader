@@ -2,6 +2,27 @@
 
 Живой лог: что сделано, что дальше. Свежее — сверху.
 
+## 2026-07-18 — Фаза 1b: spike AVIF-декода (СДЕЛАНО; AC-1b закрыт, решение зафиксировано)
+
+**Desktop — AVIF→JPEG работает.** dav1d 1.5.1 собран на этой машине из
+исходников под MSVC (pip meson+ninja, `-Denable_asm=false` — nasm не нужен,
+static). Подключение к `dav1d-sys` без pkg-config — env-переопределения
+`system_deps` (`SYSTEM_DEPS_DAV1D_*`). Тест `avif_converts_to_valid_jpeg`
+(ravif-энкод → dav1d-декод → JPEG) — **зелёный на Windows**. Рецепт:
+`docs/AVIF-BUILD.md`. Хвост AC-1 «AVIF→JPEG на эталонной картинке» закрыт.
+
+**Android — зафиксирован fallback** (ARCHITECTURE §11.2 обновлён): хранить
+оригинал AVIF без конвертации; конвертация остаётся опцией фичи `avif`
+(вернёмся на Фазе 7, если соберём dav1d под NDK — meson-кросфайл, не блокер).
+Фича `avif` по умолчанию выключена: обычная сборка/тесты без C-зависимостей.
+
+CI: в job `rust` добавлен шаг `test avif (dav1d)` — на ubuntu dav1d из apt
+(`libdav1d-dev`), `cargo test -p mangadl-core --features avif`. Подтвердится
+следующим push (сейчас пушить нельзя — политика «коммитим локально»).
+
+**Итог: Фазы 0, 1, 1b, 2 закрыты полностью.** Дальше — Фаза 3 (remanga/
+inkstory/mangahub/mangadex/shikimori/stubs пачками, каждый с parse_* и фикстурой).
+
 ## 2026-07-18 — Фаза 2: реестр + агрегатор + senkuro/*Lib (СДЕЛАНО; AC-2 и DoD-1 закрыты)
 
 Порт 1:1 с Python. Новые модули `mangadl-core/src/`:
