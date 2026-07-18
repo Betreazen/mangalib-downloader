@@ -2,7 +2,10 @@
 
 Живой лог: что сделано, что дальше. Свежее — сверху.
 
-## 2026-07-18 — Фаза 1: контракт + движок в mangadl-core (СДЕЛАНО, AC-1 почти весь зелёный)
+## 2026-07-18 — Фаза 1: контракт + движок в mangadl-core (СДЕЛАНО; AC-1 закрыт, кроме AVIF → Фаза 1b)
+
+**Git-политика (просьба пользователя 2026-07-18): коммитить локально, на GitHub
+пока НЕ пушить** (последний push с Фазой 1 уже ушёл и CI по нему зелёный).
 
 Порт ядра 1:1 с Python (паритет прежде красоты). Новые модули `mangadl-core/src/`:
 - `source.rs` — трейт `MangaSource` + DTO `SearchResult/ChapterInfo/PageInfo`
@@ -34,10 +37,9 @@ detect_ext на magic-байтах, PNG/WebP→JPEG валидный, скачк
 - [ ] AVIF→JPEG: код готов (`to_jpeg` формат-агностичен), тест за фичей `avif`,
   но dav1d на этой машине не собран (нет pkg-config/системной либы) — это ровно
   spike Фазы 1b. reqwest 0.13: фича `query` нужна для `.query()` (добавлена).
-- [ ] Android-изоляция: локально нет NDK; в CI добавлен job `android-core`
-  (`cargo check -p mangadl-core --target aarch64-linux-android`) — подтвердится
-  первым push. Риск: aws-lc-sys (rustls) под NDK; если упрётся — сменить
-  TLS-провайдер на ring.
+- [x] Android-изоляция: **подтверждена CI 2026-07-18** — job `android-core`
+  (`cargo check -p mangadl-core --target aarch64-linux-android`) зелёный
+  (run 29658378711). aws-lc-sys под NDK собрался, TLS менять не нужно.
 - ponytail: backon в ретраях не используется (ручной цикл = построчный паритет
   с Python); get_json/get_text-обёртки появятся с первым источником (Фаза 2).
 
