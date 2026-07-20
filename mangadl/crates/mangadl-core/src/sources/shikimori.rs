@@ -106,6 +106,7 @@ impl MangaSource for ShikimoriSource {
             .text()
             .await
             .map_err(|e| SourceError::Http(NAME.into(), format!("запрос не удался :: {e}")))?;
+        crate::record::tap(&format!("{API}/mangas"), &raw);
         parse_search(&raw, limit)
     }
 

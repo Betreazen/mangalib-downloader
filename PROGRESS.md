@@ -2,6 +2,63 @@
 
 Живой лог: что сделано, что дальше. Свежее — сверху.
 
+## 2026-07-20 — Фаза 5: dev-инструменты тестирования (СДЕЛАНО; AC-5 закрыт)
+
+Сделана раньше Фазы 4 по явной просьбе; для QA-панели поднят минимальный
+Tauri+Svelte-каркас (он же станет основой Фазы 4 — основной UI туда доложится).
+
+**Ядро (`mangadl-core`):**
+- `record.rs` — запись сырых ответов API: адаптеры «капают» тела в глобальный
+  приёмник (tap в `get_text` всех 7 адаптеров), команда складывает их в
+  `fixtures/<source>/recorded/NN-<slug>.<ext>` (существующие golden не трогает).
+- `devtools.rs` расширен: `TestOpts` (stop_after=search|chapters|pages|download —
+  точечные шаги TESTING §1), `first_page_preview_b64` (PNG-миниатюра ≤240px,
+  b64 — видно, что скачалась картинка), `run_doctor` перенесён из CLI в ядро
+  (общий для CLI и GUI-вкладки), `record_site` (прогон + запись фикстур).
+- Новая зависимость: `base64` (превью).
+
+**CLI (`mangadl-cli`), TESTING §3:**
+- `test-all [query] [--verified-only]` — pipeline по всем: stub→skip,
+  unverified→warn, exit≠0 только по verified; сводка с пометками шагов
+  (search✓ chapters✓ …). Запрос по умолчанию «берсерк».
+- `record <id> <query>` — фикстуры с живого API + отчёт.
+- Live-смоук `tests/live_smoke.rs`: полный pipeline всех verified — только при
+  `MANGADL_LIVE=1` (env-вариант гейта из TESTING §3), иначе skip.
+
+**Tauri-оболочка (`mangadl-tauri`) + Svelte-фронт (`mangadl/ui`):**
+- Tauri 2 (окно 1100×780, bundle выключен, иконка-заглушка icons/icon.ico);
+  фронт: Vite + Svelte 5, сборка `ui/dist` вшивается в бинарь
+  (`npm --prefix ui run build` перед cargo build).
+- IPC: `app_bootstrap` (режим, наличие devtools, реестр источников) +
+  за фичей `devtools`: `dev_run_site_test(source_id, query, use_token, opts)`,
+  `dev_record`, `dev_doctor`. Релиз без панели: `--no-default-features`
+  (проверено, компилируется). Грабля: pub-команда в корне lib.rs ловит E0255
+  (дубль macro_export) — команды приватные, логика в pub-функциях.
+- QA-панель (TESTING §1): switcher источника, запрос, «с токеном», Run full
+  pipeline / Search only / Chapters only / Pages only, тайминги шагов, счётчики,
+  URL страниц, превью первой страницы, ветки, «Save as fixture»; вкладка
+  «Здоровье источников» (doctor). Включение: `MANGADL_MODE=site-test` /
+  `--mode site-test` / хоткей Ctrl+Shift+D (в сборке с devtools).
+- IPC-контракт тесты (TESTING §6): 5 тестов формы JSON (SiteTestReport,
+  TestOpts, DoctorRow, Bootstrap, RecordResponse) — фронт и ядро не разъедутся.
+
+**CI:** PR-гейт собирает и тестирует весь workspace (добавлены webkit2gtk-деп-ы
+Linux + node/npm-сборка ui). Новый `nightly.yml`: матрица test-source по
+10 сайтам (свой запрос на сайт) + doctor, по cron 03:00 UTC и вручную;
+падение сайта — сигнал, не блок PR.
+
+**Проверено:** fmt/clippy/`cargo test --workspace` зелёные (82 теста);
+`record senkuro берсерк` → 3 файла в fixtures/senkuro/recorded/ (удалены после
+проверки); окно в `MANGADL_MODE=site-test` поднимается и живёт (smoke, закрыто
+принудительно); `test-all --verified-only` вживую: remanga/senkuro/inkstory —
+полный pipeline ✓, shikimori/ranobelib ✓ (свои ограничения), FAIL'ы — ровно
+известные с Фазы 3 (mangalib CDN 403 на Berserk Memorial → Фаза 7; mangahub
+главы в JS → бэклог; yaoilib/animelib — запроса нет в каталоге; hentailib —
+18+ без токена). Ручной клик-тур по панели за пользователем.
+
+Git-политика прежняя: коммит локально, **не пушим**. Дальше — Фаза 4
+(основной UI на уже поднятом каркасе) или Фаза 6 (токены).
+
 ## 2026-07-19 — Фаза 3: все адаптеры + заглушки + test-source/doctor (СДЕЛАНО; AC-3 закрыт)
 
 Порт 1:1 с Python. Новые модули `mangadl-core/src/sources/`:

@@ -1,11 +1,9 @@
 //! mangadl-cli — порт `mangalib_dl/sources/cli.py` (Фаза 2: sources + search;
-//! Фаза 3: test-source + doctor; download и test-all/record — Фазы 4–5).
+//! Фаза 3: test-source + doctor; Фаза 5: test-all + record; download — Фаза 7).
 //! Формат вывода повторяет Python-CLI — так сверяется паритет DoD-1.
 
-use std::time::Instant;
-
 use mangadl_core::registry;
-use mangadl_core::{devtools, tokens, AggregatedTitle, Aggregator, SourceStatus};
+use mangadl_core::{devtools, record, tokens, AggregatedTitle, Aggregator, SourceStatus};
 
 fn print_errors(errors: &[(String, String)]) {
     for (sid, msg) in errors {
@@ -88,7 +86,8 @@ async fn cmd_search(query: &str, source_ids: Option<&[String]>) {
 /// Полный pipeline одного сайта, отчёт JSON'ом, exit-код (TESTING §3, DoD-2).
 async fn cmd_test_source(source_id: &str, query: &str) -> i32 {
     let token = tokens::load_tokens().get(source_id).cloned();
-    let report = devtools::run_site_test(source_id, query, token).await;
+    let report =
+        devtools::run_site_test(source_id, query, token, devtools::TestOpts::default()).await;
     println!(
         "{}",
         serde_json::to_string_pretty(&report).expect("отчёт сериализуется")
@@ -96,43 +95,105 @@ async fn cmd_test_source(source_id: &str, query: &str) -> i32 {
     i32::from(!report.is_ok())
 }
 
+/// Pipeline по всем источникам, сводка + exit-код (TESTING §3 `test-all`).
+/// stub -> skip; падение unverified -> warn; exit ≠ 0 только по verified.
+async fn cmd_test_all(query: &str, verified_only: bool) -> i32 {
+    let all_tokens = tokens::load_tokens();
+    let mut verified_failed = false;
+    println!("{:<12} {:<10} {:>5}  ИТОГ", "ID", "СТАТУС", "ШАГИ");
+    for m in registry::source_meta() {
+        if m.status == SourceStatus::Stub || (verified_only && m.status != SourceStatus::Verified) {
+            continue;
+        }
+        let token = all_tokens.get(m.id).cloned();
+        let report =
+            devtools::run_site_test(m.id, query, token, devtools::TestOpts::default()).await;
+        let steps: Vec<String> = report
+            .steps
+            .iter()
+            .map(|s| format!("{}{}", s.name, if s.ok { "✓" } else { "✗" }))
+            .collect();
+        let outcome = if report.is_ok() {
+            "ok".to_string()
+        } else {
+            let err = report.error.as_deref().unwrap_or("не ок");
+            let short: String = err.chars().take(80).collect();
+            if m.status == SourceStatus::Verified {
+                verified_failed = true;
+                format!("FAIL: {short}")
+            } else {
+                format!("warn: {short}")
+            }
+        };
+        println!(
+            "{:<12} {:<10} {:>5}  {outcome}",
+            m.id,
+            m.status.as_str(),
+            steps.len()
+        );
+        if !steps.is_empty() {
+            println!("{:<12} └ {}", "", steps.join(" "));
+        }
+    }
+    i32::from(verified_failed)
+}
+
+/// Записать сырые ответы pipeline в фикстуры (TESTING §3 `record`).
+async fn cmd_record(source_id: &str, query: &str) -> i32 {
+    let token = tokens::load_tokens().get(source_id).cloned();
+    let dir = record::default_fixtures_dir();
+    let (report, saved) = devtools::record_site(source_id, query, token, &dir).await;
+    match saved {
+        Ok(paths) if paths.is_empty() => {
+            eprintln!("Ответов не записано (источник не ходил через get_text?)");
+        }
+        Ok(paths) => {
+            println!("Записано файлов: {}", paths.len());
+            for p in paths {
+                println!("  {}", p.display());
+            }
+        }
+        Err(e) => {
+            eprintln!("Ошибка записи фикстур: {e}");
+            return 1;
+        }
+    }
+    i32::from(!report.is_ok())
+}
+
 /// Health-чек всех источников лёгким поиском (TESTING §2).
 /// stub -> skip, unverified -> warn; exit ≠ 0, если упал verified.
 async fn cmd_doctor() -> i32 {
-    let all_tokens = tokens::load_tokens();
-    let mut verified_failed = false;
+    let rows = devtools::run_doctor(&tokens::load_tokens(), "naruto").await;
     println!("{:<12} {:<10} {:>6}  РЕЗУЛЬТАТ", "ID", "СТАТУС", "МС");
-    for m in registry::source_meta() {
-        if m.status == SourceStatus::Stub {
-            println!("{:<12} {:<10} {:>6}  skip (заглушка)", m.id, "stub", "—");
-            continue;
-        }
-        let src = registry::create_source(m.id, all_tokens.get(m.id).cloned())
-            .expect("id из реестра создаётся");
-        let started = Instant::now();
-        let outcome = match src.search("naruto", 1).await {
-            Ok(r) if !r.is_empty() => Ok(format!("ok ({} тайтл)", r.len())),
-            Ok(_) => Err("пустой ответ поиска".to_string()),
-            Err(e) => Err(e.to_string()),
-        };
-        let ms = started.elapsed().as_millis();
-        match outcome {
-            Ok(msg) => println!("{:<12} {:<10} {:>6}  {msg}", m.id, m.status.as_str(), ms),
-            Err(msg) => {
-                let short: String = msg.chars().take(100).collect();
-                let mark = if m.status == SourceStatus::Verified {
-                    verified_failed = true;
-                    "FAIL"
-                } else {
-                    "warn"
-                };
-                println!(
-                    "{:<12} {:<10} {:>6}  {mark}: {short}",
-                    m.id,
-                    m.status.as_str(),
-                    ms
-                );
-            }
+    let mut verified_failed = false;
+    for r in &rows {
+        verified_failed |= r.verified_failure;
+        if r.skipped {
+            println!(
+                "{:<12} {:<10} {:>6}  {}",
+                r.id,
+                r.status.as_str(),
+                "—",
+                r.message
+            );
+        } else if r.ok {
+            println!(
+                "{:<12} {:<10} {:>6}  {}",
+                r.id,
+                r.status.as_str(),
+                r.ms,
+                r.message
+            );
+        } else {
+            let mark = if r.verified_failure { "FAIL" } else { "warn" };
+            println!(
+                "{:<12} {:<10} {:>6}  {mark}: {}",
+                r.id,
+                r.status.as_str(),
+                r.ms,
+                r.message
+            );
         }
     }
     i32::from(verified_failed)
@@ -155,11 +216,25 @@ async fn main() {
         Some("test-source") if args.len() >= 3 => {
             std::process::exit(cmd_test_source(&args[1], &args[2]).await);
         }
+        Some("test-all") => {
+            let verified_only = args.iter().any(|a| a == "--verified-only");
+            let query = args
+                .iter()
+                .skip(1)
+                .find(|a| !a.starts_with("--"))
+                .map(String::as_str)
+                .unwrap_or("берсерк");
+            std::process::exit(cmd_test_all(query, verified_only).await);
+        }
+        Some("record") if args.len() >= 3 => {
+            std::process::exit(cmd_record(&args[1], &args[2]).await);
+        }
         Some("doctor") => std::process::exit(cmd_doctor().await),
         _ => {
             eprintln!(
                 "usage: mangadl-cli sources | search <query> [--sources id1,id2] \
-                 | test-source <id> <query> | doctor"
+                 | test-source <id> <query> | test-all [query] [--verified-only] \
+                 | record <id> <query> | doctor"
             );
             std::process::exit(2);
         }

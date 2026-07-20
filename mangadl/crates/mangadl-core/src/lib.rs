@@ -12,6 +12,7 @@ pub mod download;
 pub mod error;
 pub mod http;
 pub mod package;
+pub mod record;
 pub mod registry;
 pub mod source;
 pub mod sources;

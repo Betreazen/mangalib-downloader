@@ -193,9 +193,11 @@ impl ReMangaSource {
             &self.policy,
         )
         .await?;
-        resp.text()
-            .await
-            .map_err(|e| SourceError::Http(NAME.into(), format!("запрос не удался: {url} :: {e}")))
+        let text = resp.text().await.map_err(|e| {
+            SourceError::Http(NAME.into(), format!("запрос не удался: {url} :: {e}"))
+        })?;
+        crate::record::tap(url, &text);
+        Ok(text)
     }
 }
 

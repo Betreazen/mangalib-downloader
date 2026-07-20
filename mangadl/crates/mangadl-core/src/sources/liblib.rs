@@ -386,9 +386,12 @@ impl LibSource {
             &self.policy,
         )
         .await?;
-        resp.text()
+        let text = resp
+            .text()
             .await
-            .map_err(|e| SourceError::Http(url.into(), format!("Запрос не удался :: {e}")))
+            .map_err(|e| SourceError::Http(url.into(), format!("Запрос не удался :: {e}")))?;
+        crate::record::tap(url, &text);
+        Ok(text)
     }
 
     async fn image_servers(&self) -> &[String] {

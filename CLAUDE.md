@@ -10,7 +10,7 @@
 
 ## Карта кода
 
-```
+```text
 mangalib_dl/
   api.py            MangaLib-клиент (переиспользуется семейством *Lib через api_base/site_id)
   models.py         Chapter/Branch/Manga/Page (MangaLib)
@@ -30,6 +30,11 @@ mangalib_dl/
     token_store.py  tokens.json в конфиг-папке (не в репозитории)
     liblib/remanga/senkuro/inkstory/mangahub/mangadex/shikimori.py — адаптеры
     stubs.py        Сайты из ТЗ без адаптера (видны, но поднимают SourceError)
+mangadl/            ← Rust/Tauri-миграция (спека spec/migration-tauri-rust)
+  crates/mangadl-core   ядро: источники, агрегатор, http, devtools, record
+  crates/mangadl-cli    sources|search|test-source|test-all|record|doctor
+  crates/mangadl-tauri  оболочка Tauri 2: QA-панель (фича devtools; UI — Фаза 4)
+  ui/                   Svelte-фронт (Vite; сборка вшивается в бинарь)
 ```
 
 ## Как запускать
@@ -43,6 +48,12 @@ python -m mangalib_dl.sources.token_window           # захват токено
 
 # тесты
 python -m pytest tests/ -q
+
+# Rust-миграция (из mangadl/): офлайн-тесты и QA-инструменты
+cargo test --workspace                      # PR-гейт (сеть не нужна)
+cargo run -p mangadl-cli -- doctor          # health-чек всех сайтов (live)
+cargo run -p mangadl-cli -- test-all --verified-only   # pipeline по всем (live)
+# QA-окно: npm --prefix ui run build; $env:MANGADL_MODE="site-test"; cargo run -p mangadl-tauri
 
 # старый MangaLib UI (без изменений)
 python app.py

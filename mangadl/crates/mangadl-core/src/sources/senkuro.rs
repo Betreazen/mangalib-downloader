@@ -221,9 +221,11 @@ impl SenkuroSource {
                 ),
             ));
         }
-        resp.text()
-            .await
-            .map_err(|e| SourceError::Http(NAME.into(), format!("GraphQL запрос не удался :: {e}")))
+        let text = resp.text().await.map_err(|e| {
+            SourceError::Http(NAME.into(), format!("GraphQL запрос не удался :: {e}"))
+        })?;
+        crate::record::tap(GQL, &text);
+        Ok(text)
     }
 }
 

@@ -1,0 +1,115 @@
+//! IPC-слой Tauri (ARCHITECTURE §8, срез Фазы 5): bootstrap приложения +
+//! dev-команды QA-панели за фичей `devtools` (TESTING §1–2). Логика — в
+//! mangadl-core (devtools), здесь только тонкие обёртки под invoke.
+
+use mangadl_core::registry;
+use serde::Serialize;
+
+#[cfg(feature = "devtools")]
+pub use dev::RecordResponse;
+
+/// Стартовые данные фронта: режим запуска, наличие devtools, реестр источников.
+#[derive(Serialize)]
+pub struct Bootstrap {
+    pub mode: String,
+    pub devtools: bool,
+    pub sources: Vec<registry::SourceMeta>,
+}
+
+/// Режим запуска: `--mode site-test` или env `MANGADL_MODE=site-test`
+/// (TESTING §1 «режим запуска»).
+fn launch_mode() -> String {
+    std::env::args()
+        .skip_while(|a| a != "--mode")
+        .nth(1)
+        .or_else(|| std::env::var("MANGADL_MODE").ok())
+        .unwrap_or_default()
+}
+
+/// Логика bootstrap отдельно от команды — её проверяет IPC-контракт-тест.
+pub fn bootstrap_data() -> Bootstrap {
+    Bootstrap {
+        mode: launch_mode(),
+        devtools: cfg!(feature = "devtools"),
+        sources: registry::source_meta(),
+    }
+}
+
+// Команда приватная: pub-команда в корне lib.rs дублирует свой macro_export (E0255).
+#[tauri::command]
+fn app_bootstrap() -> Bootstrap {
+    bootstrap_data()
+}
+
+#[cfg(feature = "devtools")]
+mod dev {
+    use mangadl_core::{devtools, record, tokens};
+    use serde::Serialize;
+
+    fn token_for(source_id: &str, use_token: bool) -> Option<String> {
+        use_token
+            .then(|| tokens::load_tokens().get(source_id).cloned())
+            .flatten()
+    }
+
+    /// Headless-прогон pipeline источника — то же, что CLI `test-source`.
+    #[tauri::command]
+    pub async fn dev_run_site_test(
+        source_id: String,
+        query: String,
+        use_token: bool,
+        opts: devtools::TestOpts,
+    ) -> devtools::SiteTestReport {
+        devtools::run_site_test(&source_id, &query, token_for(&source_id, use_token), opts).await
+    }
+
+    /// Ответ «Save as fixture»: отчёт прогона + пути записанных файлов.
+    #[derive(Serialize)]
+    pub struct RecordResponse {
+        pub report: devtools::SiteTestReport,
+        pub saved: Vec<String>,
+        pub error: Option<String>,
+    }
+
+    #[tauri::command]
+    pub async fn dev_record(source_id: String, query: String, use_token: bool) -> RecordResponse {
+        let dir = record::default_fixtures_dir();
+        let (report, saved) =
+            devtools::record_site(&source_id, &query, token_for(&source_id, use_token), &dir).await;
+        match saved {
+            Ok(paths) => RecordResponse {
+                report,
+                saved: paths.iter().map(|p| p.display().to_string()).collect(),
+                error: None,
+            },
+            Err(e) => RecordResponse {
+                report,
+                saved: Vec::new(),
+                error: Some(format!("ошибка записи фикстур: {e}")),
+            },
+        }
+    }
+
+    /// Вкладка «Здоровье источников» — то же, что CLI `doctor`.
+    #[tauri::command]
+    pub async fn dev_doctor() -> Vec<devtools::DoctorRow> {
+        devtools::run_doctor(&tokens::load_tokens(), "naruto").await
+    }
+}
+
+/// Собрать и запустить приложение (вызывается из main).
+pub fn run() {
+    let builder = tauri::Builder::default();
+    #[cfg(feature = "devtools")]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        app_bootstrap,
+        dev::dev_run_site_test,
+        dev::dev_record,
+        dev::dev_doctor
+    ]);
+    #[cfg(not(feature = "devtools"))]
+    let builder = builder.invoke_handler(tauri::generate_handler![app_bootstrap]);
+    builder
+        .run(tauri::generate_context!())
+        .expect("Tauri-приложение запускается");
+}

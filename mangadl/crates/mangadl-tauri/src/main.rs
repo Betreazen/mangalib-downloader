@@ -1,5 +1,8 @@
-//! mangadl-tauri — каркас (Фаза 0). Оболочка Tauri 2 + IPC-команды — Фаза 4.
+//! mangadl-tauri — окно приложения. Фаза 5: QA-панель тестирования источников;
+//! основной UI загрузчика — Фаза 4.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    println!("mangadl-tauri: каркас Фазы 0 — оболочка Tauri появится в Фазе 4");
+    mangadl_tauri::run()
 }

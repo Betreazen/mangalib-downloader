@@ -1,18 +1,23 @@
-//! Dev-инструменты тестирования источников (TESTING §1–3, срез Фазы 3):
+//! Dev-инструменты тестирования источников (TESTING §1–3):
 //! headless-прогон полного pipeline одного сайта —
 //! search → get_chapters → get_pages → скачка первой страницы.
-//! CLI-команда `test-source` печатает отчёт; QA-панель Фазы 5 переиспользует
-//! те же SiteTestReport/run_site_test через IPC.
+//! Фаза 5: точечные шаги (Search/Chapters/Pages only), превью первой страницы,
+//! doctor и запись фикстур — общие для CLI (test-source/test-all/record/doctor)
+//! и QA-панели Tauri (IPC `dev_*`).
 
+use std::collections::HashMap;
+use std::path::PathBuf;
 use std::time::Instant;
 
-use serde::Serialize;
+use base64::Engine;
+use serde::{Deserialize, Serialize};
 
 use crate::convert;
 use crate::error::SourceError;
 use crate::http;
+use crate::record;
 use crate::registry;
-use crate::source::PageInfo;
+use crate::source::{PageInfo, SourceStatus};
 
 /// Итог одного шага pipeline.
 #[derive(Debug, Serialize)]
@@ -23,7 +28,28 @@ pub struct StepResult {
     pub detail: String,
 }
 
-/// Отчёт per-site прогона (TESTING §1; поля превью добавит Фаза 5).
+/// До какого шага гнать pipeline («Search only / Chapters only / Pages only»
+/// из TESTING §1); по умолчанию — полный прогон со скачкой.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopAfter {
+    Search,
+    Chapters,
+    Pages,
+    #[default]
+    Download,
+}
+
+/// Опции прогона (IPC `dev_run_site_test(source_id, query, opts)`).
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct TestOpts {
+    pub stop_after: StopAfter,
+    /// Собрать base64-превью первой скачанной страницы (для QA-панели).
+    pub preview: bool,
+}
+
+/// Отчёт per-site прогона (TESTING §1).
 #[derive(Debug, Serialize)]
 pub struct SiteTestReport {
     pub source_id: String,
@@ -32,6 +58,8 @@ pub struct SiteTestReport {
     pub chapters_found: usize,
     pub pages_found: usize,
     pub sample_page_urls: Vec<String>,
+    /// Маленький PNG для UI — видно, что скачалась картинка, а не заглушка.
+    pub first_page_preview_b64: Option<String>,
     pub detected_format: Option<String>,
     pub branches: Vec<String>,
     pub error: Option<String>,
@@ -46,6 +74,7 @@ impl SiteTestReport {
             chapters_found: 0,
             pages_found: 0,
             sample_page_urls: Vec::new(),
+            first_page_preview_b64: None,
             detected_format: None,
             branches: Vec::new(),
             error: None,
@@ -92,8 +121,26 @@ async fn download_page(page: &PageInfo) -> Result<Vec<u8>, SourceError> {
     Ok(bytes.to_vec())
 }
 
-/// Полный pipeline одного источника на эталонном запросе (DoD-2).
-pub async fn run_site_test(source_id: &str, query: &str, token: Option<String>) -> SiteTestReport {
+/// Уменьшенное PNG-превью картинки для QA-панели (None — не декодировалось,
+/// например AVIF без фичи `avif` или обфусцированные байты).
+fn png_preview_b64(bytes: &[u8]) -> Option<String> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let thumb = img.thumbnail(240, 240);
+    let mut buf = Vec::new();
+    thumb
+        .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+        .ok()?;
+    Some(base64::engine::general_purpose::STANDARD.encode(buf))
+}
+
+/// Pipeline одного источника на эталонном запросе (DoD-2); `opts` управляет
+/// глубиной прогона и превью.
+pub async fn run_site_test(
+    source_id: &str,
+    query: &str,
+    token: Option<String>,
+    opts: TestOpts,
+) -> SiteTestReport {
     let mut report = SiteTestReport::new(source_id);
     let Some(src) = registry::create_source(source_id, token) else {
         report.error = Some(format!("неизвестный источник: {source_id}"));
@@ -117,6 +164,9 @@ pub async fn run_site_test(source_id: &str, query: &str, token: Option<String>) 
         report.error = Some(format!("поиск «{query}» ничего не нашёл"));
         return report;
     };
+    if opts.stop_after == StopAfter::Search {
+        return report;
+    }
 
     if !src.can_download() {
         report.step(
@@ -157,6 +207,9 @@ pub async fn run_site_test(source_id: &str, query: &str, token: Option<String>) 
         report.error = Some("глав не найдено".into());
         return report;
     };
+    if opts.stop_after == StopAfter::Chapters {
+        return report;
+    }
 
     // 3. Страницы первой главы.
     let t = Instant::now();
@@ -176,6 +229,9 @@ pub async fn run_site_test(source_id: &str, query: &str, token: Option<String>) 
         report.error = Some("страниц не найдено".into());
         return report;
     };
+    if opts.stop_after == StopAfter::Pages {
+        return report;
+    }
 
     // 4. Скачка первой страницы (в память) + детекция формата.
     let t = Instant::now();
@@ -189,8 +245,111 @@ pub async fn run_site_test(source_id: &str, query: &str, token: Option<String>) 
                 true,
                 format!("{} байт, формат {ext}", bytes.len()),
             );
+            if opts.preview {
+                report.first_page_preview_b64 = png_preview_b64(&bytes);
+            }
         }
         Err(e) => report.fail("download", t, &e),
     }
     report
+}
+
+/// Строка отчёта `doctor` (TESTING §2) — общая для CLI и GUI-вкладки.
+#[derive(Debug, Serialize)]
+pub struct DoctorRow {
+    pub id: String,
+    pub status: SourceStatus,
+    pub ms: u128,
+    /// skip — заглушка, прогон не выполнялся.
+    pub skipped: bool,
+    pub ok: bool,
+    pub message: String,
+    /// Регресс: упал источник со статусом verified (двигает exit-код).
+    pub verified_failure: bool,
+}
+
+/// Health-чек всех источников лёгким поиском: stub → skip, unverified → warn.
+pub async fn run_doctor(tokens: &HashMap<String, String>, query: &str) -> Vec<DoctorRow> {
+    let mut rows = Vec::new();
+    for m in registry::source_meta() {
+        if m.status == SourceStatus::Stub {
+            rows.push(DoctorRow {
+                id: m.id.into(),
+                status: m.status,
+                ms: 0,
+                skipped: true,
+                ok: false,
+                message: "skip (заглушка)".into(),
+                verified_failure: false,
+            });
+            continue;
+        }
+        let src = registry::create_source(m.id, tokens.get(m.id).cloned())
+            .expect("id из реестра создаётся");
+        let started = Instant::now();
+        let outcome = match src.search(query, 1).await {
+            Ok(r) if !r.is_empty() => Ok(format!("ok ({} тайтл)", r.len())),
+            Ok(_) => Err("пустой ответ поиска".to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        let ms = started.elapsed().as_millis();
+        let (ok, message) = match outcome {
+            Ok(msg) => (true, msg),
+            Err(msg) => (false, msg.chars().take(100).collect()),
+        };
+        rows.push(DoctorRow {
+            id: m.id.into(),
+            status: m.status,
+            ms,
+            skipped: false,
+            ok,
+            message,
+            verified_failure: !ok && m.status == SourceStatus::Verified,
+        });
+    }
+    rows
+}
+
+/// Полный прогон с записью сырых ответов в фикстуры (TESTING §3 `record`,
+/// кнопка «Save as fixture» в QA-панели). Возвращает отчёт и пути файлов.
+pub async fn record_site(
+    source_id: &str,
+    query: &str,
+    token: Option<String>,
+    fixtures_dir: &std::path::Path,
+) -> (SiteTestReport, std::io::Result<Vec<PathBuf>>) {
+    record::start();
+    let report = run_site_test(source_id, query, token, TestOpts::default()).await;
+    let recorded = record::take();
+    let saved = record::save(source_id, &recorded, fixtures_dir);
+    (report, saved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_opts_deserialize_from_panel_json() {
+        // Контракт с QA-панелью: snake_case-имена шагов + дефолты.
+        let opts: TestOpts =
+            serde_json::from_str(r#"{"stop_after":"search","preview":true}"#).expect("разбор");
+        assert_eq!(opts.stop_after, StopAfter::Search);
+        assert!(opts.preview);
+        let opts: TestOpts = serde_json::from_str("{}").expect("дефолты");
+        assert_eq!(opts.stop_after, StopAfter::Download);
+        assert!(!opts.preview);
+    }
+
+    #[test]
+    fn preview_encodes_png() {
+        // 2x2 PNG через image → превью собирается и является base64.
+        let mut buf = Vec::new();
+        image::DynamicImage::new_rgb8(2, 2)
+            .write_to(&mut std::io::Cursor::new(&mut buf), image::ImageFormat::Png)
+            .expect("png пишется");
+        let b64 = png_preview_b64(&buf).expect("превью есть");
+        assert!(!b64.is_empty());
+        assert!(png_preview_b64(b"not an image").is_none());
+    }
 }

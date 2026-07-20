@@ -1,0 +1,52 @@
+# Nightly-прогон живой сети (TESTING §CI): test-source матрицей по сайтам +
+# doctor. Падение сайта — сигнал/issue, НЕ блок PR (для этого офлайн-гейт в ci.yml).
+name: Nightly live
+
+on:
+  schedule:
+    - cron: "0 3 * * *" # каждую ночь 03:00 UTC
+  workflow_dispatch: {}
+
+jobs:
+  # Один сайт = один job: зелёный/красный виден по каждому отдельно.
+  test-source:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: mangalib, query: "берсерк" }
+          - { id: remanga, query: "берсерк" }
+          - { id: senkuro, query: "берсерк" }
+          - { id: inkstory, query: "берсерк" }
+          - { id: mangahub, query: "берсерк" }
+          - { id: yaoilib, query: "наруто" }
+          - { id: hentailib, query: "наруто" }
+          - { id: shikimori, query: "берсерк" }
+          - { id: ranobelib, query: "наруто" }
+          - { id: animelib, query: "берсерк" }
+    defaults:
+      run:
+        working-directory: mangadl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mangadl
+      - name: test-source ${{ matrix.id }}
+        run: cargo run -p mangadl-cli -- test-source "${{ matrix.id }}" "${{ matrix.query }}"
+
+  doctor:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mangadl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mangadl
+      - name: doctor
+        run: cargo run -p mangadl-cli -- doctor
