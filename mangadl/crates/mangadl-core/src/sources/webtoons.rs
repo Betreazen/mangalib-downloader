@@ -1,4 +1,4 @@
-//! Адаптер webtoons.com — по спеке `spec/adapters/webtoons.md`.
+//! Адаптер webtoons.com — детали источника в docs/SITES.md.
 //! HTML-скрап (публичного JSON API нет), локаль жёстко `en` (ru нет). Поток:
 //! search /en/search?keyword= (карточки `/list?title_no=`) ->
 //! chapters /en/<genre>/<slug>/list?title_no=&page=N (пагинация до «нет новых
@@ -24,7 +24,7 @@ pub const NAME: &str = "WEBTOON";
 pub const BASE_URL: &str = "https://www.webtoons.com";
 pub const NOTES: &str = "HTML-скрап, локаль en; картинки требуют Referer webtoons.";
 
-/// CDN 403 без точного Referer — значение без слэша (спека §4/§6.3).
+/// CDN 403 без точного Referer — значение без слэша.
 const REFERER: &str = "https://www.webtoons.com";
 /// Страховка от бесконечного цикла пагинации (длинные тайтлы — сотни эпизодов).
 /// ponytail: 300 страниц по ~10 эпизодов = ~3000 эпизодов; поднять, если упрётся.

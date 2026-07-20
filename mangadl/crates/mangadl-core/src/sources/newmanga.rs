@@ -1,5 +1,5 @@
-//! Адаптер newmanga.org (Zenmanga) — спеки `spec/adapters/newmanga.md` +
-//! `spec/headless-bridge.md` §5; API снят live 2026-07-20 из бандлов фронта
+//! Адаптер newmanga.org (Zenmanga) — детали: docs/SITES.md и
+//! docs/ARCHITECTURE.md («Headless-мост»); API снят live 2026-07-20 из бандлов фронта
 //! (`src/api/v3/client.ts`, `src/store/reader`) и подтверждён живыми запросами.
 //! Всё same-origin (поддомены neo/api без публичного DNS). Авторизация —
 //! HTTP **Basic** (логин:пароль), не JWT.
@@ -217,7 +217,7 @@ pub fn parse_pages(raw: &str, chapter_id: &str) -> Result<Vec<PageInfo>, SourceE
 
 /// Авторизация newmanga — HTTP Basic: в tokens.json лежит «логин:пароль»
 /// (кодируем в `Basic base64` сами) или уже готовое «Basic …». Пароль не
-/// логируем и не хардкодим (спека §5.1, риск #7).
+/// логируем и не хардкодим.
 pub fn to_basic_auth(token: Option<&str>) -> Option<String> {
     let t = token?.trim();
     if t.is_empty() {
@@ -502,7 +502,7 @@ mod tests {
 
     #[tokio::test]
     async fn search_without_bridge_gives_explicit_error() {
-        // AC-1: без моста — прежняя внятная ошибка, без сети.
+        // Без моста — прежняя внятная ошибка, без сети.
         let src = NewMangaSource::new(None).with_bridge(None);
         let err = src.search("berserk", 5).await.unwrap_err();
         assert!(matches!(err, SourceError::NotImplemented(..)));

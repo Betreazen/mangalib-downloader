@@ -1,17 +1,17 @@
-//! IPC-слой Tauri (ARCHITECTURE §8): bootstrap приложения, команды основного
-//! UI (Фаза 4, `commands`) + dev-команды QA-панели за фичей `devtools`
-//! (Фаза 5, TESTING §1–2). Логика — в mangadl-core, здесь обёртки под invoke.
+//! IPC-слой Tauri: bootstrap приложения, команды основного UI (`commands`) +
+//! dev-команды QA-панели за фичей `devtools`. Логика — в mangadl-core,
+//! здесь обёртки под invoke. Контракт — docs/ARCHITECTURE.md («IPC»).
 
 use mangadl_core::registry;
 use serde::Serialize;
 
 pub mod commands;
 
-// Захват токенов из вебвью логина (Фаза 6) — dev-инструмент, за той же фичей.
+// Захват токенов из вебвью логина — dev-инструмент, за той же фичей.
 #[cfg(feature = "devtools")]
 pub mod token_capture;
 
-// Headless-мост (spec/headless-bridge.md): скрытое webview для mangahub/newmanga.
+// Headless-мост: webview-окно для mangahub/newmanga (docs/ARCHITECTURE.md).
 #[cfg(feature = "devtools")]
 pub mod headless_bridge;
 
@@ -26,8 +26,7 @@ pub struct Bootstrap {
     pub sources: Vec<registry::SourceMeta>,
 }
 
-/// Режим запуска: `--mode site-test` или env `MANGADL_MODE=site-test`
-/// (TESTING §1 «режим запуска»).
+/// Режим запуска: `--mode site-test` или env `MANGADL_MODE=site-test`.
 fn launch_mode() -> String {
     std::env::args()
         .skip_while(|a| a != "--mode")
@@ -139,7 +138,7 @@ fn init_tracing() {
 
 /// Собрать и запустить приложение. На desktop зовётся из `main`; на мобиле
 /// `tauri::mobile_entry_point` делает её точкой входа Android/iOS (на desktop
-/// атрибут — no-op). Задел Фазы 7 (docs/ANDROID-BUILD.md).
+/// атрибут — no-op). См. docs/ANDROID-BUILD.md.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     init_tracing();

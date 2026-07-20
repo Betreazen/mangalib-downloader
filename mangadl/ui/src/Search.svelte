@@ -1,5 +1,5 @@
 <script>
-  // Экран «Поиск» (ARCHITECTURE §9.1): запрос -> search_all -> карточки
+  // Экран «Поиск»: запрос -> search_all -> карточки
   // сгруппированных тайтлов; «⭐ лучший источник: N глав» + разворот по сайтам.
   import { invoke } from "@tauri-apps/api/core";
   import { bestPerSource } from "./sources.js";

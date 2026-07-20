@@ -1,5 +1,5 @@
 <script>
-  // Экран «Загрузки» (ARCHITECTURE §9.3): прогресс по событиям
+  // Экран «Загрузки»: прогресс по событиям
   // `download://progress`, отмена, итоговый отчёт.
   import { invoke } from "@tauri-apps/api/core";
 

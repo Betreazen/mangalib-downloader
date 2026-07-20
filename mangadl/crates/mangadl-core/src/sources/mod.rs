@@ -1,5 +1,4 @@
-//! Адаптеры источников. Фаза 2: senkuro + семейство *Lib.
-//! Фаза 3: remanga/inkstory/mangadex/mangahub + заглушки.
+//! Адаптеры источников — модуль на сайт (liblib = всё *Lib-семейство).
 
 pub mod comx;
 pub mod inkstory;

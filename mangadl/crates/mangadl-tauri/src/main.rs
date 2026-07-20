@@ -1,5 +1,5 @@
-//! mangadl-tauri — окно приложения. Фаза 5: QA-панель тестирования источников;
-//! основной UI загрузчика — Фаза 4.
+//! mangadl-tauri — окно приложения: основной UI загрузчика + QA-панель
+//! тестирования источников (фича `devtools`).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 

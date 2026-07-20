@@ -1,4 +1,4 @@
-//! AC-2: golden-фикстуры Senkuro/*Lib (TESTING §4) — офлайн-парсер-тесты
+//! Golden-фикстуры Senkuro/*Lib — офлайн-парсер-тесты
 //! на реальных ответах API, записанных 2026-07-18.
 
 use mangadl_core::sources::{liblib, senkuro};

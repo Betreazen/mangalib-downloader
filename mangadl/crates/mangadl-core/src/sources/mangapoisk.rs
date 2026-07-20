@@ -1,4 +1,4 @@
-//! Адаптер mangapoisk.me — по спеке `spec/adapters/mangapoisk.md`.
+//! Адаптер mangapoisk.me — детали источника в docs/SITES.md.
 //! Laravel + Inertia.js: страница поиска — обычный HTML; страницы тайтла/главы
 //! несут JSON Inertia в атрибуте `data-page` (`scraper::attr` уже HTML-декодирует).
 //! Поток: search /search?q= -> chapters /manga/{slug}?tab=chapters&page=N

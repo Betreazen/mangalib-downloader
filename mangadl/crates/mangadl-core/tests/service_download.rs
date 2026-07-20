@@ -1,4 +1,4 @@
-//! AC-4/DoD-3: оркестрация скачки глав (service.rs) — раскладка на диске
+//! Оркестрация скачки глав (service.rs) — раскладка на диске
 //! как у Python-версии: original/ + converted/ + CBZ, skip-existing, отчёт.
 
 use std::sync::Mutex;
@@ -108,7 +108,7 @@ async fn python_disk_layout_with_convert_and_cbz() {
     // safe_name в пути тайтла: «Берсерк: Тест?» -> «Берсерк_ Тест_».
     let root = tmp.path().join("Берсерк_ Тест_/fake");
     assert_eq!(report.output_dir, "Берсерк_ Тест_/fake");
-    // DoD-3: original/ + converted/ (jpg) + оба CBZ рядом с папкой главы.
+    // Раскладка: original/ + converted/ (jpg) + оба CBZ рядом с папкой главы.
     assert!(root.join("Том 1 Глава 1/original/001.png").exists());
     assert!(root.join("Том 1 Глава 1/converted/001.jpg").exists());
     assert!(root.join("Том 1 Глава 1 [original].cbz").exists());

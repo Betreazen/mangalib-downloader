@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn statuses_for_doctor_are_correct() {
-        // AC-3: «doctor показывает верный статус по всем».
+        // «doctor показывает верный статус по всем».
         // Все сайты ТЗ реализованы — заглушек не осталось.
         let metas = source_meta();
         let stub_count = metas

@@ -1,7 +1,7 @@
-//! IPC-команды основного UI (ARCHITECTURE §8, Фаза 4) — тонкие обёртки над
+//! IPC-команды основного UI — тонкие обёртки над
 //! ядром. Прогресс скачки — событие `download://progress`. Формы JSON
 //! проверяют IPC-контракт-тесты. Команды pub в модуле (не в корне крейта —
-//! грабля E0255 из Фазы 5 не срабатывает), регистрация — в `run()`.
+//! грабля E0255 не срабатывает), регистрация — в `run()`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -191,7 +191,7 @@ pub fn default_output_dir_data() -> String {
         .unwrap_or_else(|| "MangaDL".into())
 }
 
-/// Папка по умолчанию на Android — app-каталог (ARCHITECTURE §11.1): обычный путь
+/// Папка по умолчанию на Android — app-каталог: обычный путь
 /// ФС, `FsStorage` пишет туда без SAF. Произвольная папка на Android недоступна.
 #[cfg(not(desktop))]
 fn app_output_dir(app: &tauri::AppHandle) -> String {
@@ -216,7 +216,7 @@ pub fn default_output_dir(app: tauri::AppHandle) -> String {
     app_output_dir(&app)
 }
 
-/// Нативный выбор папки назначения (AC-4) — только desktop.
+/// Нативный выбор папки назначения — только desktop.
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {

@@ -1,4 +1,4 @@
-//! AC-1: скачка страниц через OutputStorage — раскладка original/, детекция
+//! Скачка страниц через OutputStorage — раскладка original/, детекция
 //! формата, per-request заголовки (Referer), прогресс, CBZ.
 
 use std::collections::HashMap;

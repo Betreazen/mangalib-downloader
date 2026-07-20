@@ -1,4 +1,4 @@
-//! Адаптер com-x.life (движок DLE) — по спеке `spec/adapters/comx.md`.
+//! Адаптер com-x.life (движок DLE) — детали источника в docs/SITES.md.
 //! Эндпоинты сверены по референсу `smutchev/comx-downloader` + живой разведкой. Поток:
 //! search: GET /search/{query} (карточки `h3.readed__title a`, manga_id = сегмент
 //!   URL тайтла `12345-slug.html`);

@@ -1,4 +1,4 @@
-# Сборка Android APK (Фаза 7)
+# Сборка Android APK
 
 Дата: 2026-07-20. Статус: **APK собран и проверен на этой машине.** Тулчейн
 поставлен с нуля, `cargo tauri android init` отработал, debug-APK
@@ -23,24 +23,24 @@
 Ниже — точные шаги, отработавшие вживую.
 
 Ядро (`mangadl-core`) платформонезависимо и уже проверено под
-`aarch64-linux-android` (CI job `android-core`, Фаза 1). Всё платформенное —
+`aarch64-linux-android` (CI job `android-core`). Всё платформенное —
 только в оболочке `mangadl-tauri` за `#[cfg(target_os = "android")]`.
 
 ## Что уже сделано в коде
 
 | Кусок | Файл | Состояние |
-|-------|------|-----------|
-| Абстракция хранилища | `mangadl-core/src/storage.rs` (`OutputStorage`) | готово с Фазы 1 — ядро пишет только через трейт |
+| --- | --- | --- |
+| Абстракция хранилища | `mangadl-core/src/storage.rs` (`OutputStorage`) | готово — ядро пишет только через трейт |
 | Android-корень вывода | `commands.rs::app_output_dir` (`#[cfg(not(desktop))]`) | **готово** — app-data-dir через `PathResolver`, скомпилировано под aarch64 |
 | Выбор папки | `commands.rs::pick_output_dir` / `default_output_dir` | cfg-разделены: desktop — диалог; Android — возвращают app-dir |
 | Раскладка на диск | `FsStorage` | переиспользуется как есть — app-dir на Android это обычный путь ФС |
-| mobile entry / cdylib | `lib.rs` (`mobile_entry_point`), `Cargo.toml` (`crate-type`) | готово с Фазы 7 |
+| mobile entry / cdylib | `lib.rs` (`mobile_entry_point`), `Cargo.toml` (`crate-type`) | готово |
 | SAF-папка (произвольная) | — | **follow-up** (см. §«Хранилище» ниже) |
 | foreground-service | — | **follow-up** (см. §«Фоновая скачка») |
 
 Решение по хранилищу (ponytail): на Android v1 пишем в **app external files
 dir** — это реальный путь файловой системы, `FsStorage` работает без изменений
-(ARCHITECTURE §11.1 прямо допускает «app-dir»). Произвольная SAF-папка через
+(см. ARCHITECTURE.md, «Платформы»). Произвольная SAF-папка через
 системный пикер — отдельный шаг, не блокер для первого APK.
 
 ## 0. Тулчейн (один раз) — проверенный порядок
@@ -77,7 +77,7 @@ cargo install tauri-cli --version "^2" --locked
 [Environment]::SetEnvironmentVariable("NDK_HOME","$sdk\ndk\26.3.11579264","User")   # + JAVA_HOME/ANDROID_HOME в User
 ```
 
-NDK r26 собирает `aws-lc-sys`/`ring` под NDK без правок (проверено, Фаза 1).
+NDK r26 собирает `aws-lc-sys`/`ring` под NDK без правок (проверено).
 **Важно:** уже запущенные оболочки НЕ подхватывают User-переменные — задавай
 `JAVA_HOME/ANDROID_HOME/NDK_HOME` инлайн в каждой команде сборки.
 
@@ -149,18 +149,18 @@ CARGO_TARGET_DIR="C:/mdlt" cargo tauri android build --apk -- --no-default-featu
 
 Секреты (keystore, пароли) — вне репо (правило security), как и `tokens.json`.
 
-## Хранилище на Android (§11.1)
+## Хранилище на Android
 
 - **v1 (задел, `android.rs`):** корень вывода = app external files dir через
   `app.path()` (Tauri `PathResolver`). `FsStorage` пишет туда напрямую — та же
   раскладка `<тайтл>/<источник>/<глава>/original|converted/` + CBZ, что desktop
-  (DoD-3). Не требует SAF-разрешений, переживает переустановку скоупа.
+  (единая раскладка). Не требует SAF-разрешений, переживает переустановку скоупа.
 - **follow-up (произвольная папка):** системный пикер SAF отдаёт `content://`
   URI, который `std::fs` не открывает. Тогда — вторая реализация
   `OutputStorage` (`SafStorage`) поверх `tauri-plugin-fs`/JNI DocumentFile.
   Ядро не меняется — оно знает только трейт.
 
-## Фоновая скачка (§11.3)
+## Фоновая скачка
 
 Длинная скачка не должна убиваться ОС. Порядок (follow-up):
 
@@ -178,8 +178,8 @@ CARGO_TARGET_DIR="C:/mdlt" cargo tauri android build --apk -- --no-default-featu
 См. `AVIF-BUILD.md`: по умолчанию **оригинал без конвертации** (фича `avif`
 выключена). Собирать dav1d под NDK не требуется для v1.
 
-## Паритет-чеклист Android (DoD-8)
+## Чеклист приёмки Android
 
-Гейт — в `spec/migration-tauri-rust/MIGRATION-PLAN.md`. Для Android живьём:
+Для Android живьём:
 APK ставится → поиск → тайтл → скачка → файлы в выбранной папке; мультисорс-поиск
 и per-site панель работают; страницы читаемы (AVIF-оригинал или конвертация).

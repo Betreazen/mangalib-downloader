@@ -1,7 +1,7 @@
-//! Dev-инструменты тестирования источников (TESTING §1–3):
+//! Dev-инструменты тестирования источников:
 //! headless-прогон полного pipeline одного сайта —
 //! search → get_chapters → get_pages → скачка первой страницы.
-//! Фаза 5: точечные шаги (Search/Chapters/Pages only), превью первой страницы,
+//! Точечные шаги (Search/Chapters/Pages only), превью первой страницы,
 //! doctor и запись фикстур — общие для CLI (test-source/test-all/record/doctor)
 //! и QA-панели Tauri (IPC `dev_*`).
 
@@ -29,7 +29,7 @@ pub struct StepResult {
 }
 
 /// До какого шага гнать pipeline («Search only / Chapters only / Pages only»
-/// из TESTING §1); по умолчанию — полный прогон со скачкой.
+/// в QA-панели); по умолчанию — полный прогон со скачкой.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopAfter {
@@ -49,7 +49,7 @@ pub struct TestOpts {
     pub preview: bool,
 }
 
-/// Отчёт per-site прогона (TESTING §1).
+/// Отчёт per-site прогона.
 #[derive(Debug, Serialize)]
 pub struct SiteTestReport {
     pub source_id: String,
@@ -133,7 +133,7 @@ fn png_preview_b64(bytes: &[u8]) -> Option<String> {
     Some(base64::engine::general_purpose::STANDARD.encode(buf))
 }
 
-/// Pipeline одного источника на эталонном запросе (DoD-2); `opts` управляет
+/// Pipeline одного источника на эталонном запросе; `opts` управляет
 /// глубиной прогона и превью.
 pub async fn run_site_test(
     source_id: &str,
@@ -315,7 +315,7 @@ pub async fn run_site_test(
     report
 }
 
-/// Строка отчёта `doctor` (TESTING §2) — общая для CLI и GUI-вкладки.
+/// Строка отчёта `doctor` — общая для CLI и GUI-вкладки.
 #[derive(Debug, Serialize)]
 pub struct DoctorRow {
     pub id: String,
@@ -371,7 +371,7 @@ pub async fn run_doctor(tokens: &HashMap<String, String>, query: &str) -> Vec<Do
     rows
 }
 
-/// Полный прогон с записью сырых ответов в фикстуры (TESTING §3 `record`,
+/// Полный прогон с записью сырых ответов в фикстуры (CLI `record`,
 /// кнопка «Save as fixture» в QA-панели). Возвращает отчёт и пути файлов.
 pub async fn record_site(
     source_id: &str,

@@ -1,6 +1,6 @@
 <script>
-  // Корень приложения (Фаза 4): экраны Поиск / Тайтл / Загрузки / Настройки
-  // (ARCHITECTURE §9). QA-панель (Фаза 5) — режим site-test или Ctrl+Shift+D
+  // Корень приложения: экраны Поиск / Тайтл / Загрузки / Настройки
+  // QA-панель — режим site-test или Ctrl+Shift+D
   // в сборке с фичей devtools.
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";

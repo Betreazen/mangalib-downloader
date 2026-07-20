@@ -1,5 +1,5 @@
 //! Несущий контракт мультисорса — порт `mangalib_dl/sources/base.py` 1:1.
-//! Это god-nodes графа: семантику полей и методов менять нельзя (ARCHITECTURE §2).
+//! Это god-nodes графа: семантику полей и методов менять нельзя.
 
 use std::collections::HashMap;
 

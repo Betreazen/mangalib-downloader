@@ -1,4 +1,4 @@
-//! Адаптер mangabuff.ru — по спеке `spec/adapters/mangabuff.md`.
+//! Адаптер mangabuff.ru — детали источника в docs/SITES.md.
 //! Весь контент (список глав И полный список URL страниц) — в серверном HTML,
 //! headless не нужен (в отличие от mangahub). Поток:
 //! search: /search?q= (карточки `a.cards__item`);

@@ -1,4 +1,4 @@
-//! IPC-контракт тесты (TESTING §6): форма JSON между фронтом и ядром.
+//! IPC-контракт тесты: форма JSON между фронтом и ядром.
 //! Ломающееся переименование поля здесь краснеет раньше, чем разъедутся
 //! Svelte-панель и Rust-команды.
 
@@ -127,7 +127,7 @@ fn bootstrap_shape_matches_frontend() {
     }
 }
 
-// ---------- Фаза 4: контракт основного UI ----------
+// ---------- Контракт основного UI ----------
 
 fn sample_title() -> AggregatedTitle {
     AggregatedTitle {
@@ -261,7 +261,7 @@ fn download_report_and_job_opts_match_frontend() {
 #[cfg(feature = "devtools")]
 #[test]
 fn login_urls_reference_known_sources() {
-    // Фаза 6: каждый источник с окном логина должен быть в реестре, а URL —
+    // Каждый источник с окном логина должен быть в реестре, а URL —
     // https (порт LOGIN_URLS из token_window.py; фронт зовёт open_login по id).
     let ids: std::collections::HashSet<&str> = mangadl_core::registry::source_meta()
         .into_iter()

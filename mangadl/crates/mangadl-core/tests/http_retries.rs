@@ -1,4 +1,4 @@
-//! AC-1: поведение ретраев и token-bucket как в Python (TESTING §5, mock-сервер).
+//! Поведение ретраев и token-bucket.
 
 use std::time::{Duration, Instant};
 

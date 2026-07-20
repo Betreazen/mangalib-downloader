@@ -1,5 +1,5 @@
 //! Детекция формата по сигнатуре + конвертация в JPEG.
-//! Порт `_detect_ext` из downloader.py; AVIF-декод — за фичей `avif` (Фаза 1b).
+//! Порт `_detect_ext` из downloader.py; AVIF-декод — за фичей `avif`.
 
 use std::io::Cursor;
 
@@ -86,7 +86,7 @@ mod tests {
         assert_eq!(detect_ext(&jpg), "jpg");
     }
 
-    // AC-1: AVIF→JPEG — гоняется при включённой фиче `avif` (dav1d на desktop).
+    // AVIF→JPEG — гоняется при включённой фиче `avif` (dav1d на desktop).
     #[cfg(feature = "avif")]
     #[test]
     fn avif_converts_to_valid_jpeg() {

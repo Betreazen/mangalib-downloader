@@ -1,5 +1,5 @@
-//! Адаптер readmanga.ru / mintmanga (движок GroupLE) — по спеке
-//! `spec/adapters/readmanga.md`. Селекторы/алгоритм читалки сверены по
+//! Адаптер readmanga.ru / mintmanga (движок GroupLE) — детали источника
+//! в docs/SITES.md. Селекторы/алгоритм читалки сверены по
 //! keiyoushi/extensions-source `GroupLe.kt`. JSON API нет — HTML-скрап + разбор
 //! JS-массива картинок `rm_h.readerInit(...)`. Поток:
 //! search: /search/advancedResults?q= (карточки `div.tile`);
@@ -24,7 +24,7 @@ use super::{base_client, referer_headers};
 
 pub const ID: &str = "readmanga";
 pub const NAME: &str = "ReadManga / MintManga";
-// Домен ротируется (.live/.io/.me); .ru — актуальный рабочий под кукой (спека §1).
+// Домен ротируется (.live/.io/.me); .ru — актуальный рабочий под кукой.
 pub const BASE_URL: &str = "https://readmanga.ru";
 pub const NOTES: &str = "GroupLE HTML; DDoS-Guard + сессия (Cookie обязателен).";
 
@@ -260,7 +260,7 @@ fn parse_image_array(arr: &str) -> Vec<(String, String, String)> {
     out
 }
 
-/// Сборка URL картинки из трёх частей (порт правил GroupLe.kt, спека §2.3).
+/// Сборка URL картинки из трёх частей (порт правил GroupLe.kt).
 fn build_page_url(p0: &str, p1: &str, p2: &str) -> String {
     let mut url = if p1.is_empty() && p2.starts_with("/static/") {
         format!("{BASE_URL}{p2}")
@@ -323,7 +323,7 @@ impl ReadMangaSource {
     }
 
     async fn get_text(&self, url: &str, query: &[(String, String)]) -> Result<String, SourceError> {
-        // Referer обязателен на всех запросах (DDoS-Guard/CDN, спека §4).
+        // Referer обязателен на всех запросах (DDoS-Guard/CDN).
         let headers = referer_headers(BASE_URL);
         let resp = http::request_with_retries(
             &self.client,
@@ -381,7 +381,7 @@ impl MangaSource for ReadMangaSource {
         manga_id: &str,
         chapter: &ChapterInfo,
     ) -> Result<Vec<PageInfo>, SourceError> {
-        // Вариант (а) спеки §3: user_hash со страницы тайтла (+1 запрос),
+        // Вариант (а): user_hash со страницы тайтла (+1 запрос),
         // затем читалка с ?d={hash}&mtr=true (mtr снимает возрастную заглушку).
         let title = self
             .get_text(&format!("{BASE_URL}/{manga_id}"), &[])

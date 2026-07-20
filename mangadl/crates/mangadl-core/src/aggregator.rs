@@ -284,7 +284,7 @@ pub fn unique_chapter_count(chapters: &[ChapterInfo]) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    //! Порт tests/test_aggregator.py — паритет-гейт AC-2.
+    //! Порт исходных Python-тестов агрегатора (паритет поведения).
 
     use super::*;
 
