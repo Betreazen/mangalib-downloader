@@ -7,6 +7,10 @@ use serde::Serialize;
 
 pub mod commands;
 
+// Захват токенов из вебвью логина (Фаза 6) — dev-инструмент, за той же фичей.
+#[cfg(feature = "devtools")]
+pub mod token_capture;
+
 #[cfg(feature = "devtools")]
 pub use dev::RecordResponse;
 
@@ -117,7 +121,10 @@ pub fn run() {
         commands::pick_output_dir,
         dev::dev_run_site_test,
         dev::dev_record,
-        dev::dev_doctor
+        dev::dev_doctor,
+        token_capture::login_sources,
+        token_capture::open_login,
+        token_capture::token_found
     ]);
     #[cfg(not(feature = "devtools"))]
     let builder = builder.invoke_handler(tauri::generate_handler![

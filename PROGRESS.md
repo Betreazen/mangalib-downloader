@@ -2,6 +2,55 @@
 
 Живой лог: что сделано, что дальше. Свежее — сверху.
 
+## 2026-07-20 — Фаза 6: захват токенов из вебвью (СДЕЛАНО; AC-6 — за живым логином)
+
+Порт `token_window.py` на Tauri. **Решение D3: один путь — webview + чтение
+хранилища через JS-eval** (перехват HTTP-заголовков намеренно НЕ делаем; тот же
+путь работает на desktop и Android). Путь A из TZ §Фаза6 сознательно опущен как
+лишняя платформенная сложность — следуем D3 (ARCHITECTURE §7 / PRD / README).
+
+**Tauri (`mangadl-tauri`) — новый `token_capture.rs` (за фичей `devtools`):**
+- `LOGIN_URLS` — порт 1:1 (10 источников: *Lib-семья, remanga, senkuro,
+  inkstory, mangahub, mangadex).
+- `open_login(source_id)` — открывает (или переиспользует по метке `login`)
+  вебвью-окно страницы логина; в него инъектируется `CAPTURE_SCRIPT`.
+- `CAPTURE_SCRIPT` — источник-агностичный JS-опросчик: каждые 1.5 с сканирует
+  `localStorage`/`sessionStorage`/cookie на `eyJ…`-JWT (порт `_show_storage`),
+  при находке зовёт `token_found` через `window.__TAURI__.core.invoke`.
+- `token_found(token)` — принадлежность источнику берём из `CURRENT_SOURCE`
+  (окно переиспользуется, скрипт источник не знает), сохраняем в `tokens.json`
+  (`tokens::save_token`, тот же файл/формат, что у Python; `Bearer `-префикс —
+  `normalize_token` в liblib его нормализует), эмитим `token://captured` в UI.
+- `login_sources()` — id для кнопок фронта.
+- Команды в devtools-ветке `generate_handler!`; релиз `--no-default-features`
+  без модуля/окна логина (проверено — компилируется).
+
+**Capability `capabilities/login.json`:** окно `login` получает IPC из вебвью
+через `remote.urls`, **ограниченный доменами `LOGIN_URLS`** (apex + `*.` каждого
+из 10 сайтов) — не `https://*` (дисциплина по security-правилу). Без неё
+инъектированный скрипт не смог бы позвать команду с удалённой страницы.
+`tauri.conf.json`: `withGlobalTauri: true` (чтобы скрипт видел
+`window.__TAURI__.core.invoke`).
+
+**Svelte-фронт (`Settings.svelte`):** в dev-сборке блок токенов получил кнопки
+«🔓 войти: <id>» по `login_sources`; `open_login` открывает окно логина;
+слушатель `token://captured` обновляет список сохранённых токенов и показывает
+«🔑 пойман». Ручная вставка Bearer осталась запасным путём. Текст «появится в
+Фазе 6» убран.
+
+**Тесты:** IPC-контракт `login_urls_reference_known_sources` — каждый
+login-источник есть в реестре, URL — https, `login_sources()` совпадает по длине
+с `LOGIN_URLS`. Итого workspace: **94 зелёных** (было 93).
+
+**Проверено:** fmt/clippy/`cargo test --workspace` зелёные; `ui` собирается;
+`--no-default-features` собирается; capability `login.json` провалидирована на
+`generate_context!` (компиляция); smoke-запуск окна в `site-test` — живёт
+(закрыт принудительно, SIGTERM). **AC-6 (живой Bearer после логина на *Lib и
+отдача 18+/лицензии) требует ручного входа в аккаунт — за пользователем.**
+
+Git-политика прежняя: коммит локально, **не пушим**. Дальше — Фаза 7 (сборка
+Win+Android, SAF-хранилище/foreground-service, полный паритет-гейт).
+
 ## 2026-07-20 — Фаза 4: основной UI Tauri + IPC (СДЕЛАНО; AC-4 закрыт, клик-тур за пользователем)
 
 **Ядро (`mangadl-core`):**

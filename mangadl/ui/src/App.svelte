@@ -128,7 +128,7 @@
       {:else if screen === "downloads"}
         <Downloads {job} />
       {:else if screen === "settings"}
-        <Settings {settings} sources={bootstrap.sources} />
+        <Settings {settings} sources={bootstrap.sources} devtools={bootstrap.devtools} />
       {/if}
     </main>
   </div>

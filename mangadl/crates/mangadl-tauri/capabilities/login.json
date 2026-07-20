@@ -1,0 +1,31 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "login-capture",
+  "description": "Окно логина (Фаза 6, dev): разрешает IPC из вебвью источника, чтобы инъектированный скрипт мог вернуть пойманный токен через token_found. remote.urls ограничен доменами страниц логина (LOGIN_URLS).",
+  "windows": ["login"],
+  "remote": {
+    "urls": [
+      "https://mangalib.me/*",
+      "https://*.mangalib.me/*",
+      "https://slashlib.me/*",
+      "https://*.slashlib.me/*",
+      "https://hentailib.me/*",
+      "https://*.hentailib.me/*",
+      "https://ranobelib.me/*",
+      "https://*.ranobelib.me/*",
+      "https://anilib.me/*",
+      "https://*.anilib.me/*",
+      "https://remanga.org/*",
+      "https://*.remanga.org/*",
+      "https://senkuro.com/*",
+      "https://*.senkuro.com/*",
+      "https://inkstory.net/*",
+      "https://*.inkstory.net/*",
+      "https://mangahub.ru/*",
+      "https://*.mangahub.ru/*",
+      "https://mangadex.org/*",
+      "https://*.mangadex.org/*"
+    ]
+  },
+  "permissions": ["core:default"]
+}

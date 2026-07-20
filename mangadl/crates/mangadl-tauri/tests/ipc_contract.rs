@@ -260,6 +260,29 @@ fn download_report_and_job_opts_match_frontend() {
 
 #[cfg(feature = "devtools")]
 #[test]
+fn login_urls_reference_known_sources() {
+    // Фаза 6: каждый источник с окном логина должен быть в реестре, а URL —
+    // https (порт LOGIN_URLS из token_window.py; фронт зовёт open_login по id).
+    let ids: std::collections::HashSet<&str> = mangadl_core::registry::source_meta()
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    for (id, url) in mangadl_tauri::token_capture::LOGIN_URLS {
+        assert!(
+            ids.contains(id),
+            "login-источник {id} отсутствует в реестре"
+        );
+        assert!(url.starts_with("https://"), "{id}: URL логина не https");
+    }
+    // login_sources() отдаёт ровно эти id (фронт рисует по ним кнопки).
+    assert_eq!(
+        mangadl_tauri::token_capture::login_sources().len(),
+        mangadl_tauri::token_capture::LOGIN_URLS.len()
+    );
+}
+
+#[cfg(feature = "devtools")]
+#[test]
 fn record_response_shape_matches_panel() {
     let resp = mangadl_tauri::RecordResponse {
         report: SiteTestReport {

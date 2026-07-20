@@ -1,15 +1,20 @@
 <script>
   // Экран «Настройки/токены» (ARCHITECTURE §9.4): папка назначения, опции
-  // скачки, токены источников. Окно захвата токена из вебвью — Фаза 6;
-  // пока токен можно вставить вручную (тот же tokens.json, что у Python).
+  // скачки, токены источников. Захват токена из окна логина (Фаза 6, dev):
+  // «войти и поймать» открывает вебвью источника, скрипт ловит Bearer из
+  // localStorage и кладёт в tokens.json (тот же файл, что у Python). Ручная
+  // вставка Bearer остаётся как запасной путь.
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
+  import { onMount } from "svelte";
 
-  let { settings, sources = [] } = $props();
+  let { settings, sources = [], devtools = false } = $props();
 
   let tokenIds = $state([]);
   let tokenSource = $state("");
   let tokenValue = $state("");
   let notice = $state("");
+  let loginSources = $state([]);
 
   async function refreshTokens() {
     try {
@@ -19,6 +24,30 @@
     }
   }
   refreshTokens();
+
+  onMount(() => {
+    if (devtools) {
+      invoke("login_sources")
+        .then((ids) => (loginSources = ids))
+        .catch(() => {});
+    }
+    // Токен пойман в окне логина -> обновить список сохранённых.
+    const un = listen("token://captured", async (e) => {
+      notice = `🔑 Токен для ${e.payload} пойман и сохранён.`;
+      await refreshTokens();
+    });
+    return () => un.then((f) => f());
+  });
+
+  async function openLogin(id) {
+    notice = "";
+    try {
+      await invoke("open_login", { sourceId: id });
+      notice = `Открыто окно логина ${id}. Войди в аккаунт — токен поймается сам.`;
+    } catch (e) {
+      notice = String(e);
+    }
+  }
 
   async function pickDir() {
     const dir = await invoke("pick_output_dir");
@@ -72,9 +101,19 @@
 
   <h3>Токены источников</h3>
   <p class="muted">
-    Для 18+/лицензированных тайтлов (*Lib). Захват из окна логина появится в
-    Фазе 6 — пока можно вставить Bearer-токен вручную.
+    Для 18+/лицензированных тайтлов (*Lib). {#if devtools}Нажми «войти и поймать»
+    — откроется окно логина сайта, токен подхватится сам после входа.{/if}
+    Bearer-токен можно вставить и вручную.
   </p>
+
+  {#if devtools && loginSources.length}
+    <div class="row login-btns">
+      {#each loginSources as id (id)}
+        <button class="small" onclick={() => openLogin(id)}>🔓 войти: {id}</button>
+      {/each}
+    </div>
+  {/if}
+
   {#if tokenIds.length}
     <ul>
       {#each tokenIds as id (id)}
@@ -138,6 +177,9 @@
     align-items: center;
     gap: 8px;
     padding: 2px 0;
+  }
+  .login-btns {
+    gap: 6px;
   }
   .token-form input {
     flex: 1;
