@@ -6,7 +6,6 @@
 use async_trait::async_trait;
 use serde_json::Value;
 
-use crate::config;
 use crate::error::SourceError;
 use crate::http;
 use crate::source::{ChapterInfo, MangaSource, PageInfo, SearchResult, SourceStatus};
@@ -18,7 +17,11 @@ const API: &str = "https://api.mangadex.org";
 pub const ID: &str = "mangadex";
 pub const NAME: &str = "MangaDex";
 pub const BASE_URL: &str = "https://mangadex.org";
-pub const NOTES: &str = "Из некоторых сетей API отдаёт HTML-заглушку; проверить на своей сети.";
+pub const NOTES: &str = "Требует НЕ браузерный User-Agent (WAF режет спуф-UA -> 400).";
+
+/// Собственный UA: MangaDex WAF отдаёт 400 на спуф-браузерный `config::USER_AGENT`,
+/// но пропускает описательный клиентский UA (их API этого и требует).
+const MANGADEX_UA: &str = "mangadl/0.1 (multi-source manga downloader)";
 
 /// Размер страницы фида глав (limit=500 в Python).
 pub const FEED_PAGE_SIZE: usize = 500;
@@ -154,7 +157,8 @@ pub struct MangaDexSource {
 impl MangaDexSource {
     pub fn new(token: Option<String>) -> Self {
         Self {
-            client: base_client(config::USER_AGENT, token.as_deref()),
+            // НЕ config::USER_AGENT: браузерный UA ловит 400 от WAF MangaDex.
+            client: base_client(MANGADEX_UA, token.as_deref()),
             policy: http::RetryPolicy::default(),
         }
     }

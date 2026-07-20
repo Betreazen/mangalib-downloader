@@ -160,6 +160,21 @@ pub fn parse_chapters(
         .collect()
 }
 
+/// Деобфускация URL картинки: inkstory заменяет версия-ниббл UUID имени файла
+/// (позиция 14, у UUID v4 всегда '4') на 's' — из-за чего «сырые» байты выглядят
+/// зашифрованными. Возвращаем '4' -> отдаётся валидный JPEG. Иное имя не трогаем.
+fn deobfuscate_image_url(url: &str) -> String {
+    let Some((base, file)) = url.rsplit_once('/') else {
+        return url.to_string();
+    };
+    let mut chars: Vec<char> = file.chars().collect();
+    if chars.get(14) == Some(&'s') {
+        chars[14] = '4';
+        return format!("{base}/{}", chars.into_iter().collect::<String>());
+    }
+    url.to_string()
+}
+
 /// Разбор /v2/chapters/{id} -> страницы (index с сайта 0-базный -> +1).
 pub fn parse_pages(raw: &str) -> Result<Vec<PageInfo>, SourceError> {
     let v = parse_json(raw)?;
@@ -179,7 +194,7 @@ pub fn parse_pages(raw: &str) -> Result<Vec<PageInfo>, SourceError> {
             let idx = p.get("index").and_then(Value::as_i64).unwrap_or(i as i64) + 1;
             Some(PageInfo {
                 index: idx as u32,
-                url: image.into(),
+                url: deobfuscate_image_url(image),
                 ..Default::default()
             })
         })
@@ -294,5 +309,18 @@ mod tests {
         assert_eq!(alts, vec!["Berserk", "ベルセルク"]);
         let plain = json!({"slug": "s", "name": "Имя"});
         assert_eq!(book_name(&plain), ("Имя".to_string(), vec![]));
+    }
+
+    #[test]
+    fn deobfuscates_image_url_version_nibble() {
+        // 's' на позиции версии UUID (14) -> '4' (иначе CDN отдаёт «шифр»).
+        let raw = r#"{"pages":[{"image":"https://gstatic.inuko.me/chapters/5d9475ac-88f8-4888-9713-ec08a5531d75/07b260c3-f45f-sa34-aadd-1d0156c49c8a.jpeg","index":0}]}"#;
+        let pages = parse_pages(raw).expect("разобрано");
+        assert_eq!(
+            pages[0].url,
+            "https://gstatic.inuko.me/chapters/5d9475ac-88f8-4888-9713-ec08a5531d75/07b260c3-f45f-4a34-aadd-1d0156c49c8a.jpeg"
+        );
+        // 'gstatic' в хосте не трогаем (правим только позицию 14 имени файла).
+        assert!(pages[0].url.contains("gstatic.inuko.me"));
     }
 }

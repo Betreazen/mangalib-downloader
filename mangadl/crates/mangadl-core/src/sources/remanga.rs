@@ -152,7 +152,7 @@ pub fn parse_pages(raw: &str) -> Result<Vec<PageInfo>, SourceError> {
             _ => {}
         }
     }
-    Ok(flat
+    let pages: Vec<PageInfo> = flat
         .iter()
         .enumerate()
         .filter_map(|(i, p)| {
@@ -166,7 +166,21 @@ pub fn parse_pages(raw: &str) -> Result<Vec<PageInfo>, SourceError> {
                 headers: HashMap::from([("Referer".to_string(), format!("{BASE_URL}/"))]),
             })
         })
-        .collect())
+        .collect();
+    if !pages.is_empty() {
+        return Ok(pages);
+    }
+    // Пусто — выясняем причину (паритет с MangaLib): платная (ранний доступ) /
+    // ещё не опубликована, чтобы пайплайн посчитал chapters_locked/unreleased,
+    // а не «скачано 0 страниц».
+    let flag = |k: &str| content.get(k).and_then(Value::as_bool);
+    if flag("is_paid") == Some(true) && flag("is_bought") != Some(true) {
+        return Err(SourceError::Locked(NAME.into()));
+    }
+    if flag("is_published") == Some(false) {
+        return Err(SourceError::Unreleased(NAME.into()));
+    }
+    Ok(pages)
 }
 
 pub struct ReMangaSource {
@@ -289,5 +303,25 @@ mod tests {
         let pages = parse_pages(raw).expect("разобрано");
         assert_eq!(pages.len(), 2);
         assert_eq!((pages[0].index, pages[1].index), (1, 3));
+    }
+
+    #[test]
+    fn paid_unbought_chapter_is_locked() {
+        // Ранний доступ: страниц нет, is_paid=true, не куплена.
+        let raw =
+            r#"{"content":{"pages":[],"is_paid":true,"is_bought":false,"is_published":true}}"#;
+        assert!(matches!(parse_pages(raw), Err(SourceError::Locked(_))));
+    }
+
+    #[test]
+    fn paid_but_bought_returns_pages_not_locked() {
+        let raw = r#"{"content":{"pages":[{"link":"a.jpg"}],"is_paid":true,"is_bought":true}}"#;
+        assert_eq!(parse_pages(raw).expect("куплена").len(), 1);
+    }
+
+    #[test]
+    fn unpublished_chapter_is_unreleased() {
+        let raw = r#"{"content":{"pages":[],"is_paid":false,"is_published":false}}"#;
+        assert!(matches!(parse_pages(raw), Err(SourceError::Unreleased(_))));
     }
 }

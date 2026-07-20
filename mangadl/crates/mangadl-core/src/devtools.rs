@@ -211,32 +211,75 @@ pub async fn run_site_test(
         return report;
     }
 
-    // 3. Страницы первой главы.
+    // 3+4. Страницы + скачка. Первая глава часто «том 1 / глава 0» (служебный
+    //    тизер без картинок) или старый скан с удалёнными картинками на CDN, а
+    //    последняя бывает платным ранним доступом. Поэтому смоук пробует
+    //    несколько глав-кандидатов (середина обычно свободна и доступна, затем
+    //    свежая и первая) и берёт первую, что даёт непустые страницы И реально
+    //    скачивается. Это отражает рабочие главы адаптера, а не крайние случаи.
+    let _ = chapter; // guard выше гарантировал непустой список
+    let mut cand: Vec<usize> = Vec::new();
+    for ix in [chapters.len() / 2, chapters.len() - 1, 0] {
+        if !cand.contains(&ix) {
+            cand.push(ix);
+        }
+    }
     let t = Instant::now();
-    let pages = match src.get_pages(&first.manga_id, chapter).await {
-        Ok(p) => {
-            report.step("pages", t, true, format!("{} страниц", p.len()));
-            p
+    let mut best_pages: Vec<PageInfo> = Vec::new();
+    let mut last_err: Option<SourceError> = None;
+    let mut downloaded: Option<Vec<u8>> = None;
+    for &ix in &cand {
+        let pages = match src.get_pages(&first.manga_id, &chapters[ix]).await {
+            Ok(p) => p,
+            Err(e) => {
+                last_err = Some(e);
+                continue;
+            }
+        };
+        if pages.is_empty() {
+            continue;
         }
-        Err(e) => {
-            report.fail("pages", t, &e);
-            return report;
+        // Запоминаем страницы лучшего кандидата (на случай, если скачка везде упадёт).
+        if best_pages.is_empty() {
+            best_pages = pages.clone();
         }
-    };
-    report.pages_found = pages.len();
-    report.sample_page_urls = pages.iter().take(3).map(|p| p.url.clone()).collect();
-    let Some(page) = pages.first() else {
-        report.error = Some("страниц не найдено".into());
+        if opts.stop_after == StopAfter::Pages {
+            best_pages = pages;
+            break;
+        }
+        match download_page(&pages[0]).await {
+            Ok(bytes) => {
+                best_pages = pages;
+                downloaded = Some(bytes);
+                last_err = None;
+                break;
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+
+    // Шаг «страницы».
+    if best_pages.is_empty() {
+        match last_err.take() {
+            Some(e) => report.fail("pages", t, &e),
+            None => {
+                report.step("pages", t, true, "0 страниц".into());
+                report.error = Some("страниц не найдено".into());
+            }
+        }
         return report;
-    };
+    }
+    report.step("pages", t, true, format!("{} страниц", best_pages.len()));
+    report.pages_found = best_pages.len();
+    report.sample_page_urls = best_pages.iter().take(3).map(|p| p.url.clone()).collect();
     if opts.stop_after == StopAfter::Pages {
         return report;
     }
 
-    // 4. Скачка первой страницы (в память) + детекция формата.
+    // Шаг «скачка».
     let t = Instant::now();
-    match download_page(page).await {
-        Ok(bytes) => {
+    match downloaded {
+        Some(bytes) => {
             let ext = convert::detect_ext(&bytes);
             report.detected_format = Some(ext.to_string());
             report.step(
@@ -249,7 +292,11 @@ pub async fn run_site_test(
                 report.first_page_preview_b64 = png_preview_b64(&bytes);
             }
         }
-        Err(e) => report.fail("download", t, &e),
+        None => {
+            let e = last_err
+                .unwrap_or_else(|| SourceError::Http(src.id().into(), "скачка не удалась".into()));
+            report.fail("download", t, &e);
+        }
     }
     report
 }

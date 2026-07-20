@@ -11,6 +11,10 @@ pub mod commands;
 #[cfg(feature = "devtools")]
 pub mod token_capture;
 
+// Headless-мост (spec/headless-bridge.md): скрытое webview для mangahub/newmanga.
+#[cfg(feature = "devtools")]
+pub mod headless_bridge;
+
 #[cfg(feature = "devtools")]
 pub use dev::RecordResponse;
 
@@ -147,6 +151,14 @@ pub fn run() {
         token_capture::open_login,
         token_capture::token_found
     ]);
+    // Мост доступен всем адаптерам через bridge::global() (registry не меняется).
+    #[cfg(feature = "devtools")]
+    let builder = builder.setup(|app| {
+        mangadl_core::bridge::set_global(std::sync::Arc::new(headless_bridge::WebviewBridge::new(
+            app.handle().clone(),
+        )));
+        Ok(())
+    });
     #[cfg(not(feature = "devtools"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         app_bootstrap,

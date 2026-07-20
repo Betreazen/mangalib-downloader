@@ -150,6 +150,16 @@ pub async fn download_chapters(
         .await;
 
         match outcome {
+            // 0 страниц: глава скрыта/платная/недоступна, но источник не поднял
+            // Locked/Unreleased — не считаем «скачанной», чтобы не было тихого
+            // «готово, 0 страниц» (общий предохранитель для всех адаптеров).
+            Ok(0) => {
+                report.chapters_failed += 1;
+                report
+                    .errors
+                    .push(format!("{label}: нет страниц (скрыта/платная/недоступна)"));
+                notify(&format!("⚠ {label}: страниц нет"), i, 0, 0);
+            }
             Ok(pages_total) => {
                 report.chapters_done += 1;
                 notify(&format!("✅ {label} готова"), i, pages_total, pages_total);

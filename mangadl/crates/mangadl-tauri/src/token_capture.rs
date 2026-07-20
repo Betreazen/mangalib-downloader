@@ -53,7 +53,7 @@ const LOGIN_POPUP_LABEL: &str = "login-popup";
 /// `Edg/…` и webview-маркер — Google блокирует OAuth в таких вебвью
 /// (`disallowed_useragent`). Обычный Chrome-UA — наименее подозрительная личность
 /// для реального входа (порт LOGIN_USER_AGENT из top-video-downloader).
-const LOGIN_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
+pub(crate) const LOGIN_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
      AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
 
 /// Для какого источника сейчас открыт логин. Скрипт-опросчик источник не знает —

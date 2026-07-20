@@ -6,6 +6,7 @@
 //! Фаза 4: service (оркестрация скачки глав для GUI: original/converted/CBZ).
 
 pub mod aggregator;
+pub mod bridge;
 pub mod config;
 pub mod convert;
 pub mod devtools;
@@ -22,6 +23,7 @@ pub mod storage;
 pub mod tokens;
 
 pub use aggregator::{normalize_title, AggregatedTitle, Aggregator, SourceMatch};
+pub use bridge::{BridgeRequest, FetchSpec, HeadlessBridge, NoBridge};
 pub use error::SourceError;
 pub use source::{ChapterInfo, MangaSource, PageInfo, SearchResult, SourceStatus};
 pub use storage::{FsStorage, OutputStorage};

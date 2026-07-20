@@ -18,6 +18,41 @@ use crate::{
 /// (done, total, message) — как ProgressCb в Python.
 pub type ProgressFn<'a> = dyn Fn(usize, usize, &str) + Send + Sync + 'a;
 
+/// ZIP по сигнатуре (comx отдаёт главу архивом, а не списком URL картинок).
+fn is_zip(b: &[u8]) -> bool {
+    b.starts_with(b"PK\x03\x04")
+}
+
+fn is_image_name(name: &str) -> bool {
+    let l = name.to_ascii_lowercase();
+    [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"]
+        .iter()
+        .any(|e| l.ends_with(e))
+}
+
+/// Картинки из ZIP-архива по возрастанию имён (страницы главы внутри архива).
+/// `.cbr`/RAR не поддержан — такой архив пишется как есть (fallback выше).
+fn unzip_images(data: &[u8]) -> Result<Vec<Vec<u8>>, SourceError> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data))
+        .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))?;
+    let mut names: Vec<String> = (0..zip.len())
+        .filter_map(|i| zip.by_index(i).ok().map(|f| f.name().to_string()))
+        .filter(|n| is_image_name(n))
+        .collect();
+    names.sort();
+    let mut out = Vec::with_capacity(names.len());
+    for n in &names {
+        let mut f = zip
+            .by_name(n)
+            .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))?;
+        let mut buf = Vec::new();
+        f.read_to_end(&mut buf)?;
+        out.push(buf);
+    }
+    Ok(out)
+}
+
 #[derive(Clone, Debug)]
 pub struct DownloadOpts {
     pub concurrency: usize,
@@ -86,21 +121,38 @@ pub async fn download_chapter_pages(
                 tracing::warn!(index = p.index, url = %p.url, "пустой ответ, страница пропущена");
             }
             if !data.is_empty() {
-                let ext = detect_ext(&data);
-                storage
-                    .write_page(original_dir, &format!("{:03}.{ext}", p.index), &data)
-                    .await?;
-                if let Some(quality) = opts.convert_quality {
-                    // Как `_save_page`: конвертация не удалась — кладём оригинал.
-                    let bytes = data.to_vec();
-                    let jpeg = tokio::task::spawn_blocking(move || to_jpeg(&bytes, quality))
+                // Обычно одна картинка на страницу; но если пришёл ZIP-архив
+                // (comx отдаёт главу архивом) — распаковываем картинки по порядку
+                // и раскладываем как отдельные страницы 001..N.
+                let images: Vec<(u32, Vec<u8>)> = if is_zip(&data) {
+                    let d = data.to_vec();
+                    let imgs = tokio::task::spawn_blocking(move || unzip_images(&d))
                         .await
-                        .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))?;
-                    let (name, body) = match &jpeg {
-                        Ok(jpg) => (format!("{:03}.jpg", p.index), jpg.as_slice()),
-                        Err(_) => (format!("{:03}.{ext}", p.index), data.as_ref()),
-                    };
-                    storage.write_page(converted_dir, &name, body).await?;
+                        .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))??;
+                    imgs.into_iter()
+                        .enumerate()
+                        .map(|(k, b)| (k as u32 + 1, b))
+                        .collect()
+                } else {
+                    vec![(p.index, data.to_vec())]
+                };
+                for (index, img) in images {
+                    let ext = detect_ext(&img);
+                    storage
+                        .write_page(original_dir, &format!("{index:03}.{ext}"), &img)
+                        .await?;
+                    if let Some(quality) = opts.convert_quality {
+                        // Как `_save_page`: конвертация не удалась — кладём оригинал.
+                        let bytes = img.clone();
+                        let jpeg = tokio::task::spawn_blocking(move || to_jpeg(&bytes, quality))
+                            .await
+                            .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))?;
+                        let (name, body) = match &jpeg {
+                            Ok(jpg) => (format!("{index:03}.jpg"), jpg.as_slice()),
+                            Err(_) => (format!("{index:03}.{ext}"), img.as_slice()),
+                        };
+                        storage.write_page(converted_dir, &name, body).await?;
+                    }
                 }
             }
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
@@ -127,4 +179,45 @@ pub async fn download_chapter_pages(
 /// Имя папки главы — порт `chapter_dirname`.
 pub fn chapter_dirname(ch: &ChapterInfo) -> String {
     safe_name(&ch.label())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut buf = Vec::new();
+        {
+            let mut zw = zip::ZipWriter::new(std::io::Cursor::new(&mut buf));
+            let opts = zip::write::SimpleFileOptions::default();
+            for (name, data) in entries {
+                zw.start_file(*name, opts).unwrap();
+                zw.write_all(data).unwrap();
+            }
+            zw.finish().unwrap();
+        }
+        buf
+    }
+
+    #[test]
+    fn is_zip_detects_signature() {
+        assert!(is_zip(b"PK\x03\x04rest"));
+        assert!(!is_zip(&[0xff, 0xd8, 0xff])); // JPEG
+        assert!(!is_zip(b""));
+    }
+
+    #[test]
+    fn unzip_extracts_images_sorted_skips_nonimages() {
+        // Архив главы: картинки не по порядку + посторонний файл.
+        let z = make_zip(&[
+            ("002.png", b"two"),
+            ("001.jpg", b"one"),
+            ("readme.txt", b"skip"),
+        ]);
+        assert!(is_zip(&z));
+        let imgs = unzip_images(&z).unwrap();
+        // по возрастанию имён, txt отброшен.
+        assert_eq!(imgs, vec![b"one".to_vec(), b"two".to_vec()]);
+    }
 }

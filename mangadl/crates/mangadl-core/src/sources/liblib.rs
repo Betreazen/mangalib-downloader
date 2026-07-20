@@ -320,6 +320,7 @@ pub struct LibSource {
     limiter: http::Limiter,
     policy: http::RetryPolicy,
     image_servers: OnceCell<Vec<String>>,
+    working_server: OnceCell<String>,
 }
 
 impl LibSource {
@@ -354,7 +355,40 @@ impl LibSource {
             limiter: http::rate_limiter(config::API_RATE_RPS),
             policy: http::RetryPolicy::default(),
             image_servers: OnceCell::new(),
+            working_server: OnceCell::new(),
         }
+    }
+
+    /// Рабочий CDN-сервер (кэшируется на время жизни источника). «main» из
+    /// /constants бывает мёртв (img2.imglib.info -> 404 при живых картинках на
+    /// img3.cdnlibs.org), поэтому пробуем серверы по образцу пути первой страницы
+    /// (Range: 0-0) и берём первый отвечающий 2xx; иначе — первый по списку.
+    async fn working_server(&self, sample_path: &str) -> String {
+        self.working_server
+            .get_or_init(|| async {
+                let servers = self.image_servers().await;
+                let default = servers.first().cloned().unwrap_or_default();
+                if sample_path.is_empty() || servers.len() < 2 {
+                    return default;
+                }
+                for s in servers {
+                    let url = build_image_url(s, sample_path);
+                    let ok = self
+                        .client
+                        .get(&url)
+                        .header(reqwest::header::RANGE, "bytes=0-0")
+                        .send()
+                        .await
+                        .map(|r| r.status().is_success())
+                        .unwrap_or(false);
+                    if ok {
+                        return s.clone();
+                    }
+                }
+                default
+            })
+            .await
+            .clone()
     }
 
     async fn get_text(&self, url: &str, query: &[(String, String)]) -> Result<String, SourceError> {
@@ -455,14 +489,19 @@ impl MangaSource for LibSource {
             .get_text(&format!("{LIB_API_BASE}/manga/{manga_id}/chapter"), &q)
             .await?;
         let pages = parse_chapter_pages(&raw, self.site)?;
-        let servers = self.image_servers().await;
-        let server = servers.first().map(String::as_str).unwrap_or("");
+        let sample = pages
+            .first()
+            .map(|p| p.url_path.clone())
+            .unwrap_or_default();
+        let server = self.working_server(&sample).await;
+        // CDN картинок *Lib отдаёт 403 без Referer на домен-читалку (хотлинк-защита).
+        let headers = super::referer_headers(self.site.base_url);
         Ok(pages
             .into_iter()
             .map(|p| PageInfo {
                 index: p.index,
-                url: build_image_url(server, &p.url_path),
-                ..Default::default()
+                url: build_image_url(&server, &p.url_path),
+                headers: headers.clone(),
             })
             .collect())
     }

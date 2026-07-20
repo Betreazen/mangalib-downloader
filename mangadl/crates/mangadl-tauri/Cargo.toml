@@ -27,8 +27,12 @@ devtools = []
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+async-trait = "0.1.89"
+base64 = "0.22"
 directories = "6.0.0"
 mangadl-core = { path = "../mangadl-core" }
+# oneshot/timeout для headless-моста (tauri и так тянет tokio).
+tokio = { version = "1.53.0", features = ["sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
