@@ -1,4 +1,4 @@
-//! Семейство *Lib (MangaLib/YaoiLib/HentaiLib/RanobeLib/AnimeLib) — порт
+//! Семейство *Lib (MangaLib/YaoiLib/HentaiLib) — порт
 //! `mangalib_dl/sources/liblib.py` + нужного среза `api.py`/`models.py`.
 //! Один API-хост `api.cdnlibs.org`, различие — site_id и домен читалки.
 //! Чистые `parse_*` принимают сырой текст ответа — тестируются на фикстурах.
@@ -55,15 +55,6 @@ pub static YAOILIB: LibSite = LibSite {
     notes: "",
 };
 
-pub static RANOBELIB: LibSite = LibSite {
-    id: "ranobelib",
-    name: "RanobeLib",
-    base_url: "https://ranobelib.me",
-    site_id: 3,
-    can_download: false,
-    notes: "Ранобэ: главы текстовые, скачивание страниц-картинок неприменимо.",
-};
-
 pub static HENTAILIB: LibSite = LibSite {
     id: "hentailib",
     name: "HentaiLib",
@@ -71,15 +62,6 @@ pub static HENTAILIB: LibSite = LibSite {
     site_id: 4,
     can_download: true,
     notes: "18+: почти всё требует токен авторизации.",
-};
-
-pub static ANIMELIB: LibSite = LibSite {
-    id: "animelib",
-    name: "AnimeLib",
-    base_url: "https://anilib.me",
-    site_id: 5,
-    can_download: false,
-    notes: "Аниме (видео), не манга — только метаданные/поиск.",
 };
 
 use super::{py_str, str_or_empty};

@@ -51,15 +51,27 @@ pub(crate) fn base_client(user_agent: &str, token: Option<&str>) -> reqwest::Cli
         reqwest::header::HeaderValue::from_static("application/json, text/plain, */*"),
     );
     if let Some(t) = token {
-        let t = t.trim().to_string();
-        let value = if t.to_lowercase().starts_with("bearer ") {
-            t
+        let t = t.trim();
+        // Сессионные сайты (readmanga/mangahub/shikimori/…) хранят авторизацию в
+        // куках, а не в bearer-токене: захват кладёт готовую строку "Cookie: …".
+        // Её шлём как заголовок Cookie, а не Authorization.
+        if let Some(jar) = t
+            .strip_prefix("Cookie: ")
+            .or_else(|| t.strip_prefix("cookie: "))
+        {
+            if let Ok(v) = reqwest::header::HeaderValue::from_str(jar) {
+                headers.insert(reqwest::header::COOKIE, v);
+            }
         } else {
-            format!("Bearer {t}")
-        };
-        // Токен с недопустимыми для заголовка символами просто не шлём.
-        if let Ok(v) = reqwest::header::HeaderValue::from_str(&value) {
-            headers.insert(reqwest::header::AUTHORIZATION, v);
+            let value = if t.to_lowercase().starts_with("bearer ") {
+                t.to_string()
+            } else {
+                format!("Bearer {t}")
+            };
+            // Токен с недопустимыми для заголовка символами просто не шлём.
+            if let Ok(v) = reqwest::header::HeaderValue::from_str(&value) {
+                headers.insert(reqwest::header::AUTHORIZATION, v);
+            }
         }
     }
     reqwest::Client::builder()

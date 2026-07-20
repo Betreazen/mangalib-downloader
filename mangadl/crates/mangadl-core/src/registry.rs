@@ -120,8 +120,6 @@ fn entries() -> Vec<Entry> {
             shikimori::NOTES,
             Box::new(|t| Box::new(shikimori::ShikimoriSource::new(t))),
         ),
-        lib_entry(&liblib::RANOBELIB),
-        lib_entry(&liblib::ANIMELIB),
     ];
     for meta in &stubs::STUBS {
         v.push(entry(
@@ -182,12 +180,9 @@ mod tests {
                 "yaoilib",
                 "hentailib",
                 "shikimori",
-                "ranobelib",
-                "animelib",
                 "readmanga",
                 "mangabuff",
                 "newmanga",
-                "desu",
                 "mangapoisk",
                 "comx",
                 "mangaplus",
@@ -200,13 +195,7 @@ mod tests {
     fn downloadable_only_filters_meta_and_stub_sources() {
         let ids = all_source_ids(true);
         // meta-only и текстовые — вне скачивания.
-        for absent in [
-            "shikimori",
-            "ranobelib",
-            "animelib",
-            "readmanga",
-            "webtoons",
-        ] {
+        for absent in ["shikimori", "readmanga", "webtoons"] {
             assert!(!ids.contains(&absent), "{absent} не должен качаться");
         }
         for present in [
@@ -239,7 +228,7 @@ mod tests {
             .iter()
             .filter(|m| m.status == SourceStatus::Stub)
             .count();
-        assert_eq!(stub_count, 8);
+        assert_eq!(stub_count, 7);
         let dex = metas.iter().find(|m| m.id == "mangadex").expect("mangadex");
         assert_eq!(dex.status, SourceStatus::Unverified);
         assert_eq!(dex.lang, "en");

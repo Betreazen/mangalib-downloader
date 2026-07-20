@@ -17,7 +17,7 @@ pub struct StubMeta {
 }
 
 /// Порядок как в STUB_SOURCES (Python).
-pub static STUBS: [StubMeta; 8] = [
+pub static STUBS: [StubMeta; 7] = [
     StubMeta {
         id: "readmanga",
         name: "ReadManga / MintManga",
@@ -35,12 +35,6 @@ pub static STUBS: [StubMeta; 8] = [
         name: "NewManga (Zenmanga)",
         base_url: "https://newmanga.org",
         notes: "API-хост (api/neo.newmanga.org) из этой сети недоступен (502).",
-    },
-    StubMeta {
-        id: "desu",
-        name: "Desu.me",
-        base_url: "https://desu.me",
-        notes: "Домен desu.me из этой сети недоступен (502); есть JSON API /manga/api/.",
     },
     StubMeta {
         id: "mangapoisk",
