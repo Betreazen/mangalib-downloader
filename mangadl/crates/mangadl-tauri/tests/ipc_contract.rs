@@ -3,7 +3,7 @@
 //! Svelte-панель и Rust-команды.
 
 use mangadl_core::devtools::{DoctorRow, SiteTestReport, StepResult, StopAfter, TestOpts};
-use mangadl_core::SourceStatus;
+use mangadl_core::{AggregatedTitle, ChapterInfo, SearchResult, SourceMatch, SourceStatus};
 
 fn keys(v: &serde_json::Value) -> Vec<String> {
     v.as_object()
@@ -125,6 +125,137 @@ fn bootstrap_shape_matches_frontend() {
     ] {
         assert!(keys(first).iter().any(|x| x == k), "нет поля {k}");
     }
+}
+
+// ---------- Фаза 4: контракт основного UI ----------
+
+fn sample_title() -> AggregatedTitle {
+    AggregatedTitle {
+        key_title: "Берсерк".into(),
+        matches: vec![SourceMatch {
+            result: SearchResult {
+                source_id: "senkuro".into(),
+                manga_id: "berserk".into(),
+                title: "Берсерк".into(),
+                alt_titles: vec!["Berserk".into()],
+                url: "https://senkuro.org/manga/berserk".into(),
+                ..Default::default()
+            },
+            chapters_count: Some(50),
+        }],
+    }
+}
+
+#[test]
+fn aggregated_title_roundtrips_through_frontend() {
+    // Поиск отдаёт тайтл фронту; фронт возвращает его же в enrich_title —
+    // сериализация обязана быть обратимой без потерь ключевых полей.
+    let v = serde_json::to_value(sample_title()).expect("сериализуется");
+    for k in ["key_title", "matches"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    let m = &v["matches"][0];
+    assert_eq!(m["chapters_count"], 50);
+    // Search.svelte читает result.source_id/title/url/chapters_count.
+    for k in ["source_id", "manga_id", "title", "url"] {
+        assert!(keys(&m["result"]).iter().any(|x| x == k), "нет поля {k}");
+    }
+    let back: AggregatedTitle = serde_json::from_value(v).expect("разбор обратно");
+    assert_eq!(back.key_title, "Берсерк");
+    assert_eq!(back.matches[0].chapters_count, Some(50));
+    assert_eq!(back.best().result.manga_id, "berserk");
+}
+
+#[test]
+fn chapter_info_roundtrips_through_frontend() {
+    // get_chapters -> фронт -> download_chapters: те же объекты возвращаются.
+    let ch = ChapterInfo {
+        chapter_id: "c1".into(),
+        volume: "1".into(),
+        number: "2".into(),
+        name: "Пролог".into(),
+        team: "Team".into(),
+        branch_id: Some("b1".into()),
+    };
+    let v = serde_json::to_value(&ch).expect("сериализуется");
+    for k in [
+        "chapter_id",
+        "volume",
+        "number",
+        "name",
+        "team",
+        "branch_id",
+    ] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    let back: ChapterInfo = serde_json::from_value(v).expect("разбор обратно");
+    assert_eq!(back.label(), "Том 1 Глава 2 — Пролог");
+    assert_eq!(back.branch_id.as_deref(), Some("b1"));
+}
+
+#[test]
+fn search_response_shape_matches_frontend() {
+    let resp = mangadl_tauri::commands::SearchResponse {
+        titles: vec![sample_title()],
+        errors: vec![("mangadex".to_string(), "HTTP 400".to_string()).into()],
+    };
+    let v = serde_json::to_value(&resp).expect("сериализуется");
+    for k in ["titles", "errors"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    // Ошибки источников — именованные объекты, не кортежи.
+    assert_eq!(v["errors"][0]["source_id"], "mangadex");
+    assert_eq!(v["errors"][0]["message"], "HTTP 400");
+}
+
+#[test]
+fn progress_event_shape_matches_frontend() {
+    let ev = mangadl_tauri::commands::ProgressEvent {
+        message: "⬇ Глава 1".into(),
+        chapters_done: 0,
+        chapters_total: 3,
+        pages_done: 5,
+        pages_total: 40,
+    };
+    let v = serde_json::to_value(&ev).expect("сериализуется");
+    for k in [
+        "message",
+        "chapters_done",
+        "chapters_total",
+        "pages_done",
+        "pages_total",
+    ] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+}
+
+#[test]
+fn download_report_and_job_opts_match_frontend() {
+    // Отчёт: Downloads.svelte читает счётчики/ошибки/папку.
+    let report = mangadl_core::service::DownloadReport {
+        manga_title: "Берсерк".into(),
+        chapters_done: 2,
+        output_dir: "Берсерк/senkuro".into(),
+        ..Default::default()
+    };
+    let v = serde_json::to_value(&report).expect("сериализуется");
+    for k in [
+        "manga_title",
+        "chapters_done",
+        "chapters_failed",
+        "chapters_locked",
+        "chapters_unreleased",
+        "chapters_skipped",
+        "errors",
+        "output_dir",
+        "cancelled",
+    ] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    // Опции: фронт шлёт snake_case; пропуски -> дефолты как в service.py.
+    let opts: mangadl_core::service::JobOpts =
+        serde_json::from_str(r#"{"make_cbz_files":false}"#).expect("разбор");
+    assert!(!opts.make_cbz_files && opts.convert && opts.skip_existing);
 }
 
 #[cfg(feature = "devtools")]

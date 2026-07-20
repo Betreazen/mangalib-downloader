@@ -23,6 +23,7 @@ fn opts() -> DownloadOpts {
             backoff: 0.01,
             max_retry_after: 1.0,
         },
+        convert_quality: None,
     }
 }
 

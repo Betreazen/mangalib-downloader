@@ -1,0 +1,195 @@
+//! IPC-команды основного UI (ARCHITECTURE §8, Фаза 4) — тонкие обёртки над
+//! ядром. Прогресс скачки — событие `download://progress`. Формы JSON
+//! проверяют IPC-контракт-тесты. Команды pub в модуле (не в корне крейта —
+//! грабля E0255 из Фазы 5 не срабатывает), регистрация — в `run()`.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use mangadl_core::aggregator::{AggregatedTitle, Aggregator, SourceFailure};
+use mangadl_core::{registry, service, tokens, ChapterInfo, FsStorage};
+use serde::Serialize;
+use tauri::Emitter;
+use tauri_plugin_dialog::DialogExt;
+
+/// Ошибка одного источника — как `on_error` в Python-CLI, но именованная
+/// (фронту удобнее объекта-кортежа).
+#[derive(Serialize)]
+pub struct SourceFailureIpc {
+    pub source_id: String,
+    pub message: String,
+}
+
+impl From<SourceFailure> for SourceFailureIpc {
+    fn from((source_id, message): SourceFailure) -> Self {
+        Self { source_id, message }
+    }
+}
+
+#[derive(Serialize)]
+pub struct SearchResponse {
+    pub titles: Vec<AggregatedTitle>,
+    pub errors: Vec<SourceFailureIpc>,
+}
+
+#[derive(Serialize)]
+pub struct EnrichResponse {
+    pub title: AggregatedTitle,
+    pub errors: Vec<SourceFailureIpc>,
+}
+
+/// Payload события `download://progress` — форма из service.py ProgressFn.
+#[derive(Clone, Serialize)]
+pub struct ProgressEvent {
+    pub message: String,
+    pub chapters_done: usize,
+    pub chapters_total: usize,
+    pub pages_done: usize,
+    pub pages_total: usize,
+}
+
+/// Флаг отмены текущей скачки (одна активная скачка на приложение).
+static CANCEL: AtomicBool = AtomicBool::new(false);
+
+pub async fn search_all_data(query: &str, source_ids: Option<Vec<String>>) -> SearchResponse {
+    let agg = Aggregator::new(None);
+    let (mut titles, errors) = agg.search_all(query, source_ids.as_deref(), 5).await;
+    // Как в CLI: группы с наибольшим числом сайтов — сверху.
+    titles.sort_by_key(|t| std::cmp::Reverse(t.matches.len()));
+    SearchResponse {
+        titles,
+        errors: errors.into_iter().map(Into::into).collect(),
+    }
+}
+
+pub async fn enrich_title_data(mut title: AggregatedTitle) -> EnrichResponse {
+    let agg = Aggregator::new(None);
+    let errors = agg.enrich_counts(&mut title).await;
+    EnrichResponse {
+        title,
+        errors: errors.into_iter().map(Into::into).collect(),
+    }
+}
+
+pub async fn get_chapters_data(
+    source_id: &str,
+    manga_id: &str,
+) -> Result<Vec<ChapterInfo>, String> {
+    let token = tokens::load_tokens().get(source_id).cloned();
+    let src = registry::create_source(source_id, token)
+        .ok_or_else(|| format!("Неизвестный источник: {source_id}"))?;
+    src.get_chapters(manga_id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn search_all(query: String, source_ids: Option<Vec<String>>) -> SearchResponse {
+    search_all_data(&query, source_ids).await
+}
+
+#[tauri::command]
+pub async fn enrich_title(title: AggregatedTitle) -> EnrichResponse {
+    enrich_title_data(title).await
+}
+
+#[tauri::command]
+pub async fn get_chapters(source_id: String, manga_id: String) -> Result<Vec<ChapterInfo>, String> {
+    get_chapters_data(&source_id, &manga_id).await
+}
+
+/// Скачка выбранных глав: события прогресса + итоговый отчёт.
+#[tauri::command]
+pub async fn download_chapters(
+    app: tauri::AppHandle,
+    source_id: String,
+    manga_id: String,
+    manga_title: String,
+    chapters: Vec<ChapterInfo>,
+    output_root: String,
+    opts: service::JobOpts,
+) -> Result<service::DownloadReport, String> {
+    let token = tokens::load_tokens().get(&source_id).cloned();
+    let src = registry::create_source(&source_id, token)
+        .ok_or_else(|| format!("Неизвестный источник: {source_id}"))?;
+    CANCEL.store(false, Ordering::Relaxed);
+
+    let storage = FsStorage::new(&output_root);
+    let progress = |msg: &str, ch: usize, ch_total: usize, p: usize, p_total: usize| {
+        // Потерянное событие не должно ронять скачку.
+        let _ = app.emit(
+            "download://progress",
+            ProgressEvent {
+                message: msg.to_string(),
+                chapters_done: ch,
+                chapters_total: ch_total,
+                pages_done: p,
+                pages_total: p_total,
+            },
+        );
+    };
+    let cancelled = || CANCEL.load(Ordering::Relaxed);
+    Ok(service::download_chapters(
+        src.as_ref(),
+        &manga_title,
+        &manga_id,
+        &chapters,
+        &storage,
+        &opts,
+        Some(&progress),
+        Some(&cancelled),
+    )
+    .await)
+}
+
+#[tauri::command]
+pub fn cancel_download() {
+    CANCEL.store(true, Ordering::Relaxed);
+}
+
+/// Источники, для которых сохранён токен (сами токены фронту не отдаём).
+#[tauri::command]
+pub fn list_tokens() -> Vec<String> {
+    let mut ids: Vec<String> = tokens::load_tokens().into_keys().collect();
+    ids.sort();
+    ids
+}
+
+#[tauri::command]
+pub fn save_token(source_id: String, token: String) -> Result<(), String> {
+    tokens::save_token(&source_id, &token).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn clear_token(source_id: String) -> Result<(), String> {
+    tokens::clear_token(&source_id).map_err(|e| e.to_string())
+}
+
+/// Папка по умолчанию: <Загрузки>/MangaDL (фолбэк — домашняя папка).
+pub fn default_output_dir_data() -> String {
+    directories::UserDirs::new()
+        .and_then(|u| {
+            u.download_dir()
+                .map(|d| d.join("MangaDL"))
+                .or_else(|| Some(u.home_dir().join("MangaDL")))
+        })
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| "MangaDL".into())
+}
+
+#[tauri::command]
+pub fn default_output_dir() -> String {
+    default_output_dir_data()
+}
+
+/// Нативный выбор папки назначения (AC-4).
+#[tauri::command]
+pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .blocking_pick_folder()
+            .and_then(|p| p.into_path().ok())
+            .map(|p| p.display().to_string())
+    })
+    .await
+    .ok()
+    .flatten()
+}

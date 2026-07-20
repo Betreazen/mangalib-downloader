@@ -3,6 +3,7 @@
 //! download). Фаза 2: реестр + агрегатор + источники senkuro/*Lib + токены.
 //! Фаза 3: остальные адаптеры (remanga/inkstory/mangadex/mangahub/shikimori,
 //! заглушки) + devtools (headless per-site прогон для test-source/doctor).
+//! Фаза 4: service (оркестрация скачки глав для GUI: original/converted/CBZ).
 
 pub mod aggregator;
 pub mod config;
@@ -14,6 +15,7 @@ pub mod http;
 pub mod package;
 pub mod record;
 pub mod registry;
+pub mod service;
 pub mod source;
 pub mod sources;
 pub mod storage;

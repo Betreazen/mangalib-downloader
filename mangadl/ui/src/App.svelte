@@ -1,18 +1,85 @@
 <script>
-  // Корень приложения. Основной UI загрузчика — Фаза 4; сейчас (Фаза 5) —
-  // QA-панель per-site тестирования (TESTING §1). Включение панели:
-  //  - режим запуска: MANGADL_MODE=site-test или `--mode site-test`;
-  //  - хоткей Ctrl+Shift+D (только в сборке с фичей devtools).
+  // Корень приложения (Фаза 4): экраны Поиск / Тайтл / Загрузки / Настройки
+  // (ARCHITECTURE §9). QA-панель (Фаза 5) — режим site-test или Ctrl+Shift+D
+  // в сборке с фичей devtools.
   import { invoke } from "@tauri-apps/api/core";
+  import { listen } from "@tauri-apps/api/event";
   import QaPanel from "./QaPanel.svelte";
+  import Search from "./Search.svelte";
+  import Title from "./Title.svelte";
+  import Downloads from "./Downloads.svelte";
+  import Settings from "./Settings.svelte";
 
   let bootstrap = $state(null);
   let showQa = $state(false);
+  let screen = $state("search"); // search | title | downloads | settings
+  let currentTitle = $state(null); // уточнённый AggregatedTitle
+  let job = $state(null); // текущая/последняя скачка
 
-  invoke("app_bootstrap").then((b) => {
+  const SETTINGS_KEY = "mangadl.settings";
+  let settings = $state({
+    outputRoot: "",
+    makeCbz: true,
+    convert: true,
+    skipExisting: true,
+  });
+
+  invoke("app_bootstrap").then(async (b) => {
     bootstrap = b;
     showQa = b.devtools && b.mode === "site-test";
+    try {
+      Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}"));
+    } catch {
+      /* битые настройки -> дефолты */
+    }
+    if (!settings.outputRoot) {
+      settings.outputRoot = await invoke("default_output_dir");
+    }
   });
+
+  $effect(() => {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  });
+
+  listen("download://progress", (e) => {
+    if (job?.status === "running") job.progress = e.payload;
+  });
+
+  function openTitle(t) {
+    currentTitle = t;
+    screen = "title";
+  }
+
+  async function startDownload(match, chapters) {
+    job = {
+      title: currentTitle.key_title,
+      sourceId: match.result.source_id,
+      outputRoot: settings.outputRoot,
+      status: "running",
+      progress: null,
+      report: null,
+      error: null,
+    };
+    screen = "downloads";
+    try {
+      job.report = await invoke("download_chapters", {
+        sourceId: match.result.source_id,
+        mangaId: match.result.manga_id,
+        mangaTitle: currentTitle.key_title,
+        chapters,
+        outputRoot: settings.outputRoot,
+        opts: {
+          make_cbz_files: settings.makeCbz,
+          convert: settings.convert,
+          skip_existing: settings.skipExisting,
+        },
+      });
+      job.status = "done";
+    } catch (e) {
+      job.error = String(e);
+      job.status = "error";
+    }
+  }
 
   function onKeydown(e) {
     if (bootstrap?.devtools && e.ctrlKey && e.shiftKey && e.code === "KeyD") {
@@ -25,21 +92,46 @@
 <svelte:window onkeydown={onKeydown} />
 
 {#if bootstrap === null}
-  <p class="muted">Загрузка…</p>
+  <p class="muted center">Загрузка…</p>
 {:else if showQa}
   <QaPanel sources={bootstrap.sources} onclose={() => (showQa = false)} />
 {:else}
-  <main class="placeholder">
-    <h1>MangaDL</h1>
-    <p class="muted">Основной интерфейс загрузчика появится в Фазе 4.</p>
-    {#if bootstrap.devtools}
-      <p class="muted">
-        🧪 QA-панель: <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> или запуск с
-        <code>MANGADL_MODE=site-test</code>.
-      </p>
-      <button onclick={() => (showQa = true)}>🧪 Открыть QA-панель</button>
-    {/if}
-  </main>
+  <div class="app">
+    <nav>
+      <span class="brand">📚 MangaDL</span>
+      <button class:active={screen === "search" || screen === "title"} onclick={() => (screen = currentTitle ? "title" : "search")}>
+        Поиск
+      </button>
+      <button class:active={screen === "downloads"} onclick={() => (screen = "downloads")}>
+        Загрузки{job?.status === "running" ? " ⏳" : ""}
+      </button>
+      <button class:active={screen === "settings"} onclick={() => (screen = "settings")}>
+        Настройки
+      </button>
+      {#if bootstrap.devtools}
+        <button class="qa" title="Ctrl+Shift+D" onclick={() => (showQa = true)}>🧪</button>
+      {/if}
+    </nav>
+
+    <main>
+      {#if screen === "search"}
+        <Search onopen={openTitle} />
+      {:else if screen === "title" && currentTitle}
+        {#key currentTitle}
+          <Title
+            title={currentTitle}
+            downloading={job?.status === "running"}
+            onback={() => (screen = "search")}
+            onstart={startDownload}
+          />
+        {/key}
+      {:else if screen === "downloads"}
+        <Downloads {job} />
+      {:else if screen === "settings"}
+        <Settings {settings} sources={bootstrap.sources} />
+      {/if}
+    </main>
+  </div>
 {/if}
 
 <style>
@@ -64,10 +156,45 @@
     opacity: 0.5;
     cursor: default;
   }
-  .placeholder {
-    max-width: 640px;
-    margin: 15vh auto;
+  :global(input),
+  :global(select) {
+    background: #1e2028;
+    color: #e6e6e6;
+    border: 1px solid #3d404d;
+    border-radius: 6px;
+    padding: 6px 8px;
+  }
+  .app {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 12px 16px 32px;
+  }
+  nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 4px 0 12px;
+    border-bottom: 1px solid #2b2d36;
+    margin-bottom: 14px;
+    position: sticky;
+    top: 0;
+    background: #14151a;
+    z-index: 2;
+  }
+  .brand {
+    font-weight: 600;
+    margin-right: 8px;
+  }
+  nav button.active {
+    border-color: #7aa2f7;
+  }
+  .qa {
+    margin-left: auto;
+  }
+  .center {
     text-align: center;
+    margin-top: 15vh;
   }
   .muted {
     color: #9aa0ab;

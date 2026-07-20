@@ -1,5 +1,5 @@
-# Оболочка Tauri 2: окно + IPC-команды. Фаза 5 — QA-панель (фича devtools);
-# основной UI загрузчика — Фаза 4. Перед cargo build нужен ../../ui/dist
+# Оболочка Tauri 2: окно + IPC-команды основного UI (Фаза 4) и QA-панели
+# (фича devtools, Фаза 5). Перед cargo build нужен ../../ui/dist
 # (`npm --prefix ui run build`) — фронт вшивается в бинарь.
 [package]
 name = "mangadl-tauri"
@@ -18,7 +18,9 @@ devtools = []
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+directories = "6.0.0"
 mangadl-core = { path = "../mangadl-core" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"

@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 
 use futures::future::join_all;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::registry;
@@ -13,7 +13,8 @@ use crate::source::{ChapterInfo, MangaSource, SearchResult};
 use crate::tokens;
 
 /// Один тайтл на одном сайте + фактическое число глав (после уточнения).
-#[derive(Clone, Debug, Serialize)]
+/// Deserialize — для IPC `enrich_title` (фронт возвращает тайтл на уточнение).
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct SourceMatch {
     pub result: SearchResult,
     pub chapters_count: Option<u32>, // None = ещё не уточняли
@@ -26,7 +27,7 @@ impl SourceMatch {
 }
 
 /// Один и тот же тайтл, найденный на нескольких сайтах.
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AggregatedTitle {
     pub key_title: String,
     pub matches: Vec<SourceMatch>,

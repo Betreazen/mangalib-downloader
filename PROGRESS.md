@@ -2,6 +2,59 @@
 
 Живой лог: что сделано, что дальше. Свежее — сверху.
 
+## 2026-07-20 — Фаза 4: основной UI Tauri + IPC (СДЕЛАНО; AC-4 закрыт, клик-тур за пользователем)
+
+**Ядро (`mangadl-core`):**
+- `service.rs` — оркестрация скачки глав (порт service.py на мультисорс-путь):
+  раскладка Python 1:1 (DoD-3) `<тайтл>/<источник>/<глава>/original|converted/`
+  + CBZ `<глава> [original|converted].cbz`; skip-existing (докачка), отчёт
+  (done/locked/unreleased/failed/skipped), прогресс-колбэк формы ProgressFn,
+  отмена между главами; ошибка главы не прерывает остальные. Пишет только через
+  `OutputStorage` (Android-реализация встанет без правок). `unique_chapters` —
+  дедуп по (том, номер), первая ветка (как в мультисорс-CLI).
+- `download.rs`: `DownloadOpts.convert_quality` — конвертация каждой страницы в
+  `converted/NNN.jpg` при скачке (порт `_save_page`: сбой конвертации → рядом
+  кладётся оригинал); spawn_blocking, дефолт None — старое поведение.
+- `aggregator.rs`: AggregatedTitle/SourceMatch теперь Deserialize (фронт
+  возвращает тайтл в `enrich_title`).
+
+**Tauri (`mangadl-tauri`) — `commands.rs`, все команды ARCHITECTURE §8:**
+- `search_all` (сортировка групп по числу сайтов, как CLI), `enrich_title`,
+  `get_chapters`, `download_chapters` (события `download://progress`,
+  payload формы ProgressFn из service.py) + `cancel_download` (AtomicBool,
+  одна активная скачка), `list_tokens` (только id, сами токены фронту не
+  отдаются)/`save_token`/`clear_token`, `default_output_dir`
+  (<Загрузки>/MangaDL), `pick_output_dir` — нативный пикер
+  (tauri-plugin-dialog). Регистрация одним generate_handler в обеих
+  конфигурациях (с devtools и `--no-default-features` — проверено, собирается).
+
+**Svelte-фронт (ARCHITECTURE §9):**
+- **Поиск** — карточки сгруппированных тайтлов («⭐ лучший: N гл.», разворот по
+  сайтам, обложки, ошибки источников свёрнуты), «Открыть» = enrich_counts.
+- **Тайтл** — мастер-деталь (источники слева, главы справа; <700px — одна
+  колонка), switcher источника, фильтр ветки перевода («авто» = уникальные
+  главы, первая ветка), выбор глав чекбоксами/диапазоном, виртуализация
+  списка (свой VirtualList, без зависимостей).
+- **Загрузки** — прогресс-бары главы/страницы по событиям, отмена, итоговый
+  отчёт (скачано/пропущено/платные/не вышло/ошибки), путь к папке.
+- **Настройки** — папка (пикер + правка), CBZ/convert/skip-existing
+  (localStorage), токены: список сохранённых + ручная вставка Bearer
+  (окно захвата — Фаза 6). QA-панель и хоткей Ctrl+Shift+D — как были.
+
+**Тесты:** ядро — `service_download.rs` (wiremock + фейковый источник):
+раскладка DoD-3 с конвертацией PNG→JPEG и обоими CBZ, skip-existing при
+повторе, отмена, convert=off; IPC-контракт (TESTING §6) — roundtrip
+AggregatedTitle/ChapterInfo, формы SearchResponse/ProgressEvent/
+DownloadReport/JobOpts-дефолты. Итого workspace: **93 зелёных** (было 82).
+
+**Проверено:** fmt/clippy/`cargo test --workspace` зелёные; `ui` собирается;
+`--no-default-features` собирается; smoke-запуск окна — живёт (закрыто
+принудительно). Ручной клик-тур (поиск→тайтл→скачка→файлы на диске, DoD-3
+вживую) — за пользователем; узкий брейкпоинт проверить ресайзом окна.
+
+Git-политика прежняя: коммит локально, **не пушим**. Дальше — Фаза 6 (захват
+токенов из вебвью) или Фаза 7 (сборка Win+Android, паритет-гейт).
+
 ## 2026-07-20 — Фаза 5: dev-инструменты тестирования (СДЕЛАНО; AC-5 закрыт)
 
 Сделана раньше Фазы 4 по явной просьбе; для QA-панели поднят минимальный

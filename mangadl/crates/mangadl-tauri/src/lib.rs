@@ -1,9 +1,11 @@
-//! IPC-слой Tauri (ARCHITECTURE §8, срез Фазы 5): bootstrap приложения +
-//! dev-команды QA-панели за фичей `devtools` (TESTING §1–2). Логика — в
-//! mangadl-core (devtools), здесь только тонкие обёртки под invoke.
+//! IPC-слой Tauri (ARCHITECTURE §8): bootstrap приложения, команды основного
+//! UI (Фаза 4, `commands`) + dev-команды QA-панели за фичей `devtools`
+//! (Фаза 5, TESTING §1–2). Логика — в mangadl-core, здесь обёртки под invoke.
 
 use mangadl_core::registry;
 use serde::Serialize;
+
+pub mod commands;
 
 #[cfg(feature = "devtools")]
 pub use dev::RecordResponse;
@@ -99,16 +101,38 @@ mod dev {
 
 /// Собрать и запустить приложение (вызывается из main).
 pub fn run() {
-    let builder = tauri::Builder::default();
+    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(feature = "devtools")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         app_bootstrap,
+        commands::search_all,
+        commands::enrich_title,
+        commands::get_chapters,
+        commands::download_chapters,
+        commands::cancel_download,
+        commands::list_tokens,
+        commands::save_token,
+        commands::clear_token,
+        commands::default_output_dir,
+        commands::pick_output_dir,
         dev::dev_run_site_test,
         dev::dev_record,
         dev::dev_doctor
     ]);
     #[cfg(not(feature = "devtools"))]
-    let builder = builder.invoke_handler(tauri::generate_handler![app_bootstrap]);
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        app_bootstrap,
+        commands::search_all,
+        commands::enrich_title,
+        commands::get_chapters,
+        commands::download_chapters,
+        commands::cancel_download,
+        commands::list_tokens,
+        commands::save_token,
+        commands::clear_token,
+        commands::default_output_dir,
+        commands::pick_output_dir
+    ]);
     builder
         .run(tauri::generate_context!())
         .expect("Tauri-приложение запускается");

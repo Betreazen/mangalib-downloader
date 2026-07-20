@@ -31,10 +31,10 @@ mangalib_dl/
     liblib/remanga/senkuro/inkstory/mangahub/mangadex/shikimori.py — адаптеры
     stubs.py        Сайты из ТЗ без адаптера (видны, но поднимают SourceError)
 mangadl/            ← Rust/Tauri-миграция (спека spec/migration-tauri-rust)
-  crates/mangadl-core   ядро: источники, агрегатор, http, devtools, record
+  crates/mangadl-core   ядро: источники, агрегатор, http, service (скачка глав), devtools, record
   crates/mangadl-cli    sources|search|test-source|test-all|record|doctor
-  crates/mangadl-tauri  оболочка Tauri 2: QA-панель (фича devtools; UI — Фаза 4)
-  ui/                   Svelte-фронт (Vite; сборка вшивается в бинарь)
+  crates/mangadl-tauri  оболочка Tauri 2: commands.rs (IPC UI) + QA-панель (фича devtools)
+  ui/                   Svelte-фронт: Поиск/Тайтл/Загрузки/Настройки + QaPanel
 ```
 
 ## Как запускать
