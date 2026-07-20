@@ -2,6 +2,7 @@
   // Экран «Поиск» (ARCHITECTURE §9.1): запрос -> search_all -> карточки
   // сгруппированных тайтлов; «⭐ лучший источник: N глав» + разворот по сайтам.
   import { invoke } from "@tauri-apps/api/core";
+  import { bestPerSource } from "./sources.js";
 
   let { onopen } = $props();
 
@@ -12,18 +13,11 @@
   let errors = $state([]);
   let error = $state("");
 
-  function best(t) {
-    let b = t.matches[0];
-    for (const m of t.matches) {
-      if ((m.chapters_count ?? 0) > (b.chapters_count ?? 0)) b = m;
-    }
-    return b;
-  }
+  // Один ряд на сайт (без дублей-изданий) — общий с экраном тайтла.
+  const sortedMatches = bestPerSource;
 
-  function sortedMatches(t) {
-    return [...t.matches].sort(
-      (a, b) => (b.chapters_count ?? 0) - (a.chapters_count ?? 0),
-    );
+  function best(t) {
+    return bestPerSource(t.matches)[0];
   }
 
   async function search() {
@@ -84,7 +78,8 @@
     {/if}
     <div class="cards">
       {#each titles as t (t.key_title)}
-        {@const b = best(t)}
+        {@const sites = sortedMatches(t)}
+        {@const b = sites[0]}
         <article class="card">
           {#if b.result.cover}
             <img
@@ -98,7 +93,7 @@
           <div class="body">
             <h3>{t.key_title}</h3>
             <p class="muted">
-              найдено на {t.matches.length} сайт(ах)
+              найдено на {sites.length} сайт(ах)
               {#if b.chapters_count != null}
                 · ⭐ лучший: <b>{b.result.source_id}</b> — {b.chapters_count} гл.
               {/if}
@@ -106,7 +101,7 @@
             <details>
               <summary>По сайтам</summary>
               <ul>
-                {#each sortedMatches(t) as m (m.result.source_id + m.result.manga_id)}
+                {#each sites as m (m.result.source_id)}
                   <li>
                     {m === b ? "⭐" : "·"}
                     <b>{m.result.source_id}</b>

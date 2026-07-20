@@ -108,15 +108,24 @@ pub fn parse_search(html: &str, limit: usize) -> Vec<SearchResult> {
         if !seen.insert(id) {
             continue;
         }
-        let title = a.text().collect::<String>().trim().to_string();
+        // Карточка даёт название как «Eng / Rus» одной строкой. Разбиваем на
+        // основное + альтернативы, иначе агрегатор не склеит comx с другими
+        // сайтами (нормализованная «one piece ван пис» != «ван пис»).
+        let raw_title = a.text().collect::<String>();
+        let parts: Vec<String> = raw_title
+            .split('/')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let (title, alt_titles) = match parts.split_first() {
+            Some((first, rest)) => (first.clone(), rest.to_vec()),
+            None => (href.to_string(), Vec::new()),
+        };
         out.push(SearchResult {
             source_id: ID.into(),
             manga_id: seg.to_string(),
-            title: if title.is_empty() {
-                href.to_string()
-            } else {
-                title
-            },
+            title,
+            alt_titles,
             url: absolutize(href),
             ..Default::default()
         });
@@ -330,6 +339,19 @@ mod tests {
         assert_eq!(out[0].title, "Берсерк");
         assert_eq!(out[0].url, "https://com-x.life/12345-berserk.html");
         assert_eq!(out[1].manga_id, "678-spawn.html");
+    }
+
+    #[test]
+    fn search_splits_eng_rus_title_into_alts() {
+        // Реальный формат карточки comx: «Eng / Rus» -> title + alt (для склейки
+        // с группами агрегатора по нормализованному названию).
+        let html = r#"<div id="dle-content">
+            <div class="readed"><h3 class="readed__title"><a href="/2789-berserk.html">One Piece / Ван Пис</a></h3></div>
+        </div>"#;
+        let out = parse_search(html, 10);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].title, "One Piece");
+        assert_eq!(out[0].alt_titles, vec!["Ван Пис".to_string()]);
     }
 
     #[test]
