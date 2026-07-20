@@ -23,6 +23,62 @@ pub(crate) fn is_zip(b: &[u8]) -> bool {
     b.starts_with(b"PK\x03\x04")
 }
 
+/// Сколько раз перекачать страницу/архив при обрыве тела/усечении.
+const BODY_RETRIES: usize = 3;
+
+/// Скачать полное тело (страница ИЛИ comx-архив) с проверкой полноты по
+/// Content-Length и повторами при обрыве. CDN comx троттлит большие архивы и
+/// рвёт соединение до конца («error decoding response body» / короткое тело) —
+/// пара повторов иногда прогоняет; если сервер стабильно недодаёт, даём внятную
+/// ошибку с советом сменить источник вместо сырого reqwest-текста.
+async fn fetch_full_bytes(
+    client: &reqwest::Client,
+    url: &str,
+    headers: Option<&std::collections::HashMap<String, String>>,
+    limiter: &http::Limiter,
+    policy: &RetryPolicy,
+) -> Result<Vec<u8>, SourceError> {
+    let mut last = String::new();
+    for attempt in 0..BODY_RETRIES {
+        let resp = http::request_with_retries(
+            client,
+            reqwest::Method::GET,
+            url,
+            None,
+            headers,
+            Some(limiter),
+            policy,
+        )
+        .await?;
+        let expected = resp.content_length();
+        match resp.bytes().await {
+            Ok(data) if expected.is_none_or(|exp| data.len() as u64 >= exp) => {
+                return Ok(data.to_vec())
+            }
+            Ok(data) => {
+                // Content-Length больше полученного — сервер оборвал раздачу.
+                let exp = expected.unwrap_or(0);
+                last = format!("получено {} из {exp} байт", data.len());
+                tracing::warn!(
+                    url,
+                    got = data.len(),
+                    expected = exp,
+                    attempt,
+                    "усечённое тело, повтор"
+                );
+            }
+            Err(e) => {
+                last = e.to_string();
+                tracing::warn!(url, attempt, error = %e, "обрыв тела, повтор");
+            }
+        }
+    }
+    Err(SourceError::Http(
+        url.into(),
+        format!("сервер оборвал загрузку ({last}) — глава слишком большая для CDN, возьмите другой источник"),
+    ))
+}
+
 fn is_image_name(name: &str) -> bool {
     let l = name.to_ascii_lowercase();
     [".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif"]
@@ -102,20 +158,7 @@ pub async fn download_chapter_pages(
         async move {
             let _permit = sem.acquire().await.expect("семафор не закрывается");
             let headers = (!p.headers.is_empty()).then_some(&p.headers);
-            let resp = http::request_with_retries(
-                client,
-                reqwest::Method::GET,
-                &p.url,
-                None,
-                headers,
-                Some(limiter),
-                &opts.retry,
-            )
-            .await?;
-            let data = resp
-                .bytes()
-                .await
-                .map_err(|e| SourceError::Http(p.url.clone(), e.to_string()))?;
+            let data = fetch_full_bytes(client, &p.url, headers, limiter, &opts.retry).await?;
             tracing::debug!(index = p.index, bytes = data.len(), url = %p.url, "страница получена");
             if data.is_empty() {
                 tracing::warn!(index = p.index, url = %p.url, "пустой ответ, страница пропущена");
@@ -164,14 +207,41 @@ pub async fn download_chapter_pages(
     }))
     .await;
 
-    // Как asyncio.gather: первая ошибка прерывает результат целиком.
+    // Терпим сбойные страницы: одна битая страница (mangadex иногда отдаёт 404 на
+    // отдельной странице — CDN-нода неполная) НЕ должна выбрасывать уже скачанные.
+    // Пропускаем битую, сохраняем остальные; главу проваливаем только если не
+    // скачалось НИЧЕГО (для comx-архива это всё-или-ничего: 0 картинок).
+    let mut failed = 0usize;
+    let mut first_err: Option<SourceError> = None;
     for r in results {
         if let Err(e) = r {
-            tracing::warn!(chapter_dir, error = %e, "скачивание главы прервано ошибкой");
-            return Err(e);
+            failed += 1;
+            tracing::warn!(chapter_dir, error = %e, "страница не скачалась, пропускаю");
+            if first_err.is_none() {
+                first_err = Some(e);
+            }
         }
     }
     let saved = done.load(Ordering::Relaxed);
+    if saved == 0 {
+        let e = first_err.unwrap_or_else(|| {
+            SourceError::Http(
+                chapter_dir.to_string(),
+                "не скачано ни одной страницы".into(),
+            )
+        });
+        tracing::warn!(chapter_dir, error = %e, "глава не скачалась");
+        return Err(e);
+    }
+    if failed > 0 {
+        tracing::warn!(
+            chapter_dir,
+            saved,
+            failed,
+            total,
+            "глава скачана частично — часть страниц недоступна на CDN"
+        );
+    }
     tracing::info!(chapter_dir, saved, total, "глава скачана");
     Ok(saved)
 }

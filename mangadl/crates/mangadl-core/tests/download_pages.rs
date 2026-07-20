@@ -102,7 +102,9 @@ async fn downloads_pages_with_headers_and_packs_cbz() {
 }
 
 #[tokio::test]
-async fn failed_page_fails_whole_download() {
+async fn failed_page_is_skipped_rest_saved() {
+    // Одна битая страница (404, как неполная CDN-нода mangadex) НЕ должна ронять
+    // всю главу: пропускаем её, сохраняем остальные (партиал лучше нуля).
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/ok"))
@@ -130,6 +132,40 @@ async fn failed_page_fails_whole_download() {
 
     let tmp = tempfile::tempdir().unwrap();
     let storage = FsStorage::new(tmp.path());
+    let saved = download_chapter_pages(
+        &reqwest::Client::new(),
+        &pages,
+        &storage,
+        "ch",
+        &opts(),
+        None,
+    )
+    .await
+    .expect("частичная скачка не должна падать");
+    assert_eq!(saved, 1, "сохранена только рабочая страница");
+    let names: Vec<String> = std::fs::read_dir(tmp.path().join("ch/original"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, vec!["001.jpg"], "битая 002 пропущена");
+}
+
+#[tokio::test]
+async fn all_pages_failed_errors() {
+    // Если не скачалось НИЧЕГО (в т.ч. comx-архив оборвался) — глава провалена.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/broken"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let pages = vec![PageInfo {
+        index: 1,
+        url: format!("{}/broken", server.uri()),
+        headers: HashMap::new(),
+    }];
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
     let err = download_chapter_pages(
         &reqwest::Client::new(),
         &pages,
@@ -139,6 +175,6 @@ async fn failed_page_fails_whole_download() {
         None,
     )
     .await
-    .expect_err("битая страница роняет скачку, как asyncio.gather");
+    .expect_err("0 страниц -> ошибка");
     assert!(err.to_string().contains("HTTP 404"), "{err}");
 }
