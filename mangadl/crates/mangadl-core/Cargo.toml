@@ -27,7 +27,7 @@ serde = { version = "1.0.228", features = ["derive"] }
 # (например, «первое название» у MangaDex).
 serde_json = { version = "1.0.150", features = ["preserve_order"] }
 thiserror = "2.0.18"
-tokio = { version = "1.53.0", features = ["rt-multi-thread", "macros", "sync", "fs"] }
+tokio = { version = "1.53.0", features = ["rt-multi-thread", "macros", "sync", "fs", "time"] }
 tracing = "0.1.44"
 unicode-normalization = "0.1.24"
 zip = "8.6.0"

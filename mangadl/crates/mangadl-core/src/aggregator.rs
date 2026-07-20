@@ -3,10 +3,16 @@
 //! с максимумом уникальных глав («самый актуальный»).
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use futures::future::join_all;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
+
+/// Потолок на один источник в поиске/уточнении: один медленный или зависший
+/// сайт (напр. headless-мост или анти-бот) не должен вешать весь агрегат.
+/// Мост укладывается в ~20с; берём с запасом.
+const SOURCE_OP_TIMEOUT: Duration = Duration::from_secs(30);
 
 use crate::registry;
 use crate::source::{ChapterInfo, MangaSource, SearchResult};
@@ -133,9 +139,17 @@ impl Aggregator {
             let Some(src) = self.make(sid) else {
                 return Err((sid.clone(), format!("Неизвестный источник: {sid}")));
             };
-            src.search(query, limit_per_source)
-                .await
-                .map_err(|e| (sid.clone(), e.to_string()))
+            match tokio::time::timeout(SOURCE_OP_TIMEOUT, src.search(query, limit_per_source)).await
+            {
+                Ok(r) => r.map_err(|e| (sid.clone(), e.to_string())),
+                Err(_) => {
+                    tracing::warn!(source = %sid, "search_all: таймаут источника");
+                    Err((
+                        sid.clone(),
+                        format!("таймаут {}с", SOURCE_OP_TIMEOUT.as_secs()),
+                    ))
+                }
+            }
         });
         tracing::debug!(
             query,
@@ -202,10 +216,11 @@ impl Aggregator {
                     let src = self
                         .make(&sid)
                         .ok_or_else(|| format!("Неизвестный источник: {sid}"))?;
-                    let chapters = src
-                        .get_chapters(&m.result.manga_id)
-                        .await
-                        .map_err(|e| e.to_string())?;
+                    let chapters =
+                        tokio::time::timeout(SOURCE_OP_TIMEOUT, src.get_chapters(&m.result.manga_id))
+                            .await
+                            .map_err(|_| format!("таймаут {}с", SOURCE_OP_TIMEOUT.as_secs()))?
+                            .map_err(|e| e.to_string())?;
                     Ok::<u32, String>(unique_chapter_count(&chapters))
                 }
                 .await;
