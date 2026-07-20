@@ -54,6 +54,9 @@ cargo test --workspace                      # PR-гейт (сеть не нуж�
 cargo run -p mangadl-cli -- doctor          # health-чек всех сайтов (live)
 cargo run -p mangadl-cli -- test-all --verified-only   # pipeline по всем (live)
 # QA-окно: npm --prefix ui run build; $env:MANGADL_MODE="site-test"; cargo run -p mangadl-tauri
+# Логи дебага (CLI и GUI): RUST_LOG=mangadl_core=debug — только наш код, чисто;
+#   RUST_LOG=debug — + внутренности hyper/tauri. По умолчанию тихо (warn), вывод в stderr.
+#   PowerShell: $env:RUST_LOG="mangadl_core=debug"; cargo run -p mangadl-cli -- search berserk
 
 # старый MangaLib UI (без изменений)
 python app.py

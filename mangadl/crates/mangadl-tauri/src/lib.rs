@@ -66,6 +66,7 @@ mod dev {
         use_token: bool,
         opts: devtools::TestOpts,
     ) -> devtools::SiteTestReport {
+        tracing::debug!(ipc = "dev_run_site_test", source_id, query, "IPC-команда");
         devtools::run_site_test(&source_id, &query, token_for(&source_id, use_token), opts).await
     }
 
@@ -79,6 +80,7 @@ mod dev {
 
     #[tauri::command]
     pub async fn dev_record(source_id: String, query: String, use_token: bool) -> RecordResponse {
+        tracing::debug!(ipc = "dev_record", source_id, query, "IPC-команда");
         let dir = record::default_fixtures_dir();
         let (report, saved) =
             devtools::record_site(&source_id, &query, token_for(&source_id, use_token), &dir).await;
@@ -99,8 +101,23 @@ mod dev {
     /// Вкладка «Здоровье источников» — то же, что CLI `doctor`.
     #[tauri::command]
     pub async fn dev_doctor() -> Vec<devtools::DoctorRow> {
+        tracing::debug!(ipc = "dev_doctor", "IPC-команда");
         devtools::run_doctor(&tokens::load_tokens(), "naruto").await
     }
+}
+
+/// Логи для дебага GUI. Как в CLI: по умолчанию тихо (`warn`), `RUST_LOG=debug`
+/// (или `RUST_LOG=mangadl_core=debug`) включает подробности из ядра. `try_init`
+/// — чтобы не паниковать, если subscriber уже стоит (плагин/повторный вызов).
+/// Видно при запуске из терминала (`cargo run -p mangadl-tauri`).
+fn init_tracing() {
+    use tracing_subscriber::{fmt, EnvFilter};
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
+    let _ = fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_target(false)
+        .try_init();
 }
 
 /// Собрать и запустить приложение. На desktop зовётся из `main`; на мобиле
@@ -108,6 +125,7 @@ mod dev {
 /// атрибут — no-op). Задел Фазы 7 (docs/ANDROID-BUILD.md).
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    init_tracing();
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(feature = "devtools")]
     let builder = builder.invoke_handler(tauri::generate_handler![

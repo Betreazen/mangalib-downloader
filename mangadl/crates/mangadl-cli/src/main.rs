@@ -5,6 +5,19 @@
 use mangadl_core::registry;
 use mangadl_core::{devtools, record, tokens, AggregatedTitle, Aggregator, SourceStatus};
 
+/// Логи для дебага. По умолчанию тихо (`warn`); `RUST_LOG=debug` (или
+/// `RUST_LOG=mangadl_core=debug`) включает подробности. Пишем в stderr —
+/// stdout остаётся чистым для паритетной сверки с Python-CLI (DoD-1).
+fn init_tracing() {
+    use tracing_subscriber::{fmt, EnvFilter};
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
+    fmt()
+        .with_env_filter(filter)
+        .with_writer(std::io::stderr)
+        .with_target(false)
+        .init();
+}
+
 fn print_errors(errors: &[(String, String)]) {
     for (sid, msg) in errors {
         let short: String = msg.chars().take(100).collect();
@@ -201,6 +214,7 @@ async fn cmd_doctor() -> i32 {
 
 #[tokio::main]
 async fn main() {
+    init_tracing();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.first().map(String::as_str) {
         Some("sources") => cmd_sources(),

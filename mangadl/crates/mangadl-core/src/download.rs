@@ -54,6 +54,12 @@ pub async fn download_chapter_pages(
     let sem = Semaphore::new(opts.concurrency.max(1));
     let total = pages.len();
     let done = AtomicUsize::new(0);
+    tracing::info!(
+        chapter_dir,
+        pages = total,
+        concurrency = opts.concurrency,
+        "скачиваю главу"
+    );
 
     let results = futures::future::join_all(pages.iter().map(|p| {
         let (original_dir, converted_dir, limiter, sem, done) =
@@ -75,6 +81,10 @@ pub async fn download_chapter_pages(
                 .bytes()
                 .await
                 .map_err(|e| SourceError::Http(p.url.clone(), e.to_string()))?;
+            tracing::debug!(index = p.index, bytes = data.len(), url = %p.url, "страница получена");
+            if data.is_empty() {
+                tracing::warn!(index = p.index, url = %p.url, "пустой ответ, страница пропущена");
+            }
             if !data.is_empty() {
                 let ext = detect_ext(&data);
                 storage
@@ -104,9 +114,14 @@ pub async fn download_chapter_pages(
 
     // Как asyncio.gather: первая ошибка прерывает результат целиком.
     for r in results {
-        r?;
+        if let Err(e) = r {
+            tracing::warn!(chapter_dir, error = %e, "скачивание главы прервано ошибкой");
+            return Err(e);
+        }
     }
-    Ok(done.load(Ordering::Relaxed))
+    let saved = done.load(Ordering::Relaxed);
+    tracing::info!(chapter_dir, saved, total, "глава скачана");
+    Ok(saved)
 }
 
 /// Имя папки главы — порт `chapter_dirname`.

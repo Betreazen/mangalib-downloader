@@ -117,13 +117,16 @@ pub async fn request_with_retries(
                     }
                 } else if resp.status().is_client_error() || resp.status().is_server_error() {
                     // Неретраябельный статус — сразу ошибка (как raise_for_status).
+                    tracing::debug!(url, status, %method, "неретраябельная ошибка HTTP");
                     return Err(SourceError::Http(url.to_string(), format!("HTTP {status}")));
                 } else {
+                    tracing::debug!(url, status, %method, attempt, "HTTP ok");
                     return Ok(resp);
                 }
             }
             Err(e) => {
                 last_err = e.to_string();
+                tracing::debug!(url, attempt, error = %e, "сетевая ошибка запроса");
                 if attempt < policy.max_retries - 1 {
                     tokio::time::sleep(Duration::from_secs_f64(
                         policy.backoff.powi(attempt as i32),

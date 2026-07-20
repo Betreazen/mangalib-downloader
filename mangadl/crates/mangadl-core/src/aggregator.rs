@@ -137,15 +137,30 @@ impl Aggregator {
                 .await
                 .map_err(|e| (sid.clone(), e.to_string()))
         });
+        tracing::debug!(
+            query,
+            sources = ids.len(),
+            "search_all: опрашиваю источники"
+        );
         let mut flat = Vec::new();
         let mut errors = Vec::new();
         for res in join_all(futs).await {
             match res {
                 Ok(found) => flat.extend(found),
-                Err(err) => errors.push(err),
+                Err(err) => {
+                    tracing::debug!(source = %err.0, error = %err.1, "источник упал при поиске");
+                    errors.push(err);
+                }
             }
         }
-        (Self::group(flat), errors)
+        let groups = Self::group(flat);
+        tracing::info!(
+            query,
+            titles = groups.len(),
+            errors = errors.len(),
+            "search_all: готово"
+        );
+        (groups, errors)
     }
 
     /// Склейка результатов по нормализованному названию — порт `_group`.
@@ -196,10 +211,12 @@ impl Aggregator {
                 .await;
                 match counted {
                     Ok(n) => {
+                        tracing::debug!(source = %sid, chapters = n, "enrich_counts: посчитал главы");
                         m.chapters_count = Some(n);
                         None
                     }
                     Err(e) => {
+                        tracing::debug!(source = %sid, error = %e, "enrich_counts: не смог, count=0");
                         m.chapters_count = Some(0);
                         Some((sid, e))
                     }

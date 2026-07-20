@@ -84,16 +84,19 @@ pub async fn get_chapters_data(
 
 #[tauri::command]
 pub async fn search_all(query: String, source_ids: Option<Vec<String>>) -> SearchResponse {
+    tracing::debug!(ipc = "search_all", query, "IPC-команда");
     search_all_data(&query, source_ids).await
 }
 
 #[tauri::command]
 pub async fn enrich_title(title: AggregatedTitle) -> EnrichResponse {
+    tracing::debug!(ipc = "enrich_title", title = %title.key_title, "IPC-команда");
     enrich_title_data(title).await
 }
 
 #[tauri::command]
 pub async fn get_chapters(source_id: String, manga_id: String) -> Result<Vec<ChapterInfo>, String> {
+    tracing::debug!(ipc = "get_chapters", source_id, manga_id, "IPC-команда");
     get_chapters_data(&source_id, &manga_id).await
 }
 
@@ -108,6 +111,13 @@ pub async fn download_chapters(
     output_root: String,
     opts: service::JobOpts,
 ) -> Result<service::DownloadReport, String> {
+    tracing::debug!(
+        ipc = "download_chapters",
+        source_id,
+        manga_title,
+        chapters = chapters.len(),
+        "IPC-команда"
+    );
     let token = tokens::load_tokens().get(&source_id).cloned();
     let src = registry::create_source(&source_id, token)
         .ok_or_else(|| format!("Неизвестный источник: {source_id}"))?;
@@ -143,12 +153,14 @@ pub async fn download_chapters(
 
 #[tauri::command]
 pub fn cancel_download() {
+    tracing::debug!(ipc = "cancel_download", "IPC-команда");
     CANCEL.store(true, Ordering::Relaxed);
 }
 
 /// Источники, для которых сохранён токен (сами токены фронту не отдаём).
 #[tauri::command]
 pub fn list_tokens() -> Vec<String> {
+    tracing::debug!(ipc = "list_tokens", "IPC-команда");
     let mut ids: Vec<String> = tokens::load_tokens().into_keys().collect();
     ids.sort();
     ids
@@ -156,11 +168,14 @@ pub fn list_tokens() -> Vec<String> {
 
 #[tauri::command]
 pub fn save_token(source_id: String, token: String) -> Result<(), String> {
+    // Значение токена НЕ логируем — только source_id (security-правило).
+    tracing::debug!(ipc = "save_token", source_id, "IPC-команда");
     tokens::save_token(&source_id, &token).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 pub fn clear_token(source_id: String) -> Result<(), String> {
+    tracing::debug!(ipc = "clear_token", source_id, "IPC-команда");
     tokens::clear_token(&source_id).map_err(|e| e.to_string())
 }
 
@@ -190,12 +205,14 @@ fn app_output_dir(app: &tauri::AppHandle) -> String {
 #[cfg(desktop)]
 #[tauri::command]
 pub fn default_output_dir() -> String {
+    tracing::debug!(ipc = "default_output_dir", "IPC-команда");
     default_output_dir_data()
 }
 
 #[cfg(not(desktop))]
 #[tauri::command]
 pub fn default_output_dir(app: tauri::AppHandle) -> String {
+    tracing::debug!(ipc = "default_output_dir", "IPC-команда");
     app_output_dir(&app)
 }
 
@@ -203,6 +220,7 @@ pub fn default_output_dir(app: tauri::AppHandle) -> String {
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {
+    tracing::debug!(ipc = "pick_output_dir", "IPC-команда");
     tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
@@ -220,5 +238,6 @@ pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {
 #[cfg(not(desktop))]
 #[tauri::command]
 pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {
+    tracing::debug!(ipc = "pick_output_dir", "IPC-команда");
     Some(app_output_dir(&app))
 }
