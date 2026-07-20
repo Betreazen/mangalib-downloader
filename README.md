@@ -1,5 +1,15 @@
 # MangaLib Downloader
 
+> **⚠️ Архивная (эталонная) версия — Python/PySide6.** Активная разработка
+> переехала на мультисорс-преемника **Rust + Tauri 2** в каталоге
+> [`mangadl/`](mangadl/) (поиск по многим сайтам, Windows + Android). Эта
+> Python-версия сохраняется как **рабочий эталон паритета** и не удаляется до
+> закрытия всего паритет-чеклиста живьём (см.
+> [`spec/migration-tauri-rust/PARITY-STATUS.md`](spec/migration-tauri-rust/PARITY-STATUS.md),
+> решение D4). Она полностью работоспособна — `python app.py` / `python -m
+> mangalib_dl.sources.cli`. Мультисорс-ядро Python (`mangalib_dl/sources/`)
+> тоже остаётся рабочим.
+
 Инструмент для скачивания глав манги с [MangaLib](https://mangalib.me/) через их
 публичный JSON API. Десктоп-приложение на **PySide6**. Поддерживает **выбор
 перевода** (несколько команд на один тайтл), сохранение **оригиналов (AVIF)** и

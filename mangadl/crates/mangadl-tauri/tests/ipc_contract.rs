@@ -107,7 +107,7 @@ fn doctor_row_shape_matches_panel() {
 
 #[test]
 fn bootstrap_shape_matches_frontend() {
-    let v = serde_json::to_value(mangadl_tauri::bootstrap_data()).expect("сериализуется");
+    let v = serde_json::to_value(mangadl_tauri_lib::bootstrap_data()).expect("сериализуется");
     for k in ["mode", "devtools", "sources"] {
         assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
     }
@@ -195,7 +195,7 @@ fn chapter_info_roundtrips_through_frontend() {
 
 #[test]
 fn search_response_shape_matches_frontend() {
-    let resp = mangadl_tauri::commands::SearchResponse {
+    let resp = mangadl_tauri_lib::commands::SearchResponse {
         titles: vec![sample_title()],
         errors: vec![("mangadex".to_string(), "HTTP 400".to_string()).into()],
     };
@@ -210,7 +210,7 @@ fn search_response_shape_matches_frontend() {
 
 #[test]
 fn progress_event_shape_matches_frontend() {
-    let ev = mangadl_tauri::commands::ProgressEvent {
+    let ev = mangadl_tauri_lib::commands::ProgressEvent {
         message: "⬇ Глава 1".into(),
         chapters_done: 0,
         chapters_total: 3,
@@ -267,7 +267,7 @@ fn login_urls_reference_known_sources() {
         .into_iter()
         .map(|m| m.id)
         .collect();
-    for (id, url) in mangadl_tauri::token_capture::LOGIN_URLS {
+    for (id, url) in mangadl_tauri_lib::token_capture::LOGIN_URLS {
         assert!(
             ids.contains(id),
             "login-источник {id} отсутствует в реестре"
@@ -276,15 +276,15 @@ fn login_urls_reference_known_sources() {
     }
     // login_sources() отдаёт ровно эти id (фронт рисует по ним кнопки).
     assert_eq!(
-        mangadl_tauri::token_capture::login_sources().len(),
-        mangadl_tauri::token_capture::LOGIN_URLS.len()
+        mangadl_tauri_lib::token_capture::login_sources().len(),
+        mangadl_tauri_lib::token_capture::LOGIN_URLS.len()
     );
 }
 
 #[cfg(feature = "devtools")]
 #[test]
 fn record_response_shape_matches_panel() {
-    let resp = mangadl_tauri::RecordResponse {
+    let resp = mangadl_tauri_lib::RecordResponse {
         report: SiteTestReport {
             source_id: "senkuro".into(),
             steps: vec![],

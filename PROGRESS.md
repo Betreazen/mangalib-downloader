@@ -2,6 +2,52 @@
 
 Живой лог: что сделано, что дальше. Свежее — сверху.
 
+## 2026-07-20 — Фаза 7: сборка Windows + Android-задел + паритет-гейт (Win СДЕЛАНО; Android/live — за пользователем)
+
+Пользователь дал «да» на Фазу 7 с оговоркой: Android-тулчейна на машине нет (нет
+SDK/NDK/Java/rust-таргетов) — **Windows + гейт закрываем сейчас, Android — код-задел**.
+
+**Windows-сборка (DoD-6 — ЗАКРЫТ):**
+- Поставлен `tauri-cli v2.11.4`. Собран релизный `--no-default-features`
+  (без QA-панели, как решено на Фазе 5): `target/release/mangadl-tauri.exe`
+  (23.8 МБ, фронт `ui/dist` вшит). Смоук-запуск — окно живёт (закрыт принудительно).
+- `bundle.active=true`, `targets:["nsis"]` (NSIS без WiX). Собран установщик
+  `target/release/bundle/nsis/MangaDL_0.1.0_x64-setup.exe` (5.3 МБ) — «ставится
+  на чистой машине без Python». Грабля: `cargo tauri build --bundles nsis --
+  --no-default-features` (флаги cargo после `--`); `beforeBuildCommand` ловит
+  чужой CWD при бандле — фронт собираем заранее `npm --prefix ui run build`.
+
+**Android код-задел (компилируется на desktop, APK НЕ собран — нет тулчейна):**
+- `[lib] crate-type = ["staticlib","cdylib","rlib"]` — `cargo tauri android`
+  грузит крейт как cdylib. Lib переименована в `mangadl_tauri_lib` (Tauri-
+  конвенция: иначе lib и bin `mangadl-tauri` делят имя вывода → warning);
+  обновлены `main.rs` и `tests/ipc_contract.rs`.
+- `#[cfg_attr(mobile, tauri::mobile_entry_point)]` на `run()` — точка входа
+  Android/iOS (на desktop — no-op).
+- Решение по хранилищу (ponytail): на Android v1 пишем в **app external files
+  dir** — обычный путь ФС, `FsStorage` работает без изменений (ARCHITECTURE §11.1
+  «app-dir»). Произвольная SAF-папка и foreground-service — follow-up (описаны).
+- **`docs/ANDROID-BUILD.md`** — воспроизводимый рецепт: тулчейн (JDK/SDK/NDK/
+  таргеты), `cargo tauri android init/build`, подпись APK, план SAF/сервиса.
+
+**Паритет-гейт (`spec/migration-tauri-rust/PARITY-STATUS.md` — новый):**
+- Офлайн-часть **зелёная**: `cargo fmt --check` ✓, `clippy -D warnings` ✓,
+  `cargo test --workspace` — **94 теста ✓** (после переименования lib +
+  mobile_entry_point + crate-type; `--no-default-features` тоже собирается).
+- Закрыто: DoD-1 (5/5 тайтлов), ретраи/429, нормализация/best, грязные данные,
+  AVIF-решение, раскладка DoD-3, **DoD-6 (Windows)**.
+- **За пользователем/устройством:** живая скачка с токеном (п.4/п.9 — нужен
+  аккаунт), **DoD-8 (APK)** — сборка по `ANDROID-BUILD.md` на машине с Android SDK.
+- Известные не-регрессы (inkstory обфускация CDN, mangalib 403, mangahub→JS) —
+  совпадают с Python-эталоном, вынесены в бэклог, гейт не блокируют.
+
+**Архивация Python (D4):** в корневой `README.md` добавлена архивная пометка —
+Python/PySide6 остаётся **рабочим эталоном паритета**, НЕ удаляется до закрытия
+всего чеклиста живьём (п.4/п.9/п.11). Мультисорс-ядро Python тоже рабочее.
+
+Git-политика прежняя: коммит локально, **не пушим**. Следующее (за пользователем):
+Android APK по `docs/ANDROID-BUILD.md` + живые прогоны токена/скачки.
+
 ## 2026-07-20 — Фаза 6: захват токенов из вебвью (СДЕЛАНО; AC-6 — за живым логином)
 
 Порт `token_window.py` на Tauri. **Решение D3: один путь — webview + чтение

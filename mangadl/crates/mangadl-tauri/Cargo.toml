@@ -8,6 +8,15 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+# Android (`cargo tauri android`) грузит крейт как cdylib; desktop-бинарь линкует
+# rlib. staticlib/cdylib добавлены для мобильной цели — на desktop безвредны
+# (задел Фазы 7, docs/ANDROID-BUILD.md). Имя с суффиксом `_lib` (Tauri-конвенция),
+# чтобы lib и bin `mangadl-tauri` не делили имя вывода; main.rs и IPC-тесты
+# обращаются к `mangadl_tauri_lib::`.
+[lib]
+name = "mangadl_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
 [features]
 # devtools: IPC-команды QA-панели (dev_run_site_test/dev_record/dev_doctor).
 # В релизной сборке собирать с --no-default-features — панели не будет (TESTING §1).

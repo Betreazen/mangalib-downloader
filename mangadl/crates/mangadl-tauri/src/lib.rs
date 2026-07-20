@@ -103,7 +103,10 @@ mod dev {
     }
 }
 
-/// Собрать и запустить приложение (вызывается из main).
+/// Собрать и запустить приложение. На desktop зовётся из `main`; на мобиле
+/// `tauri::mobile_entry_point` делает её точкой входа Android/iOS (на desktop
+/// атрибут — no-op). Задел Фазы 7 (docs/ANDROID-BUILD.md).
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
     #[cfg(feature = "devtools")]
