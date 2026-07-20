@@ -115,12 +115,25 @@ mod dev {
 /// — чтобы не паниковать, если subscriber уже стоит (плагин/повторный вызов).
 /// Видно при запуске из терминала (`cargo run -p mangadl-tauri`).
 fn init_tracing() {
-    use tracing_subscriber::{fmt, EnvFilter};
+    use tracing_subscriber::{fmt, prelude::*, EnvFilter};
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
-    let _ = fmt()
-        .with_env_filter(filter)
+    let stderr_layer = fmt::layer()
         .with_writer(std::io::stderr)
         .with_target(false)
+        .with_filter(filter);
+    // Диагностический файл-лог: всегда debug по нашему коду, %TEMP%/mangadl.log
+    // (перезаписывается при старте). Помогает ловить зависания без терминала.
+    let file_layer = std::fs::File::create(std::env::temp_dir().join("mangadl.log"))
+        .ok()
+        .map(|f| {
+            fmt::layer()
+                .with_writer(std::sync::Mutex::new(f))
+                .with_ansi(false)
+                .with_filter(EnvFilter::new("mangadl_core=debug,mangadl_tauri_lib=debug"))
+        });
+    let _ = tracing_subscriber::registry()
+        .with(stderr_layer)
+        .with(file_layer)
         .try_init();
 }
 

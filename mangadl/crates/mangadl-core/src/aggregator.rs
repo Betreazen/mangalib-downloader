@@ -135,35 +135,58 @@ impl Aggregator {
                 .map(str::to_string)
                 .collect(),
         };
-        let futs = ids.iter().map(|sid| async move {
-            let Some(src) = self.make(sid) else {
-                return Err((sid.clone(), format!("Неизвестный источник: {sid}")));
-            };
-            match tokio::time::timeout(SOURCE_OP_TIMEOUT, src.search(query, limit_per_source)).await
-            {
-                Ok(r) => r.map_err(|e| (sid.clone(), e.to_string())),
-                Err(_) => {
-                    tracing::warn!(source = %sid, "search_all: таймаут источника");
-                    Err((
-                        sid.clone(),
-                        format!("таймаут {}с", SOURCE_OP_TIMEOUT.as_secs()),
-                    ))
-                }
-            }
-        });
         tracing::debug!(
             query,
             sources = ids.len(),
             "search_all: опрашиваю источники"
         );
+        // Каждый источник — в СВОЕЙ задаче: блокирующий/паникующий сайт не
+        // стопорит остальных, а таймаут срабатывает на таймере другого воркера
+        // (иначе один залипший источник вешал весь поиск — «Ищу…» бесконечно).
+        let query = query.to_string();
+        let handles: Vec<_> = ids
+            .into_iter()
+            .map(|sid| {
+                let token = self.tokens.get(&sid).cloned();
+                let query = query.clone();
+                tokio::spawn(async move {
+                    let Some(src) = registry::create_source(&sid, token) else {
+                        return Err((sid.clone(), format!("Неизвестный источник: {sid}")));
+                    };
+                    tracing::debug!(source = %sid, "search_all: старт источника");
+                    let r = match tokio::time::timeout(
+                        SOURCE_OP_TIMEOUT,
+                        src.search(&query, limit_per_source),
+                    )
+                    .await
+                    {
+                        Ok(r) => r.map_err(|e| (sid.clone(), e.to_string())),
+                        Err(_) => {
+                            tracing::warn!(source = %sid, "search_all: таймаут источника");
+                            Err((
+                                sid.clone(),
+                                format!("таймаут {}с", SOURCE_OP_TIMEOUT.as_secs()),
+                            ))
+                        }
+                    };
+                    tracing::debug!(source = %sid, ok = r.is_ok(), "search_all: финиш источника");
+                    r
+                })
+            })
+            .collect();
         let mut flat = Vec::new();
         let mut errors = Vec::new();
-        for res in join_all(futs).await {
-            match res {
-                Ok(found) => flat.extend(found),
-                Err(err) => {
+        for h in handles {
+            match h.await {
+                Ok(Ok(found)) => flat.extend(found),
+                Ok(Err(err)) => {
                     tracing::debug!(source = %err.0, error = %err.1, "источник упал при поиске");
                     errors.push(err);
+                }
+                Err(join_err) => {
+                    // Задача источника паникнула — не роняем весь поиск.
+                    tracing::warn!(error = %join_err, "задача источника паникнула");
+                    errors.push(("?".into(), format!("сбой задачи: {join_err}")));
                 }
             }
         }
