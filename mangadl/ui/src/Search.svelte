@@ -14,7 +14,10 @@
   let error = $state("");
 
   // Один ряд на сайт (без дублей-изданий) — общий с экраном тайтла.
-  const sortedMatches = bestPerSource;
+  // bestPerSource принимает МАССИВ matches, а не объект тайтла t.
+  function sortedMatches(t) {
+    return bestPerSource(t.matches);
+  }
 
   function best(t) {
     return bestPerSource(t.matches)[0];
