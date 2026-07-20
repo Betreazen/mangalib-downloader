@@ -9,6 +9,8 @@ use mangadl_core::aggregator::{AggregatedTitle, Aggregator, SourceFailure};
 use mangadl_core::{registry, service, tokens, ChapterInfo, FsStorage};
 use serde::Serialize;
 use tauri::Emitter;
+// Выбор папки диалогом — только desktop (на Android произвольная папка недоступна).
+#[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
 
 /// Ошибка одного источника — как `on_error` в Python-CLI, но именованная
@@ -162,7 +164,7 @@ pub fn clear_token(source_id: String) -> Result<(), String> {
     tokens::clear_token(&source_id).map_err(|e| e.to_string())
 }
 
-/// Папка по умолчанию: <Загрузки>/MangaDL (фолбэк — домашняя папка).
+/// Папка по умолчанию (desktop): <Загрузки>/MangaDL (фолбэк — домашняя папка).
 pub fn default_output_dir_data() -> String {
     directories::UserDirs::new()
         .and_then(|u| {
@@ -174,12 +176,31 @@ pub fn default_output_dir_data() -> String {
         .unwrap_or_else(|| "MangaDL".into())
 }
 
+/// Папка по умолчанию на Android — app-каталог (ARCHITECTURE §11.1): обычный путь
+/// ФС, `FsStorage` пишет туда без SAF. Произвольная папка на Android недоступна.
+#[cfg(not(desktop))]
+fn app_output_dir(app: &tauri::AppHandle) -> String {
+    use tauri::Manager;
+    app.path()
+        .app_data_dir()
+        .map(|p| p.join("MangaDL").display().to_string())
+        .unwrap_or_else(|_| "MangaDL".into())
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 pub fn default_output_dir() -> String {
     default_output_dir_data()
 }
 
-/// Нативный выбор папки назначения (AC-4).
+#[cfg(not(desktop))]
+#[tauri::command]
+pub fn default_output_dir(app: tauri::AppHandle) -> String {
+    app_output_dir(&app)
+}
+
+/// Нативный выбор папки назначения (AC-4) — только desktop.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -192,4 +213,12 @@ pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {
     .await
     .ok()
     .flatten()
+}
+
+/// На Android выбор произвольной папки недоступен — отдаём app-каталог, чтобы
+/// фронт показал реальный путь записи (кнопка «выбрать» = вернуть app-dir).
+#[cfg(not(desktop))]
+#[tauri::command]
+pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {
+    Some(app_output_dir(&app))
 }

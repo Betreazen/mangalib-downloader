@@ -2,6 +2,43 @@
 
 Живой лог: что сделано, что дальше. Свежее — сверху.
 
+## 2026-07-20 — Фаза 7 (продолжение): Android-тулчейн с нуля + debug-APK СОБРАН
+
+По просьбе «собери весь тулчейн на пк для создания APK» — поставил всё с нуля и
+собрал APK (машина была чистая: ни Java, ни SDK, ни таргетов).
+
+**Тулчейн:** Temurin JDK 17 (winget) → Android cmdline-tools (zip →
+`cmdline-tools/latest/`) → `sdkmanager` platform-tools + platforms;android-34 +
+build-tools;34 + **NDK 26.3.11579264** → rust-таргеты (4 ABI) → `cargo tauri
+android init` (создал `gen/android`, закоммичен; бинари игнорируются вложенными
+.gitignore). Иконки: `cargo tauri icon` (нужен `icons/source.png` — сгенерил).
+
+**Правки кода под Android (компилируются и на desktop, 94 теста зелёные):**
+- `commands.rs`: `pick_output_dir`/`default_output_dir` cfg-разделены —
+  `blocking_pick_folder` не существует на мобиле; на Android отдаём app-data-dir
+  (`app_output_dir`, `FsStorage` пишет туда без SAF). Импорт `DialogExt` —
+  `#[cfg(desktop)]`.
+- Иконки: `bundle.icon` → полный набор PNG (иначе `generate_context!` падал на
+  `icons/icon.png`).
+
+**Две грабли Windows (описаны в docs/ANDROID-BUILD.md):**
+1. **Пробел в пути** `C:\Claude code projects\...` ломает NDK-обёртку
+   `clang.cmd` (batch спотыкается о `code` → link exit 255). Решение:
+   `CARGO_TARGET_DIR=C:/mdlt` (линкер работает только с `target/`). После этого
+   `.so` слинковался — **aws-lc-sys/ring кросс-скомпилировались под NDK**.
+2. **Симлинк** `.so`→`jniLibs` требует Developer Mode (нет админ-прав). Обход:
+   `cargo build` `.so` → ручная копия в `jniLibs/arm64-v8a/` → `gradlew
+   assembleArm64Debug -x rustBuildArm64Debug` (минуя симлинк-шаг tauri-cli).
+   Gradle-дистрибутив качал вручную (curl) — wrapper ловил таймаут.
+
+**Итог:** `app-arm64-debug.apk` (282 МБ debug, arm64-v8a, фронт вшит в `.so`),
+скопирован в `~/Downloads/MangaDL-arm64-debug.apk`. Ставится `adb install`.
+**Установка на устройство + live-смоук (поиск→скачка, DoD-8) — за пользователем**
+(устройство/эмулятор не подключены). Release-стрип (~20 МБ) + подпись keystore —
+по инструкции.
+
+Git-политика прежняя: коммит локально, **не пушим**.
+
 ## 2026-07-20 — Фаза 7: сборка Windows + Android-задел + паритет-гейт (Win СДЕЛАНО; Android/live — за пользователем)
 
 Пользователь дал «да» на Фазу 7 с оговоркой: Android-тулчейна на машине нет (нет

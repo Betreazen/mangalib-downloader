@@ -1,20 +1,40 @@
-# Сборка Android APK (задел Фазы 7)
+# Сборка Android APK (Фаза 7)
 
-Дата: 2026-07-20. Статус: **код-задел готов; APK не собран здесь** — на машине
-разработки нет Android SDK/NDK/Java и rust-таргетов. Инструкция ниже —
-воспроизводимый рецепт для машины с настроенным тулчейном.
+Дата: 2026-07-20. Статус: **APK собран и проверен на этой машине.** Тулчейн
+поставлен с нуля, `cargo tauri android init` отработал, debug-APK
+(`app-arm64-debug.apk`, arm64-v8a) собран. Ниже — воспроизводимый рецепт и
+**две грабли Windows**, на которые ушло больше всего времени.
+
+## ⚠️ Две грабли Windows (обязательно прочесть)
+
+1. **Пробел в пути ломает линковку NDK.** Путь проекта
+   `C:\Claude code projects\...` содержит пробел. NDK-обёртка
+   `aarch64-linux-android24-clang.cmd` — это batch-скрипт, который спотыкается о
+   пробел (cmd парсит `code` из «Claude **code** projects» как лишний токен →
+   `exit code 255`, «Непредвиденное появление…»). **Решение:** увести `target/`
+   на путь без пробелов: `export CARGO_TARGET_DIR="C:/mdlt"`. Линкер работает
+   только с артефактами в `target/`, поэтому этого достаточно. (Идеально — держать
+   весь репозиторий в пути без пробелов.)
+2. **Симлинк требует Developer Mode.** `cargo tauri android build` кладёт `.so` в
+   `jniLibs` **симлинком**, а Windows запрещает симлинки без Developer Mode или
+   админ-привилегии `SeCreateSymbolicLinkPrivilege`. Если прав нет — обход через
+   прямой вызов Gradle (см. §3b).
+
+Ниже — точные шаги, отработавшие вживую.
 
 Ядро (`mangadl-core`) платформонезависимо и уже проверено под
 `aarch64-linux-android` (CI job `android-core`, Фаза 1). Всё платформенное —
 только в оболочке `mangadl-tauri` за `#[cfg(target_os = "android")]`.
 
-## Что уже сделано в коде (задел)
+## Что уже сделано в коде
 
 | Кусок | Файл | Состояние |
 |-------|------|-----------|
 | Абстракция хранилища | `mangadl-core/src/storage.rs` (`OutputStorage`) | готово с Фазы 1 — ядро пишет только через трейт |
-| Android-корень вывода | `mangadl-tauri/src/android.rs` | **задел** (app-dir через `PathResolver`, не скомпилирован) |
+| Android-корень вывода | `commands.rs::app_output_dir` (`#[cfg(not(desktop))]`) | **готово** — app-data-dir через `PathResolver`, скомпилировано под aarch64 |
+| Выбор папки | `commands.rs::pick_output_dir` / `default_output_dir` | cfg-разделены: desktop — диалог; Android — возвращают app-dir |
 | Раскладка на диск | `FsStorage` | переиспользуется как есть — app-dir на Android это обычный путь ФС |
+| mobile entry / cdylib | `lib.rs` (`mobile_entry_point`), `Cargo.toml` (`crate-type`) | готово с Фазы 7 |
 | SAF-папка (произвольная) | — | **follow-up** (см. §«Хранилище» ниже) |
 | foreground-service | — | **follow-up** (см. §«Фоновая скачка») |
 
@@ -23,73 +43,110 @@ dir** — это реальный путь файловой системы, `FsS
 (ARCHITECTURE §11.1 прямо допускает «app-dir»). Произвольная SAF-папка через
 системный пикер — отдельный шаг, не блокер для первого APK.
 
-## 0. Тулчейн (один раз)
+## 0. Тулчейн (один раз) — проверенный порядок
 
 ```powershell
-# JDK 17 (Temurin) и переменные
-winget install EclipseAdoptium.Temurin.17.JDK
-$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-17..."
+# 1) JDK 17 (Temurin)
+winget install --id EclipseAdoptium.Temurin.17.JDK -e --accept-package-agreements --accept-source-agreements
+$env:JAVA_HOME = "C:\Program Files\Eclipse Adoptium\jdk-17.0.19.10-hotspot"   # точное имя — см. папку
 
-# Android SDK command-line tools + NDK (через Android Studio или sdkmanager)
-#   ANDROID_HOME = C:\Users\<you>\AppData\Local\Android\Sdk
-#   NDK_HOME     = $ANDROID_HOME\ndk\<version>   (r26+; собирает aws-lc-sys, см. Фазу 1)
-sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
+# 2) Android command-line tools (без Android Studio)
+$sdk = "$env:LOCALAPPDATA\Android\Sdk"
+Invoke-WebRequest "https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip" -OutFile "$env:TEMP\clt.zip"
+Expand-Archive "$env:TEMP\clt.zip" "$env:TEMP\clt" -Force
+# положить как cmdline-tools\latest\  (sdkmanager ждёт именно этот путь):
+New-Item -ItemType Directory -Force "$sdk\cmdline-tools" | Out-Null
+Move-Item "$env:TEMP\clt\cmdline-tools" "$sdk\cmdline-tools\latest"
+$env:ANDROID_HOME = $sdk; $env:ANDROID_SDK_ROOT = $sdk
+```
 
-# rust-таргеты Android (4 ABI; минимум arm64 для устройства)
+```bash
+# 3) лицензии + пакеты + NDK (bash: 'yes' надёжно принимает лицензии;
+#    PowerShell-пайп 'y' у sdkmanager НЕ срабатывает — пакеты молча пропускаются)
+export JAVA_HOME="/c/Program Files/Eclipse Adoptium/jdk-17.0.19.10-hotspot"
+export ANDROID_HOME="/c/Users/<you>/AppData/Local/Android/Sdk"
+SM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat"
+yes | "$SM" --licenses
+yes | "$SM" "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.3.11579264"
+```
+
+```powershell
+# 4) rust-таргеты (минимум arm64 для устройства) + tauri-cli
 rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
-
-# tauri-cli v2 (если ещё нет)
 cargo install tauri-cli --version "^2" --locked
+[Environment]::SetEnvironmentVariable("NDK_HOME","$sdk\ndk\26.3.11579264","User")   # + JAVA_HOME/ANDROID_HOME в User
 ```
 
-Проверка: `cargo tauri --version`, `echo $env:ANDROID_HOME`, `echo $env:NDK_HOME`.
+NDK r26 собирает `aws-lc-sys`/`ring` под NDK без правок (проверено, Фаза 1).
+**Важно:** уже запущенные оболочки НЕ подхватывают User-переменные — задавай
+`JAVA_HOME/ANDROID_HOME/NDK_HOME` инлайн в каждой команде сборки.
 
-## 1. Инициализация Android-проекта Tauri
+## 1. Инициализация Android-проекта Tauri (сделано)
 
-Из `mangadl/crates/mangadl-tauri`:
+Из `mangadl/crates/mangadl-tauri`, окружение задано:
 
-```powershell
-npm --prefix ../../ui run build          # фронт → ui/dist (как для desktop)
-cargo tauri android init                 # создаёт gen/android (Gradle-обёртка)
+```bash
+npm --prefix ../../ui run build          # фронт → ui/dist (вшивается в .so при компиляции)
+cargo tauri android init                 # создаёт gen/android (Gradle-проект)
 ```
 
-`init` генерит `gen/android/` — его коммитим (как `gen/schemas`). При первом
-запуске проверить `gen/android/app/src/main/AndroidManifest.xml`:
+`gen/android/` закоммичен (бинарники `jniLibs/**/*.so` и `build/` игнорируются
+вложенными `.gitignore` от tauri). Иконки: `cargo tauri icon icons/source.png`
+генерит desktop-набор + `gen/android/.../res/mipmap-*` (иначе `generate_context!`
+падает «failed to open icon icons/icon.png»).
 
-- `<uses-permission android:name="android.permission.INTERNET"/>` — обязателен
-  (скачка); Tauri обычно добавляет сам.
-- Для foreground-service (см. ниже) — `FOREGROUND_SERVICE` + `POST_NOTIFICATIONS`.
+## 2. Сборка debug-APK (проверено вживую)
 
-## 2. Dev-прогон на устройстве/эмуляторе
-
-```powershell
-$env:MANGADL_MODE = ""                    # обычный режим (site-test — для QA)
-cargo tauri android dev                   # ставит debug-APK, живой reload фронта
+```bash
+export JAVA_HOME="..."; export ANDROID_HOME="..."; export NDK_HOME="$ANDROID_HOME/ndk/26.3.11579264"
+export PATH="$ANDROID_HOME/platform-tools:$PATH"
+export CARGO_TARGET_DIR="C:/mdlt"        # ← грабля №1: путь без пробелов для линкера
+cd mangadl/crates/mangadl-tauri
+cargo tauri android build --debug --apk --target aarch64 -- --no-default-features
 ```
 
-Прогнать паритет-мини (DoD-8): поиск → тайтл → выбор глав → скачка → проверить
-файлы в app-dir (`/sdcard/Android/data/dev.mangadl.app/files/...` через
-`adb shell` или файловый менеджер). Мультисорс-поиск и per-site панель
-(`MANGADL_MODE=site-test`) — те же Svelte-роуты.
+Если Developer Mode ВКЛ (или сборка от админа) — команда доходит до APK сама.
+Итог: `gen/android/app/build/outputs/apk/arm64/debug/app-arm64-debug.apk`.
+Debug-APK самоподписан debug-ключом, ставится `adb install <apk>`. Он большой
+(~280 МБ — символы отладки в `.so`); release стрипается до ~20 МБ.
 
-## 3. Релизный APK + подпись
+### 3b. Обход без Developer Mode (что реально сработало здесь)
 
-```powershell
+`cargo tauri android build` кладёт `.so` в `jniLibs` симлинком → без Developer
+Mode падает («Creation symbolic link is not allowed»). Обход: собрать `.so` через
+cargo, скопировать вручную, собрать APK Gradle'ом, исключив rust-таск (он снова
+дёрнул бы tauri-cli с симлинком):
+
+```bash
+export CARGO_TARGET_DIR="C:/mdlt"
+# .so уже собран предыдущей командой (линковка прошла до симлинк-шага); иначе:
+cargo build -p mangadl-tauri --target aarch64-linux-android --no-default-features --lib
+cp C:/mdlt/aarch64-linux-android/debug/libmangadl_tauri_lib.so \
+   gen/android/app/src/main/jniLibs/arm64-v8a/
+cd gen/android
+# первый запуск качает gradle-дистрибутив; при таймауте — скачать zip заранее и
+# временно указать file:/// в gradle/wrapper/gradle-wrapper.properties
+./gradlew.bat assembleArm64Debug -x rustBuildArm64Debug -x rustBuildUniversalDebug --console=plain
+# -> app/build/outputs/apk/arm64/debug/app-arm64-debug.apk
+```
+
+Правильное же решение — включить Developer Mode (нужен админ):
+`Параметры → Система → Для разработчиков → Режим разработчика` (или reg-ключ
+`HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock\
+AllowDevelopmentWithoutDevLicense=1`), либо держать репозиторий в пути без
+пробелов — тогда и грабля №1 отпадает, и штатный `cargo tauri android build`
+работает без обхода.
+
+## 4. Релизный APK + подпись
+
+```bash
 # ключ (один раз)
 keytool -genkey -v -keystore mangadl.jks -keyalg RSA -keysize 2048 -validity 10000 -alias mangadl
-
-# gen/android/keystore.properties (НЕ коммитить — в .gitignore):
-#   storeFile=...\mangadl.jks
-#   keyAlias=mangadl
-#   storePassword=...
-#   keyPassword=...
-
-cargo tauri android build                 # release AAB + APK в gen/android/app/build/outputs/
-cargo tauri android build --apk           # только APK, если не нужен AAB для Play
+# gen/android/keystore.properties (НЕ коммитить): storeFile/keyAlias/storePassword/keyPassword
+CARGO_TARGET_DIR="C:/mdlt" cargo tauri android build --apk -- --no-default-features   # release, подписанный
 ```
 
-APK ставится `adb install <path>.apk`. Секреты (keystore, пароли) — вне репо
-(правило security), как и `tokens.json`.
+Секреты (keystore, пароли) — вне репо (правило security), как и `tokens.json`.
 
 ## Хранилище на Android (§11.1)
 
