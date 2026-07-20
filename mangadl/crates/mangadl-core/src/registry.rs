@@ -162,7 +162,7 @@ fn entries() -> Vec<Entry> {
         comx::NAME,
         comx::BASE_URL,
         "ru",
-        false, // страницы приходят архивом — скачивание пока не поддержано
+        true, // глава = ZIP-архив; download.rs распаковывает (нужен логин на сайте)
         unverified,
         comx::NOTES,
         Box::new(|t| Box::new(comx::ComXSource::new(t))),
@@ -236,10 +236,8 @@ mod tests {
     #[test]
     fn downloadable_only_filters_meta_and_stub_sources() {
         let ids = all_source_ids(true);
-        // comx — search/chapters есть, но страницы приходят архивом
-        // (can_download=false) — вне скачивания.
-        assert!(!ids.contains(&"comx"), "comx не должен качаться");
-        // реализованные адаптеры (в т.ч. unverified) — качаются.
+        // comx теперь качается: глава-архив ZIP распаковывается в download.rs
+        // (под логином на сайте). Все реализованные адаптеры — в списке.
         for present in [
             "mangalib",
             "remanga",
@@ -252,6 +250,7 @@ mod tests {
             "newmanga",
             "mangapoisk",
             "webtoons",
+            "comx",
         ] {
             assert!(ids.contains(&present), "{present} должен качаться");
         }
@@ -289,9 +288,9 @@ mod tests {
         let dex = metas.iter().find(|m| m.id == "mangadex").expect("mangadex");
         assert_eq!(dex.status, SourceStatus::Unverified);
         assert_eq!(dex.lang, "en");
-        // comx реализован (search/chapters), но страницы-архив -> не качается.
+        // comx: глава-архив ZIP распаковывается в download.rs -> качается.
         let comx = metas.iter().find(|m| m.id == "comx").expect("comx");
         assert_eq!(comx.status, SourceStatus::Unverified);
-        assert!(!comx.can_download);
+        assert!(comx.can_download);
     }
 }

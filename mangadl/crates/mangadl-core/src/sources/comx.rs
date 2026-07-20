@@ -30,7 +30,8 @@ use super::{base_client, py_str, py_str_or_empty, referer_headers, str_or_empty}
 pub const ID: &str = "comx";
 pub const NAME: &str = "Com-x.life";
 pub const BASE_URL: &str = "https://com-x.life";
-pub const NOTES: &str = "DLE; страницы приходят архивом .zip/.cbr (нужна доработка пайплайна).";
+pub const NOTES: &str =
+    "DLE; глава = ZIP-архив (распаковывается при скачке); нужен логин на com-x.life.";
 
 fn selector(css: &str) -> Selector {
     Selector::parse(css).expect("валидный CSS-селектор")

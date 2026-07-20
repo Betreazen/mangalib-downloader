@@ -55,6 +55,24 @@ const SCRIPT_TEMPLATE: &str = r#"
 (function () {
   var CFG = __CFG__;
   var t0 = Date.now();
+  // SPA сайта (mangahub — Vue) переписывает document.title на название тайтла,
+  // затирая наш титул-канал во время передачи чанков -> зависание до таймаута.
+  // Пока идём в режиме передачи, пропускаем в title только наши «MDLB:»-записи.
+  var LOCK = false;
+  try {
+    var d = Object.getOwnPropertyDescriptor(Document.prototype, "title");
+    if (d && d.set && d.get) {
+      Object.defineProperty(document, "title", {
+        configurable: true,
+        get: function () { return d.get.call(document); },
+        set: function (v) {
+          if (!LOCK || (typeof v === "string" && v.indexOf("MDLB:") === 0)) {
+            d.set.call(document, v);
+          }
+        }
+      });
+    }
+  } catch (e) {}
   function b64(s) {
     var bytes = new TextEncoder().encode(s), bin = "";
     for (var i = 0; i < bytes.length; i += 0x8000) {
@@ -64,6 +82,7 @@ const SCRIPT_TEMPLATE: &str = r#"
   }
   function send(ok, err) {
     try {
+      LOCK = true; // с этого момента чужие записи в title игнорируются
       if (err != null) { document.title = "MDLB:E:" + b64(String(err)); return; }
       window.__MDLB = b64(ok);
       document.title = "MDLB:R:" + window.__MDLB.length;

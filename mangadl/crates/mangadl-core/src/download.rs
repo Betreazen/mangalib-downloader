@@ -19,7 +19,7 @@ use crate::{
 pub type ProgressFn<'a> = dyn Fn(usize, usize, &str) + Send + Sync + 'a;
 
 /// ZIP по сигнатуре (comx отдаёт главу архивом, а не списком URL картинок).
-fn is_zip(b: &[u8]) -> bool {
+pub(crate) fn is_zip(b: &[u8]) -> bool {
     b.starts_with(b"PK\x03\x04")
 }
 
@@ -32,7 +32,7 @@ fn is_image_name(name: &str) -> bool {
 
 /// Картинки из ZIP-архива по возрастанию имён (страницы главы внутри архива).
 /// `.cbr`/RAR не поддержан — такой архив пишется как есть (fallback выше).
-fn unzip_images(data: &[u8]) -> Result<Vec<Vec<u8>>, SourceError> {
+pub(crate) fn unzip_images(data: &[u8]) -> Result<Vec<Vec<u8>>, SourceError> {
     use std::io::Read;
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data))
         .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))?;

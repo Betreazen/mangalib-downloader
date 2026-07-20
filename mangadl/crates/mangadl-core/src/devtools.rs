@@ -280,16 +280,30 @@ pub async fn run_site_test(
     let t = Instant::now();
     match downloaded {
         Some(bytes) => {
-            let ext = convert::detect_ext(&bytes);
+            // comx отдаёт главу ZIP-архивом (одна «страница» = архив): для
+            // честного превью/формата распаковываем и берём первую картинку —
+            // ровно как это делает пайплайн скачивания (download.rs).
+            let (sample, note) = if crate::download::is_zip(&bytes) {
+                match crate::download::unzip_images(&bytes)
+                    .ok()
+                    .and_then(|mut v| (!v.is_empty()).then(|| v.remove(0)))
+                {
+                    Some(img) => (img, " (из ZIP-архива)"),
+                    None => (bytes.clone(), " (ZIP без картинок)"),
+                }
+            } else {
+                (bytes.clone(), "")
+            };
+            let ext = convert::detect_ext(&sample);
             report.detected_format = Some(ext.to_string());
             report.step(
                 "download",
                 t,
                 true,
-                format!("{} байт, формат {ext}", bytes.len()),
+                format!("{} байт, формат {ext}{note}", sample.len()),
             );
             if opts.preview {
-                report.first_page_preview_b64 = png_preview_b64(&bytes);
+                report.first_page_preview_b64 = png_preview_b64(&sample);
             }
         }
         None => {
