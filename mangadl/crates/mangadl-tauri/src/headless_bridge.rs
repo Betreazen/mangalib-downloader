@@ -265,7 +265,26 @@ impl WebviewBridge {
     pub fn new(app: tauri::AppHandle) -> Self {
         Self { app }
     }
+
+    /// Логическая позиция правого нижнего угла главного монитора под окно w×h
+    /// (с полем 8px). Нет монитора — просто (40, 40).
+    fn corner_pos(&self, w: f64, h: f64) -> (f64, f64) {
+        const MARGIN: f64 = 8.0;
+        if let Ok(Some(mon)) = self.app.primary_monitor() {
+            let scale = mon.scale_factor();
+            let sz = mon.size().to_logical::<f64>(scale);
+            let x = (sz.width - w - MARGIN).max(0.0);
+            let y = (sz.height - h - MARGIN).max(0.0);
+            return (x, y);
+        }
+        (40.0, 40.0)
+    }
 }
+
+/// Размер окна моста: достаточно, чтобы SPA считала себя «видимой» и дорисовала
+/// ленивые блоки, но маленькое и в углу.
+const BRIDGE_W: f64 = 420.0;
+const BRIDGE_H: f64 = 560.0;
 
 fn bridge_err(msg: String) -> SourceError {
     SourceError::Http("headless-мост".into(), msg)
@@ -291,11 +310,17 @@ impl HeadlessBridge for WebviewBridge {
         tracing::debug!(url = %req.url, fetch = req.fetch.is_some(), "headless-мост: навигация");
         // ponytail: окно ВИДИМОЕ — в скрытом WebView2 стоят rAF/IntersectionObserver,
         // и ленивые SPA-компоненты (список глав mangahub) не рендерятся вовсе.
-        // Живёт секунды и не крадёт фокус; спрятать = отдельная задача, если начнёт мешать.
+        // Прячем в правый нижний угол: маленькое, без фокуса и таскбар-кнопки,
+        // всегда «под» главным окном — глаза не мозолит, но SPA рендерится.
+        let (w, h) = (BRIDGE_W, BRIDGE_H);
+        let (x, y) = self.corner_pos(w, h);
         let window = WebviewWindowBuilder::new(&self.app, BRIDGE_LABEL, WebviewUrl::External(url))
             .title("MangaDL: получаю данные сайта…")
-            .inner_size(980.0, 720.0)
+            .inner_size(w, h)
+            .position(x, y)
             .focused(false)
+            .always_on_top(false)
+            .skip_taskbar(true)
             .user_agent(crate::token_capture::LOGIN_USER_AGENT)
             .initialization_script(build_script(&req))
             .on_document_title_changed(|w, title| on_title(&w, &title))

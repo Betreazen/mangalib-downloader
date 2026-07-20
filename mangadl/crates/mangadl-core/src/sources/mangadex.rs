@@ -97,24 +97,35 @@ pub fn parse_feed(raw: &str) -> Result<Vec<ChapterInfo>, SourceError> {
                 .and_then(Value::as_str)
                 .ok_or_else(|| SourceError::Parse(NAME.into(), "в главе нет id".into()))?;
             let attr = c.get("attributes").cloned().unwrap_or_default();
-            let team = c
+            // Команда перевода (scanlation_group) — это и есть «перевод» в UI.
+            // branch_id = id группы (стабильный ключ переключения), team = её имя.
+            // На MangaDex ветка перевода = команда, а НЕ язык: язык как branch
+            // сваливал бы все команды в одну «ветку» с дублями номеров глав.
+            let group = c
                 .get("relationships")
                 .and_then(Value::as_array)
                 .into_iter()
                 .flatten()
-                .find(|rel| rel.get("type").and_then(Value::as_str) == Some("scanlation_group"))
+                .find(|rel| rel.get("type").and_then(Value::as_str) == Some("scanlation_group"));
+            let team = group
                 .map(|rel| str_or_empty(rel.get("attributes").unwrap_or(&Value::Null).get("name")))
                 .unwrap_or_default();
+            let branch_id = group
+                .and_then(|rel| rel.get("id").and_then(Value::as_str))
+                .map(str::to_string)
+                // Без группы разводим ветки по языку — чтобы не слиплись в одну.
+                .or_else(|| {
+                    attr.get("translatedLanguage")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                });
             Ok(ChapterInfo {
                 chapter_id: id.into(),
                 volume: py_str_or_empty(attr.get("volume")),
                 number: py_str_or_empty(attr.get("chapter")),
                 name: str_or_empty(attr.get("title")).trim().to_string(),
                 team,
-                branch_id: attr
-                    .get("translatedLanguage")
-                    .and_then(Value::as_str)
-                    .map(str::to_string),
+                branch_id,
             })
         })
         .collect()

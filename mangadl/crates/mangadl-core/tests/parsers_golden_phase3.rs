@@ -162,8 +162,9 @@ fn mangadex_parses_feed_fixture() {
     assert_eq!((first.volume.as_str(), first.number.as_str()), ("1", "1"));
     assert_eq!(first.name, "The Black Swordsman");
     assert_eq!(first.team, "Evil Genius"); // из relationships scanlation_group
-    assert_eq!(first.branch_id.as_deref(), Some("en"));
-    // null-поля -> пустые строки, глава без группы -> team "".
+                                           // Ветка = команда (id группы), а не язык — чтобы «Перевод» переключал команды.
+    assert_eq!(first.branch_id.as_deref(), Some("g-1"));
+    // null-поля -> пустые строки; глава без группы -> team "", ветка по языку.
     let second = &chapters[1];
     assert_eq!((second.volume.as_str(), second.name.as_str()), ("", ""));
     assert_eq!(second.team, "");
