@@ -14,6 +14,12 @@ use unicode_normalization::UnicodeNormalization;
 /// Мост укладывается в ~20с; берём с запасом.
 const SOURCE_OP_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// Источники, чей ПОИСК требует headless-мост (открывает окно webview).
+/// В «поиске по всем» их пропускаем: открытие окна во время IPC-команды поиска
+/// ломает доставку ответа в главное окно (UI виснет на «Ищу…», хотя ядро
+/// отработало). Такие источники доступны в поштучном тесте/по прямому запросу.
+const SKIP_IN_AGGREGATE_SEARCH: &[&str] = &["newmanga"];
+
 use crate::registry;
 use crate::source::{ChapterInfo, MangaSource, SearchResult};
 use crate::tokens;
@@ -129,9 +135,12 @@ impl Aggregator {
         limit_per_source: usize,
     ) -> (Vec<AggregatedTitle>, Vec<SourceFailure>) {
         let ids: Vec<String> = match source_ids {
+            // Явный список (напр. поштучный тест) — уважаем как есть, мост можно.
             Some(ids) => ids.to_vec(),
+            // «Поиск по всем» — без мостовых источников (окно во время IPC вешает UI).
             None => registry::all_source_ids(true)
                 .into_iter()
+                .filter(|id| !SKIP_IN_AGGREGATE_SEARCH.contains(id))
                 .map(str::to_string)
                 .collect(),
         };
