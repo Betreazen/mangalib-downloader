@@ -10,8 +10,8 @@
 **Тулчейн:** Temurin JDK 17 (winget) → Android cmdline-tools (zip →
 `cmdline-tools/latest/`) → `sdkmanager` platform-tools + platforms;android-34 +
 build-tools;34 + **NDK 26.3.11579264** → rust-таргеты (4 ABI) → `cargo tauri
-android init` (создал `gen/android`, закоммичен; бинари игнорируются вложенными
-.gitignore). Иконки: `cargo tauri icon` (нужен `icons/source.png` — сгенерил).
+android init` (создал `gen/android`; весь `gen/` в .gitignore — генерируемый).
+Иконки: `cargo tauri icon` (нужен `icons/source.png` — сгенерил).
 
 **Правки кода под Android (компилируются и на desktop, 94 теста зелёные):**
 - `commands.rs`: `pick_output_dir`/`default_output_dir` cfg-разделены —

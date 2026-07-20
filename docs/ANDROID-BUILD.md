@@ -90,8 +90,9 @@ npm --prefix ../../ui run build          # фронт → ui/dist (вшивае�
 cargo tauri android init                 # создаёт gen/android (Gradle-проект)
 ```
 
-`gen/android/` закоммичен (бинарники `jniLibs/**/*.so` и `build/` игнорируются
-вложенными `.gitignore` от tauri). Иконки: `cargo tauri icon icons/source.png`
+`gen/` **не коммитим** (весь каталог в `.gitignore` — генерируется детерминированно
+`cargo tauri android init`; так же, как игнорился `gen/schemas`). Иконки:
+`cargo tauri icon icons/source.png`
 генерит desktop-набор + `gen/android/.../res/mipmap-*` (иначе `generate_context!`
 падает «failed to open icon icons/icon.png»).
 

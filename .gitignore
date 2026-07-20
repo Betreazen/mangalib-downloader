@@ -25,6 +25,15 @@ _explore.py
 *.token
 _token*.txt
 
+# Android/Tauri: подписи и сборочные артефакты — НИКОГДА не пушить
+*.jks
+*.keystore
+keystore.properties
+local.properties
+*.apk
+*.aab
+tokens.json
+
 # ОС
 .DS_Store
 Thumbs.db

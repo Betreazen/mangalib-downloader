@@ -1,4 +1,10 @@
 /target
 /ui/node_modules
 /ui/dist
-/crates/mangadl-tauri/gen/schemas
+
+# Генерируемые Tauri-проекты (android/ios/schemas) — воссоздаются
+# `cargo tauri android init` / `cargo tauri icon` (см. docs/ANDROID-BUILD.md).
+/crates/mangadl-tauri/gen
+
+# Внешний target для Android-сборки на путях без пробелов (грабля Windows)
+# — держим вне репозитория (docs/ANDROID-BUILD.md).
