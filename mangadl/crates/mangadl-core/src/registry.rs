@@ -5,7 +5,7 @@
 use serde::Serialize;
 
 use crate::source::{MangaSource, SourceStatus};
-use crate::sources::{inkstory, liblib, mangadex, mangahub, remanga, senkuro, shikimori, stubs};
+use crate::sources::{inkstory, liblib, mangadex, mangahub, remanga, senkuro, stubs};
 
 /// Сводка по источнику для UI/CLI — порт `source_meta()`.
 #[derive(Clone, Debug, Serialize)]
@@ -110,16 +110,6 @@ fn entries() -> Vec<Entry> {
         ),
         lib_entry(&liblib::YAOILIB),
         lib_entry(&liblib::HENTAILIB),
-        entry(
-            shikimori::ID,
-            shikimori::NAME,
-            shikimori::BASE_URL,
-            "ru",
-            false,
-            verified,
-            shikimori::NOTES,
-            Box::new(|t| Box::new(shikimori::ShikimoriSource::new(t))),
-        ),
     ];
     for meta in &stubs::STUBS {
         v.push(entry(
@@ -179,13 +169,11 @@ mod tests {
                 "mangadex",
                 "yaoilib",
                 "hentailib",
-                "shikimori",
                 "readmanga",
                 "mangabuff",
                 "newmanga",
                 "mangapoisk",
                 "comx",
-                "mangaplus",
                 "webtoons",
             ]
         );
@@ -194,8 +182,8 @@ mod tests {
     #[test]
     fn downloadable_only_filters_meta_and_stub_sources() {
         let ids = all_source_ids(true);
-        // meta-only и текстовые — вне скачивания.
-        for absent in ["shikimori", "readmanga", "webtoons"] {
+        // заглушки — вне скачивания (адаптер ещё не реализован).
+        for absent in ["readmanga", "webtoons"] {
             assert!(!ids.contains(&absent), "{absent} не должен качаться");
         }
         for present in [
@@ -228,14 +216,9 @@ mod tests {
             .iter()
             .filter(|m| m.status == SourceStatus::Stub)
             .count();
-        assert_eq!(stub_count, 7);
+        assert_eq!(stub_count, 6);
         let dex = metas.iter().find(|m| m.id == "mangadex").expect("mangadex");
         assert_eq!(dex.status, SourceStatus::Unverified);
         assert_eq!(dex.lang, "en");
-        let shiki = metas
-            .iter()
-            .find(|m| m.id == "shikimori")
-            .expect("shikimori");
-        assert!(!shiki.can_download);
     }
 }

@@ -17,7 +17,7 @@ pub struct StubMeta {
 }
 
 /// Порядок как в STUB_SOURCES (Python).
-pub static STUBS: [StubMeta; 7] = [
+pub static STUBS: [StubMeta; 6] = [
     StubMeta {
         id: "readmanga",
         name: "ReadManga / MintManga",
@@ -47,12 +47,6 @@ pub static STUBS: [StubMeta; 7] = [
         name: "Com-x.life",
         base_url: "https://com-x.life",
         notes: "DLE-движок с антибот-редиректом (_c?t=...); нужен обход cookie-челленджа.",
-    },
-    StubMeta {
-        id: "mangaplus",
-        name: "MANGA Plus (Shueisha)",
-        base_url: "https://mangaplus.shueisha.co.jp",
-        notes: "Protobuf API; из этой сети аккаунт/IP забанен. Нужен свой IP + protobuf-разбор.",
     },
     StubMeta {
         id: "webtoons",

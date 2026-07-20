@@ -25,13 +25,11 @@ pub const LOGIN_URLS: &[(&str, &str)] = &[
     ("inkstory", "https://inkstory.net/"),
     ("mangahub", "https://mangahub.ru/"),
     ("mangadex", "https://mangadex.org/"),
-    ("shikimori", "https://shikimori.one/"),
     ("readmanga", "https://readmanga.ru/"),
     ("mangabuff", "https://mangabuff.ru/"),
     ("newmanga", "https://newmanga.org/"),
     ("mangapoisk", "https://mangapoisk.live/"),
     ("comx", "https://com-x.life/"),
-    ("mangaplus", "https://mangaplus.shueisha.co.jp/"),
     ("webtoons", "https://www.webtoons.com/"),
 ];
 

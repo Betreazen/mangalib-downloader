@@ -1,5 +1,5 @@
 //! Адаптеры источников. Фаза 2: senkuro + семейство *Lib.
-//! Фаза 3: remanga/inkstory/mangadex/mangahub/shikimori + заглушки.
+//! Фаза 3: remanga/inkstory/mangadex/mangahub + заглушки.
 
 pub mod inkstory;
 pub mod liblib;
@@ -7,7 +7,6 @@ pub mod mangadex;
 pub mod mangahub;
 pub mod remanga;
 pub mod senkuro;
-pub mod shikimori;
 pub mod stubs;
 
 use std::time::Duration;
@@ -52,7 +51,7 @@ pub(crate) fn base_client(user_agent: &str, token: Option<&str>) -> reqwest::Cli
     );
     if let Some(t) = token {
         let t = t.trim();
-        // Сессионные сайты (readmanga/mangahub/shikimori/…) хранят авторизацию в
+        // Сессионные сайты (readmanga/mangahub/inkstory/…) хранят авторизацию в
         // куках, а не в bearer-токене: захват кладёт готовую строку "Cookie: …".
         // Её шлём как заголовок Cookie, а не Authorization.
         if let Some(jar) = t

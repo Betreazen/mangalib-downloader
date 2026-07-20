@@ -3,7 +3,7 @@
 //! («Берсерк»-семейство). mangadex из этой сети отдаёт гео-заглушку
 //! (потому и unverified) — его фикстуры синтетические, по спецификации API v5.
 
-use mangadl_core::sources::{inkstory, mangadex, mangahub, remanga, shikimori};
+use mangadl_core::sources::{inkstory, mangadex, mangahub, remanga};
 
 // ---- ReManga (JSON, «berserk_of_gluttony_», ветка 84 ReBots) ----
 
@@ -130,26 +130,6 @@ fn mangahub_parses_suggestions_fixture() {
     slugs.sort_unstable();
     slugs.dedup();
     assert_eq!(slugs.len(), out.len());
-}
-
-// ---- Shikimori (meta-only, «Берсерк» id=2) ----
-
-#[test]
-fn shikimori_parses_search_fixture() {
-    let raw = include_str!("../fixtures/shikimori/search.json");
-    let out = shikimori::parse_search(raw, 5).expect("поиск разобран");
-    assert!(!out.is_empty());
-    let first = &out[0];
-    assert_eq!(first.source_id, "shikimori");
-    assert_eq!(first.manga_id, "2");
-    assert_eq!(first.title, "Берсерк"); // russian приоритетнее name
-    assert_eq!(first.alt_titles, vec!["Berserk"]);
-    assert_eq!(first.url, "https://shikimori.one/mangas/2-berserk");
-    assert!(first
-        .cover
-        .starts_with("https://shikimori.one/system/mangas/"));
-    // chapters=0 (онгоинг) -> None, как `or None` в Python.
-    assert_eq!(first.chapters_count, None);
 }
 
 // ---- MangaDex (синтетика по API v5 — сеть отдаёт гео-заглушку) ----

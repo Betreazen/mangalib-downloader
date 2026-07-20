@@ -24,32 +24,28 @@
 | 4 | [newmanga](newmanga.md) | 🟡 | JSON REST API | публично (18+/платно — Cookie) | эндпоинт **страниц** не подтверждён (1 live-прогон) |
 | 5 | [readmanga](readmanga.md) | 🟡 | GroupLE HTML | **Cookie обязателен** (DDoS-Guard) | ротация домена/сессии, хрупкий HTML |
 | 6 | [comx](comx.md) | 🟡 | DLE HTML | Cookie (+ Cloudflare `cf_clearance`) | **страницы = ZIP-архив**, не список URL |
-| 7 | [mangaplus](mangaplus.md) | 🔴 | Protobuf API | device-secret (не Cookie) | **XOR-шифрование картинок** + IP-бан |
 
-## Сквозные архитектурные находки (важно до кодинга)
+> **mangaplus — выброшен из реестра** (не целесообразно): protobuf API + XOR-шифрование
+> картинок (не вписывается в `PageInfo`/`download.rs`) + IP/гео-бан. Спека удалена
+> вместе с источником.
 
-Два сайта **ломают текущую модель** «страница = прямой URL картинки» (`PageInfo`
+## Сквозная архитектурная находка (важно до кодинга)
+
+**comx ломает текущую модель** «страница = прямой URL картинки» (`PageInfo`
 = `index/url/headers`, а `download.rs` качает по URL и пишет байты как есть):
-
-- **comx** — читалка отдаёт главу **ZIP-архивом** (`/engine/ajax/…/chapters/download`
-  → `{data:"//…zip"}`), а не списком URL. Не ложится в `get_pages → Vec<PageInfo>`.
-  Нужно либо найти пер-страничную читалку (live-проверка), либо согласованно
-  доработать пайплайн (распаковка) — затрагивает god-node. До этого можно завести
-  `comx` как `Unverified` с рабочими search/chapters.
-- **mangaplus** — картинки **XOR-зашифрованы** (`encryptionKey` hex → XOR-поток).
-  У `PageInfo` **нет поля под ключ**, `download.rs` не делает пост-обработку.
-  Рекомендация в спеке: ключ во фрагменте URL с маркером (`#mpxor=`) + расшифровка
-  в downloader. Отложено (см. вердикт 🔴).
+читалка отдаёт главу **ZIP-архивом** (`/engine/ajax/…/chapters/download` →
+`{data:"//…zip"}`), а не списком URL. Не ложится в `get_pages → Vec<PageInfo>`.
+Нужно либо найти пер-страничную читалку (live-проверка), либо согласованно
+доработать пайплайн (распаковка) — затрагивает god-node. До этого можно завести
+`comx` как `Unverified` с рабочими search/chapters.
 
 Вывод: **mangabuff/mangapoisk/webtoons/newmanga/readmanga** вписываются в текущую
-архитектуру без правки god-nodes. **comx/mangaplus** требуют отдельного решения по
-доставке страниц (архив/шифрование) — их браться в последнюю очередь и отдельной
-согласованной фичей.
+архитектуру без правки god-nodes. **comx** — в последнюю очередь и отдельной
+согласованной фичей (доставка страниц архивом).
 
 ## Референсы, найденные при разведке
 
 - newmanga — `progeroffline/newmanga` (эндпоинты API восстановлены оттуда)
 - readmanga — `keiyoushi/extensions-source` GroupLe.kt (Mihon/Tachiyomi)
 - comx — `smutchev/comx-downloader` (эндпоинты 1:1)
-- mangaplus — `keiyoushi` MangaPlus.kt, `parasquid/manga_plus-api`
 - mangabuff/mangapoisk/webtoons — подтверждено живыми запросами при разведке

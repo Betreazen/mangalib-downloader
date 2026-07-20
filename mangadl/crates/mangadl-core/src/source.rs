@@ -100,7 +100,7 @@ pub trait MangaSource: Send + Sync {
     fn id(&self) -> &'static str;
     fn name(&self) -> &'static str;
     fn base_url(&self) -> &'static str;
-    /// false = только метаданные (Shikimori).
+    /// false = только метаданные, без скачивания страниц.
     fn can_download(&self) -> bool {
         true
     }
