@@ -29,7 +29,12 @@
         const missing = Object.keys(d.meta?.chapter_sources ?? {}).filter(
           (k) => !haveKeys.has(k),
         );
-        return { ...t, state: d.state, missing };
+        // Докачиваемое: есть недостающие метки ИЛИ заглушка без меток, но с
+        // привязкой к сайтам — тогда ядро качает best-фолбэком (весь тайтл).
+        const needsRestore =
+          missing.length > 0 ||
+          (!d.chapters.length && Object.keys(d.meta?.sources ?? {}).length > 0);
+        return { ...t, state: d.state, missing, needsRestore };
       });
       status = await invoke("tracker_status");
       checking = status.running;
@@ -100,7 +105,7 @@
     let chapters = 0;
     const warns = [];
     try {
-      for (const r of rows.filter((x) => x.missing.length)) {
+      for (const r of rows.filter((x) => x.needsRestore)) {
         const plan = await invoke("plan_restore", { outputRoot, dir: r.dir });
         for (const j of plan.jobs) {
           onenqueue({
@@ -155,6 +160,7 @@
   const missingTotal = $derived(
     (rows ?? []).reduce((s, r) => s + (r.missing?.length ?? 0), 0),
   );
+  const restorable = $derived((rows ?? []).filter((r) => r.needsRestore));
   const allBookmarks = $derived(
     (rows ?? []).flatMap((r) =>
       Object.entries(r.state.bookmarks ?? {}).map(([key, bm]) => ({
@@ -187,9 +193,11 @@
     <button onclick={checkNow} disabled={checking || status?.running}>🔄 Проверить сейчас</button>
     <button onclick={doExport}>⬆ Экспорт</button>
     <button onclick={doImport}>⬇ Импорт</button>
-    {#if missingTotal}
+    {#if restorable.length}
       <button onclick={restoreAll} disabled={restoring}>
-        {restoring ? "Строю план…" : `📥 Скачать всё недостающее (${missingTotal} гл.)`}
+        {restoring
+          ? "Строю план…"
+          : `📥 Скачать всё недостающее${missingTotal ? ` (${missingTotal} гл.)` : ""}`}
       </button>
     {/if}
   </header>
@@ -251,7 +259,9 @@
             <span class="muted">
               — {r.missing.length
                 ? `${r.missing.length} гл. докачаются кнопкой «Скачать всё недостающее»`
-                : "найдите тайтл в «Поиске», чтобы скачать главы"}
+                : r.needsRestore
+                  ? "скачается целиком кнопкой «Скачать всё недостающее»"
+                  : "найдите тайтл в «Поиске», чтобы скачать главы"}
             </span>
           </li>
         {/each}
