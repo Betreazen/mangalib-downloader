@@ -73,6 +73,11 @@ cargo run -p mangadl-cli -- test-all --verified-only   # pipeline по всем 
 
 - Правка **только** `ui/` не пересобирает бинарь: `npm --prefix ui run build`,
   затем `touch crates/mangadl-tauri/src/lib.rs` (dist вшивается при компиляции).
+- **Debug-бинарь грузит фронт с vite** (`devUrl`), а не из dist: перед
+  `cargo run -p mangadl-tauri` подними `npm --prefix ui run dev`, иначе окно
+  покажет ERR_CONNECTION_REFUSED. Release собирает dist сам.
+- JS: `paths.map(convertFileSrc)` ломает URL — map подставляет индекс в
+  параметр `protocol`; только `paths.map((p) => convertFileSrc(p))`.
 - Android на Windows: пробел в пути ломает NDK-линкер
   (`CARGO_TARGET_DIR=C:/mdlt`), симлинк jniLibs требует Developer Mode —
   обходы в docs/ANDROID-BUILD.md.
