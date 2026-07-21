@@ -9,13 +9,15 @@
   import Title from "./Title.svelte";
   import Downloads from "./Downloads.svelte";
   import Library from "./Library.svelte";
+  import Cabinet from "./Cabinet.svelte";
   import Settings from "./Settings.svelte";
 
   let bootstrap = $state(null);
   let showQa = $state(false);
-  let screen = $state("search"); // search | title | library | downloads | settings
+  let screen = $state("search"); // search | title | library | cabinet | downloads | settings
   let currentTitle = $state(null); // уточнённый AggregatedTitle
   let job = $state(null); // текущая/последняя скачка
+  let libraryOpen = $state(null); // {dir, resume} — открыть тайтл из Кабинета
 
   // v2: ключ сменён — старые настройки несли другой смысл (CBZ теперь деф. выкл).
   const SETTINGS_KEY = "mangadl.settings.v2";
@@ -23,6 +25,7 @@
     outputRoot: "",
     makeCbz: false,
     skipExisting: true,
+    trackerHours: 6, // решение ТЗ №10: проверка каждые N часов, деф. 6
   });
 
   invoke("app_bootstrap").then(async (b) => {
@@ -36,7 +39,29 @@
     if (!settings.outputRoot) {
       settings.outputRoot = await invoke("default_output_dir");
     }
+    runTracker(); // решение ТЗ №10: проверка при запуске
   });
+
+  // Трекер: ядро отдаёт tracker_check_now, интервал держит фронт (настройки
+  // живут здесь же в localStorage); работает, пока приложение открыто.
+  async function runTracker() {
+    if (!settings.outputRoot) return;
+    try {
+      await invoke("tracker_check_now", { outputRoot: settings.outputRoot });
+    } catch {
+      /* «проверка уже идёт» — не ошибка */
+    }
+  }
+  $effect(() => {
+    const h = Number(settings.trackerHours) || 6;
+    const timer = setInterval(runTracker, h * 3600 * 1000);
+    return () => clearInterval(timer);
+  });
+
+  function openLibrary(dir, resume) {
+    libraryOpen = { dir, resume };
+    screen = "library";
+  }
 
   $effect(() => {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
@@ -106,6 +131,9 @@
       <button class:active={screen === "library"} onclick={() => (screen = "library")}>
         Библиотека
       </button>
+      <button class:active={screen === "cabinet"} onclick={() => (screen = "cabinet")}>
+        Кабинет
+      </button>
       <button class:active={screen === "downloads"} onclick={() => (screen = "downloads")}>
         Загрузки{job?.status === "running" ? " ⏳" : ""}
       </button>
@@ -130,7 +158,13 @@
           />
         {/key}
       {:else if screen === "library"}
-        <Library outputRoot={settings.outputRoot} />
+        <Library
+          outputRoot={settings.outputRoot}
+          open={libraryOpen}
+          onconsumed={() => (libraryOpen = null)}
+        />
+      {:else if screen === "cabinet"}
+        <Cabinet outputRoot={settings.outputRoot} onopen={openLibrary} />
       {:else if screen === "downloads"}
         <Downloads {job} />
       {:else if screen === "settings"}

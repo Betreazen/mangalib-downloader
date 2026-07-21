@@ -23,6 +23,7 @@ pub mod source;
 pub mod sources;
 pub mod storage;
 pub mod tokens;
+pub mod tracker;
 
 pub use aggregator::{normalize_title, AggregatedTitle, Aggregator, SourceMatch};
 pub use bridge::{BridgeRequest, FetchSpec, HeadlessBridge, NoBridge};

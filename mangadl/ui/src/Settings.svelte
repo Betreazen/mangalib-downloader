@@ -105,6 +105,11 @@
     <input type="checkbox" bind:checked={settings.skipExisting} /> пропускать уже
     скачанные главы (докачка)
   </label>
+  <label class="row">
+    проверять новые главы отслеживаемых тайтлов каждые
+    <input class="hours" type="number" min="1" max="48" bind:value={settings.trackerHours} />
+    ч (при запуске — всегда)
+  </label>
 
   {#if devtools && accounts.length}
     <div class="acc-head">
@@ -180,6 +185,9 @@
   .dir input {
     flex: 1;
     min-width: 200px;
+  }
+  .hours {
+    width: 64px;
   }
 
   /* Аккаунты */

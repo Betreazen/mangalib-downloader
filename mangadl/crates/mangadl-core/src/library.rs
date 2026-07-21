@@ -122,6 +122,33 @@ impl Default for TitleState {
     }
 }
 
+/// Один тайтл в файле экспорта: идентичность + состояние.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ExportEntry {
+    pub manga: MangaMeta,
+    pub state: TitleState,
+}
+
+/// Файл экспорта состояния всей библиотеки (ТЗ «Экспорт состояния»).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ExportFile {
+    #[serde(default = "version_one")]
+    pub version: u32,
+    #[serde(default)]
+    pub exported_at: u64,
+    #[serde(default)]
+    pub titles: Vec<ExportEntry>,
+}
+
+/// Итог импорта: merged — тайтл был на диске (merge), created — создана
+/// папка-заглушка без глав (кабинет покажет «не скачан»).
+#[derive(Debug, Default, Serialize)]
+pub struct ImportReport {
+    pub merged: usize,
+    pub created: usize,
+    pub errors: Vec<String>,
+}
+
 /// Из двух опциональных записей берёт более свежую (при равенстве — левую).
 fn newer<T: Clone>(a: &Option<T>, b: &Option<T>, ts: impl Fn(&T) -> u64) -> Option<T> {
     match (a, b) {
@@ -309,6 +336,87 @@ impl Library {
         )?;
         Ok(merged)
     }
+
+    /// Экспорт состояния всей библиотеки: все тайтлы с manga.json.
+    /// Папки без manga.json пропускаются — без идентичности переносить нечего.
+    pub fn export(&self) -> ExportFile {
+        let exported_at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let mut titles = Vec::new();
+        if let Ok(rd) = std::fs::read_dir(&self.root) {
+            for e in rd.filter_map(Result::ok) {
+                if !e.path().is_dir() {
+                    continue;
+                }
+                let dir = e.file_name().to_string_lossy().into_owned();
+                if let Some(manga) = self.read_meta(&dir) {
+                    let state = self.read_state(&dir);
+                    titles.push(ExportEntry { manga, state });
+                }
+            }
+        }
+        titles.sort_by(|a, b| a.manga.title.cmp(&b.manga.title));
+        ExportFile {
+            version: 1,
+            exported_at,
+            titles,
+        }
+    }
+
+    /// Импорт: тайтл есть на диске — merge (sources пополняются, state по
+    /// updated_at); нет — папка-заглушка с manga.json+state.json без глав.
+    /// Ошибка одного тайтла не прерывает импорт остальных.
+    pub fn import(&self, file: &ExportFile) -> ImportReport {
+        let mut report = ImportReport::default();
+        for entry in &file.titles {
+            let title = entry.manga.title.as_str();
+            if title.is_empty() {
+                report.errors.push("тайтл без названия — пропущен".into());
+                continue;
+            }
+            match self.import_meta(&entry.manga) {
+                Ok(existed) => {
+                    if let Err(e) = self.write_state(title, &entry.state) {
+                        report.errors.push(format!("{title}: state: {e}"));
+                        continue;
+                    }
+                    if existed {
+                        report.merged += 1;
+                    } else {
+                        report.created += 1;
+                    }
+                }
+                Err(e) => report.errors.push(format!("{title}: {e}")),
+            }
+        }
+        report
+    }
+
+    /// Merge manga.json при импорте: sources только пополняются, cover_url —
+    /// если ещё пуст, chapter_sources локальные не трогаем (это метка диска).
+    /// Возвращает «тайтл уже был» (manga.json существовал).
+    fn import_meta(&self, incoming: &MangaMeta) -> io::Result<bool> {
+        let _guard = WRITE_LOCK.lock().expect("лок библиотеки не отравлен");
+        let dir = self.title_dir(&incoming.title);
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join(META_FILE);
+        let existing = read_json::<MangaMeta>(&path)?;
+        let existed = existing.is_some();
+        let mut meta = existing.unwrap_or_else(|| MangaMeta::new(&incoming.title));
+        for (sid, mid) in &incoming.sources {
+            meta.sources.insert(sid.clone(), mid.clone());
+        }
+        if meta.cover_url.is_empty() {
+            meta.cover_url = incoming.cover_url.clone();
+        }
+        write_atomic(
+            &path,
+            &serde_json::to_vec_pretty(&meta).map_err(io::Error::other)?,
+        )?;
+        Ok(existed)
+    }
 }
 
 #[cfg(test)]
@@ -454,6 +562,115 @@ mod tests {
         let m2 = merge_states(&b, &a);
         assert_eq!(m2.read.len(), 2);
         assert_eq!(m2.bookmarks["1-1:3"].note, "новая");
+    }
+
+    #[test]
+    fn export_import_roundtrip_into_empty_library_creates_stubs() {
+        let (_tmp, lib) = self::lib();
+        lib.ensure_title("Берсерк", "mangalib", "berserk", "https://c/1.jpg")
+            .unwrap();
+        lib.write_state(
+            "Берсерк",
+            &TitleState {
+                read: BTreeMap::from([("1-1".into(), ReadMark { updated_at: 3 })]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        // Папка без manga.json в экспорт не попадает.
+        std::fs::create_dir_all(lib.root().join("мусор")).unwrap();
+
+        let file = lib.export();
+        assert_eq!(file.version, 1);
+        assert_eq!(file.titles.len(), 1);
+        assert!(file.exported_at > 0);
+
+        // Импорт в чистую библиотеку -> тайтл-заглушка без глав.
+        let (_tmp2, lib2) = self::lib();
+        let report = lib2.import(&file);
+        assert_eq!(report.created, 1);
+        assert_eq!(report.merged, 0);
+        assert!(report.errors.is_empty());
+        let meta = lib2.read_meta("Берсерк").expect("заглушка с manga.json");
+        assert_eq!(meta.sources["mangalib"], "berserk");
+        assert_eq!(meta.cover_url, "https://c/1.jpg");
+        assert_eq!(lib2.read_state("Берсерк").read.len(), 1);
+
+        // Повторный импорт того же файла — уже merge, ничего не теряется.
+        let report2 = lib2.import(&file);
+        assert_eq!(report2.merged, 1);
+        assert_eq!(report2.created, 0);
+    }
+
+    #[test]
+    fn import_merges_state_and_appends_sources() {
+        let (_tmp, lib) = lib();
+        lib.ensure_title("T", "mangalib", "t-ml", "").unwrap();
+        lib.write_state(
+            "T",
+            &TitleState {
+                progress: Some(Progress {
+                    chapter: "1-9".into(),
+                    page: 4,
+                    updated_at: 100, // локальный прогресс свежее импортного
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+        let mut manga = MangaMeta::new("T");
+        manga.sources.insert("remanga".into(), "t-rm".into());
+        let file = ExportFile {
+            version: 1,
+            exported_at: 1,
+            titles: vec![ExportEntry {
+                manga,
+                state: TitleState {
+                    progress: Some(Progress {
+                        chapter: "1-1".into(),
+                        page: 0,
+                        updated_at: 50,
+                    }),
+                    read: BTreeMap::from([("1-1".into(), ReadMark { updated_at: 2 })]),
+                    ..Default::default()
+                },
+            }],
+        };
+        let report = lib.import(&file);
+        assert_eq!(report.merged, 1, "{:?}", report.errors);
+        let meta = lib.read_meta("T").unwrap();
+        assert_eq!(meta.sources.len(), 2, "sources пополняются, не затираются");
+        let st = lib.read_state("T");
+        assert_eq!(
+            st.progress.unwrap().chapter,
+            "1-9",
+            "свежий прогресс победил"
+        );
+        assert_eq!(st.read.len(), 1, "read-записи из импорта добавились");
+    }
+
+    #[test]
+    fn import_broken_entry_does_not_stop_others() {
+        let (_tmp, lib) = lib();
+        let file = ExportFile {
+            version: 1,
+            exported_at: 1,
+            titles: vec![
+                ExportEntry {
+                    manga: MangaMeta::new(""), // без названия — ошибка
+                    state: TitleState::default(),
+                },
+                ExportEntry {
+                    manga: MangaMeta::new("Живой"),
+                    state: TitleState::default(),
+                },
+            ],
+        };
+        let report = lib.import(&file);
+        assert_eq!(report.errors.len(), 1);
+        assert_eq!(report.created, 1, "ошибка одного тайтла не рвёт импорт");
+        assert!(lib.read_meta("Живой").is_some());
     }
 
     #[test]

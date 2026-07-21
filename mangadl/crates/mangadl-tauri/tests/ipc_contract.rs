@@ -357,3 +357,53 @@ fn record_response_shape_matches_panel() {
         assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
     }
 }
+
+#[test]
+fn tracker_and_export_shapes_match_cabinet() {
+    // Кабинет читает ровно эти поля (Cabinet.svelte).
+    let status = mangadl_tauri_lib::commands::TrackerStatus {
+        running: false,
+        last_run: Some(1),
+        reports: vec![mangadl_core::tracker::TrackReport {
+            dir: "Тайтл".into(),
+            title: "Тайтл".into(),
+            new_chapters: 2,
+            downloaded: 1,
+            errors: vec!["bad: сайт лежит".into()],
+        }],
+    };
+    let v = serde_json::to_value(&status).expect("сериализуется");
+    for k in ["running", "last_run", "reports"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    for k in ["dir", "title", "new_chapters", "downloaded", "errors"] {
+        assert!(
+            keys(&v["reports"][0]).iter().any(|x| x == k),
+            "нет поля {k}"
+        );
+    }
+
+    // Файл экспорта: формат из ТЗ («Экспорт состояния»).
+    let file = mangadl_core::library::ExportFile {
+        version: 1,
+        exported_at: 1,
+        titles: vec![mangadl_core::library::ExportEntry {
+            manga: mangadl_core::MangaMeta::new("Тайтл"),
+            state: mangadl_core::TitleState::default(),
+        }],
+    };
+    let v = serde_json::to_value(&file).expect("сериализуется");
+    for k in ["version", "exported_at", "titles"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    for k in ["manga", "state"] {
+        assert!(keys(&v["titles"][0]).iter().any(|x| x == k), "нет поля {k}");
+    }
+
+    // Отчёт импорта — фронт показывает merged/created/errors.
+    let report = mangadl_core::library::ImportReport::default();
+    let v = serde_json::to_value(&report).expect("сериализуется");
+    for k in ["merged", "created", "errors"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+}

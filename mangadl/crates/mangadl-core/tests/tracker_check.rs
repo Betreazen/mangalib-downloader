@@ -1,0 +1,205 @@
+//! Трекер (Ф3): diff новых глав с диском, автодокачка с лучшего источника,
+//! сбойный сайт/тайтл не рвёт обход (AC Ф3).
+
+use async_trait::async_trait;
+use mangadl_core::error::SourceError;
+use mangadl_core::library::{Library, TitleState, Tracked};
+use mangadl_core::source::{ChapterInfo, MangaSource, PageInfo, SearchResult};
+use mangadl_core::storage::FsStorage;
+use mangadl_core::tracker;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+/// Фейковый источник: главы тома 1 по списку номеров; страницы — с wiremock.
+struct FakeSource {
+    id: &'static str,
+    chapters: Vec<&'static str>,
+    page_url: String,
+    fail: bool,
+}
+
+#[async_trait]
+impl MangaSource for FakeSource {
+    fn id(&self) -> &'static str {
+        self.id
+    }
+    fn name(&self) -> &'static str {
+        "Fake"
+    }
+    fn base_url(&self) -> &'static str {
+        "https://fake.test"
+    }
+
+    async fn search(&self, _q: &str, _l: usize) -> Result<Vec<SearchResult>, SourceError> {
+        unreachable!("трекер не ищет")
+    }
+
+    async fn get_chapters(&self, _m: &str) -> Result<Vec<ChapterInfo>, SourceError> {
+        if self.fail {
+            return Err(SourceError::Http(self.id.into(), "сайт лежит".into()));
+        }
+        Ok(self.chapters.iter().map(|n| chapter(n)).collect())
+    }
+
+    async fn get_pages(
+        &self,
+        _m: &str,
+        _chapter: &ChapterInfo,
+    ) -> Result<Vec<PageInfo>, SourceError> {
+        Ok(vec![PageInfo {
+            index: 1,
+            url: self.page_url.clone(),
+            headers: Default::default(),
+        }])
+    }
+}
+
+fn chapter(num: &str) -> ChapterInfo {
+    ChapterInfo {
+        chapter_id: num.into(),
+        volume: "1".into(),
+        number: num.into(),
+        ..Default::default()
+    }
+}
+
+fn png_bytes() -> Vec<u8> {
+    let mut buf = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::new_rgb8(4, 4)
+        .write_to(&mut buf, image::ImageFormat::Png)
+        .expect("png пишется");
+    buf.into_inner()
+}
+
+async fn png_server() -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/page.png"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes()))
+        .mount(&server)
+        .await;
+    server
+}
+
+/// Тайтл: manga.json c источниками, скачанная глава 1, тумблер tracked.
+fn setup_title(lib: &Library, title: &str, sources: &[(&str, &str)], tracked: bool) {
+    for (sid, mid) in sources {
+        lib.ensure_title(title, sid, mid, "").unwrap();
+    }
+    let ch = lib.title_dir(title).join("Том 1 Глава 1");
+    std::fs::create_dir_all(&ch).unwrap();
+    std::fs::write(ch.join("001.jpg"), b"x").unwrap();
+    let patch = TitleState {
+        tracked: Some(Tracked {
+            value: tracked,
+            updated_at: 1,
+        }),
+        ..Default::default()
+    };
+    lib.write_state(title, &patch).unwrap();
+}
+
+#[tokio::test]
+async fn downloads_new_chapters_from_best_source_despite_failing_one() {
+    let server = png_server().await;
+    let page_url = format!("{}/page.png", server.uri());
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = Library::new(tmp.path());
+    let storage = FsStorage::new(tmp.path());
+    setup_title(&lib, "Тайтл", &[("good", "m1"), ("bad", "m2")], true);
+
+    let make = move |id: &str| -> Option<Box<dyn MangaSource>> {
+        match id {
+            "good" => Some(Box::new(FakeSource {
+                id: "good",
+                chapters: vec!["1", "2", "3"],
+                page_url: page_url.clone(),
+                fail: false,
+            })),
+            "bad" => Some(Box::new(FakeSource {
+                id: "bad",
+                chapters: vec![],
+                page_url: String::new(),
+                fail: true,
+            })),
+            _ => None,
+        }
+    };
+
+    let reports = tracker::check_all(&make, &lib, &storage).await;
+    assert_eq!(reports.len(), 1);
+    let r = &reports[0];
+    assert_eq!(r.title, "Тайтл");
+    // Глава 1 уже на диске -> новых две; сбой «bad» — в errors, но не прерывает.
+    assert_eq!(r.new_chapters, 2, "{:?}", r.errors);
+    assert_eq!(r.downloaded, 2, "{:?}", r.errors);
+    assert!(r.errors.iter().any(|e| e.contains("bad")));
+    let root = lib.title_dir("Тайтл");
+    assert!(root.join("Том 1 Глава 2/001.jpg").exists());
+    assert!(root.join("Том 1 Глава 3/001.jpg").exists());
+    // Источник докачанных глав записан в manga.json.
+    let meta = lib.read_meta("Тайтл").unwrap();
+    assert_eq!(meta.chapter_sources["1-2"], "good");
+}
+
+#[tokio::test]
+async fn untracked_titles_are_skipped() {
+    let server = png_server().await;
+    let page_url = format!("{}/page.png", server.uri());
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = Library::new(tmp.path());
+    let storage = FsStorage::new(tmp.path());
+    setup_title(&lib, "Слежу", &[("good", "m1")], true);
+    setup_title(&lib, "Не слежу", &[("good", "m2")], false);
+
+    let make = move |_: &str| -> Option<Box<dyn MangaSource>> {
+        Some(Box::new(FakeSource {
+            id: "good",
+            chapters: vec!["1", "2"],
+            page_url: page_url.clone(),
+            fail: false,
+        }))
+    };
+
+    let reports = tracker::check_all(&make, &lib, &storage).await;
+    assert_eq!(reports.len(), 1, "проверяются только tracked-тайтлы");
+    assert_eq!(reports[0].title, "Слежу");
+}
+
+#[tokio::test]
+async fn failing_title_does_not_stop_others() {
+    let server = png_server().await;
+    let page_url = format!("{}/page.png", server.uri());
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = Library::new(tmp.path());
+    let storage = FsStorage::new(tmp.path());
+    // Скан идёт по алфавиту: сбойный «А…» раньше здорового «Б…».
+    setup_title(&lib, "А-тайтл", &[("bad", "m1")], true);
+    setup_title(&lib, "Б-тайтл", &[("good", "m2")], true);
+
+    let make = move |id: &str| -> Option<Box<dyn MangaSource>> {
+        match id {
+            "good" => Some(Box::new(FakeSource {
+                id: "good",
+                chapters: vec!["1", "2"],
+                page_url: page_url.clone(),
+                fail: false,
+            })),
+            "bad" => Some(Box::new(FakeSource {
+                id: "bad",
+                chapters: vec![],
+                page_url: String::new(),
+                fail: true,
+            })),
+            _ => None,
+        }
+    };
+
+    let reports = tracker::check_all(&make, &lib, &storage).await;
+    assert_eq!(reports.len(), 2, "сбойный тайтл не прерывает обход");
+    let a = reports.iter().find(|r| r.title == "А-тайтл").unwrap();
+    assert!(!a.errors.is_empty());
+    assert_eq!(a.downloaded, 0);
+    let b = reports.iter().find(|r| r.title == "Б-тайтл").unwrap();
+    assert_eq!(b.downloaded, 1, "{:?}", b.errors);
+}

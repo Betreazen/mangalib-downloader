@@ -5,7 +5,7 @@
   import { invoke, convertFileSrc } from "@tauri-apps/api/core";
   import Reader from "./Reader.svelte";
 
-  let { outputRoot } = $props();
+  let { outputRoot, open = null, onconsumed = () => {} } = $props();
 
   let titles = $state(null); // null = скан идёт
   let error = $state("");
@@ -27,6 +27,19 @@
     outputRoot;
     load();
   });
+
+  // Переход из Кабинета: открыть тайтл, resume — сразу в читалку с позиции.
+  $effect(() => {
+    if (open && titles?.length) consumeOpen();
+  });
+  async function consumeOpen() {
+    const t = titles.find((x) => x.dir === open.dir);
+    const resume = open.resume;
+    onconsumed(); // сразу, чтобы effect не сработал повторно
+    if (!t) return;
+    await openTitle(t);
+    if (resume && detail?.chapters.length) continueReading();
+  }
 
   async function openTitle(t) {
     current = t;
@@ -64,6 +77,21 @@
   function openBookmark(bm) {
     const i = detail.chapters.findIndex((c) => c.key === bm.chapter);
     if (i >= 0) openChapter(i, bm.page);
+  }
+
+  // Тумблер «отслеживать» (Ф3): state_patch с updated_at — merge по свежести.
+  async function toggleTracked(e) {
+    try {
+      detail.state = await invoke("state_patch", {
+        outputRoot,
+        dir: current.dir,
+        patch: {
+          tracked: { value: e.target.checked, updated_at: Math.floor(Date.now() / 1000) },
+        },
+      });
+    } catch (err) {
+      error = String(err);
+    }
   }
 
   async function removeBookmark(key) {
@@ -147,6 +175,14 @@
         </button>
         <span class="muted">прочитано {readCount} из {detail.chapters.length} скачанных</span>
       </div>
+      <label class="track">
+        <input
+          type="checkbox"
+          checked={detail.state.tracked?.value ?? false}
+          onchange={toggleTracked}
+        />
+        отслеживать новые главы (автодокачка)
+      </label>
 
       {#if bookmarks.length}
         <h4>Закладки</h4>
@@ -249,6 +285,13 @@
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+  .track {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #cbd0d8;
+    font-size: 14px;
   }
   .primary {
     padding: 10px 18px;

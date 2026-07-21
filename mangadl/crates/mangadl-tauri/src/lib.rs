@@ -162,6 +162,10 @@ pub fn run() {
         commands::state_get,
         commands::state_patch,
         commands::remove_bookmark,
+        commands::tracker_check_now,
+        commands::tracker_status,
+        commands::state_export,
+        commands::state_import,
         dev::dev_run_site_test,
         dev::dev_record,
         dev::dev_doctor,
@@ -195,7 +199,11 @@ pub fn run() {
         commands::reader_pages,
         commands::state_get,
         commands::state_patch,
-        commands::remove_bookmark
+        commands::remove_bookmark,
+        commands::tracker_check_now,
+        commands::tracker_status,
+        commands::state_export,
+        commands::state_import
     ]);
     builder
         .run(tauri::generate_context!())

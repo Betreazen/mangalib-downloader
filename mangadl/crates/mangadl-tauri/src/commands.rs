@@ -6,8 +6,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use mangadl_core::aggregator::{AggregatedTitle, Aggregator, SourceFailure};
+use mangadl_core::library::ImportReport;
 use mangadl_core::{
-    reader, registry, service, tokens, ChapterInfo, FsStorage, Library, MangaMeta, TitleState,
+    reader, registry, service, tokens, tracker, ChapterInfo, FsStorage, Library, MangaMeta,
+    TitleState,
 };
 use serde::Serialize;
 use tauri::{Emitter, Manager};
@@ -301,6 +303,139 @@ pub fn remove_bookmark(
     Library::new(&output_root)
         .remove_bookmark(&dir, &key)
         .map_err(|e| e.to_string())
+}
+
+// ---------- Кабинет / трекер / экспорт (Ф3) ----------
+
+/// Статус трекера для кабинета: идёт ли проверка, когда была последняя,
+/// её отчёты (бейджи «+N» строит фронт).
+#[derive(Clone, Default, Serialize)]
+pub struct TrackerStatus {
+    pub running: bool,
+    pub last_run: Option<u64>,
+    pub reports: Vec<tracker::TrackReport>,
+}
+
+/// Последний результат трекера (одна проверка на приложение за раз).
+static TRACKER: std::sync::Mutex<TrackerStatus> = std::sync::Mutex::new(TrackerStatus {
+    running: false,
+    last_run: None,
+    reports: Vec::new(),
+});
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// Проверка новых глав всех tracked-тайтлов + автодокачка. Планировщик —
+/// на фронте (интервал живёт в настройках UI): старт приложения + таймер +
+/// кнопка «проверить сейчас» зовут одну и ту же команду.
+#[tauri::command]
+pub async fn tracker_check_now(
+    app: tauri::AppHandle,
+    output_root: String,
+) -> Result<Vec<tracker::TrackReport>, String> {
+    tracing::debug!(ipc = "tracker_check_now", "IPC-команда");
+    {
+        let mut st = TRACKER.lock().expect("лок трекера не отравлен");
+        if st.running {
+            return Err("Проверка уже идёт.".into());
+        }
+        st.running = true;
+    }
+    let lib = Library::new(&output_root);
+    let storage = FsStorage::new(&output_root);
+    let toks = tokens::load_tokens();
+    let make = move |id: &str| registry::create_source(id, toks.get(id).cloned());
+    // check_all не паникует (все ошибки — в отчёты), флаг running снимется.
+    let reports = tracker::check_all(&make, &lib, &storage).await;
+    {
+        let mut st = TRACKER.lock().expect("лок трекера не отравлен");
+        st.running = false;
+        st.last_run = Some(unix_now());
+        st.reports = reports.clone();
+    }
+    // Кабинет обновляет бейджи по событию (проверка могла идти из таймера).
+    let _ = app.emit("tracker://done", &reports);
+    Ok(reports)
+}
+
+#[tauri::command]
+pub fn tracker_status() -> TrackerStatus {
+    tracing::debug!(ipc = "tracker_status", "IPC-команда");
+    TRACKER.lock().expect("лок трекера не отравлен").clone()
+}
+
+/// Экспорт состояния библиотеки в json-файл через диалог сохранения.
+/// None — пользователь отменил диалог.
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn state_export(
+    app: tauri::AppHandle,
+    output_root: String,
+) -> Result<Option<String>, String> {
+    tracing::debug!(ipc = "state_export", "IPC-команда");
+    let file = Library::new(&output_root).export();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_file_name("mangadl-state.json")
+            .add_filter("JSON", &["json"])
+            .blocking_save_file()
+            .and_then(|p| p.into_path().ok())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let bytes = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Импорт состояния из json-файла: merge/создание заглушек (library::import).
+/// None — пользователь отменил диалог.
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn state_import(
+    app: tauri::AppHandle,
+    output_root: String,
+) -> Result<Option<ImportReport>, String> {
+    tracing::debug!(ipc = "state_import", "IPC-команда");
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .add_filter("JSON", &["json"])
+            .blocking_pick_file()
+            .and_then(|p| p.into_path().ok())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let file: mangadl_core::library::ExportFile =
+        serde_json::from_slice(&bytes).map_err(|e| format!("не файл экспорта MangaDL: {e}"))?;
+    Ok(Some(Library::new(&output_root).import(&file)))
+}
+
+/// На Android диалог возвращает SAF-URI без пути ФС — экспорт/импорт пока
+/// только на ПК (ТЗ №1: отлаживаем сначала Windows; SAF — follow-up).
+#[cfg(not(desktop))]
+#[tauri::command]
+pub async fn state_export(_output_root: String) -> Result<Option<String>, String> {
+    Err("Экспорт пока доступен только на ПК.".into())
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+pub async fn state_import(_output_root: String) -> Result<Option<ImportReport>, String> {
+    Err("Импорт пока доступен только на ПК.".into())
 }
 
 /// Папка по умолчанию (desktop): <Загрузки>/MangaDL (фолбэк — домашняя папка).
