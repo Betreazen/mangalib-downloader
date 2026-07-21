@@ -6,7 +6,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
 
-  let { outputRoot, onopen } = $props(); // onopen(dir, resume)
+  let { outputRoot, onopen, onenqueue } = $props(); // onopen(dir, resume)
 
   let rows = $state(null); // [{...LibraryTitle, state}]
   let status = $state(null); // TrackerStatus
@@ -18,10 +18,19 @@
     error = "";
     try {
       const titles = await invoke("library_list", { outputRoot });
-      const states = await Promise.all(
-        titles.map((t) => invoke("state_get", { outputRoot, dir: t.dir })),
+      // library_title даёт state + meta (chapter_sources) + скачанные главы —
+      // недостающее считается локально, без сети.
+      const details = await Promise.all(
+        titles.map((t) => invoke("library_title", { outputRoot, dir: t.dir })),
       );
-      rows = titles.map((t, i) => ({ ...t, state: states[i] }));
+      rows = titles.map((t, i) => {
+        const d = details[i];
+        const haveKeys = new Set(d.chapters.map((c) => c.key));
+        const missing = Object.keys(d.meta?.chapter_sources ?? {}).filter(
+          (k) => !haveKeys.has(k),
+        );
+        return { ...t, state: d.state, missing };
+      });
       status = await invoke("tracker_status");
       checking = status.running;
     } catch (e) {
@@ -80,6 +89,44 @@
     }
   }
 
+  let restoring = $state(false);
+
+  // «Скачать всё недостающее» (Ф5, решение №18): план по chapter_sources,
+  // задания уходят в общую очередь загрузок.
+  async function restoreAll() {
+    restoring = true;
+    notice = "";
+    let jobs = 0;
+    let chapters = 0;
+    const warns = [];
+    try {
+      for (const r of rows.filter((x) => x.missing.length)) {
+        const plan = await invoke("plan_restore", { outputRoot, dir: r.dir });
+        for (const j of plan.jobs) {
+          onenqueue({
+            title: j.title,
+            sourceId: j.source_id,
+            mangaId: j.manga_id,
+            cover: j.cover_url || null,
+            chapters: j.chapters,
+          });
+          jobs += 1;
+          chapters += j.chapters.length;
+        }
+        warns.push(...plan.errors);
+      }
+      notice = jobs
+        ? `В очередь поставлено заданий: ${jobs} (${chapters} гл.)${
+            warns.length ? `; предупреждений: ${warns.length}: ${warns.join("; ")}` : ""
+          }`
+        : `Докачивать нечего${warns.length ? `: ${warns.join("; ")}` : ""}`;
+    } catch (e) {
+      notice = String(e);
+    } finally {
+      restoring = false;
+    }
+  }
+
   function cover(t) {
     if (t.cover_url) return t.cover_url;
     if (t.cover_page) return convertFileSrc(t.cover_page);
@@ -105,6 +152,9 @@
   );
   // Заглушки импорта: manga.json есть, глав нет — предлагаем докачать.
   const stubs = $derived((rows ?? []).filter((r) => !r.chapters));
+  const missingTotal = $derived(
+    (rows ?? []).reduce((s, r) => s + (r.missing?.length ?? 0), 0),
+  );
   const allBookmarks = $derived(
     (rows ?? []).flatMap((r) =>
       Object.entries(r.state.bookmarks ?? {}).map(([key, bm]) => ({
@@ -137,6 +187,11 @@
     <button onclick={checkNow} disabled={checking || status?.running}>🔄 Проверить сейчас</button>
     <button onclick={doExport}>⬆ Экспорт</button>
     <button onclick={doImport}>⬇ Импорт</button>
+    {#if missingTotal}
+      <button onclick={restoreAll} disabled={restoring}>
+        {restoring ? "Строю план…" : `📥 Скачать всё недостающее (${missingTotal} гл.)`}
+      </button>
+    {/if}
   </header>
   {#if error}<p class="err">{error}</p>{/if}
   {#if notice}<p class="notice">{notice}</p>{/if}
@@ -193,7 +248,11 @@
         {#each stubs as r (r.dir)}
           <li>
             <span>📥 {r.title}</span>
-            <span class="muted">— найдите тайтл в «Поиске», чтобы докачать главы</span>
+            <span class="muted">
+              — {r.missing.length
+                ? `${r.missing.length} гл. докачаются кнопкой «Скачать всё недостающее»`
+                : "найдите тайтл в «Поиске», чтобы скачать главы"}
+            </span>
           </li>
         {/each}
       </ul>

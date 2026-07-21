@@ -203,3 +203,97 @@ async fn failing_title_does_not_stop_others() {
     let b = reports.iter().find(|r| r.title == "Б-тайтл").unwrap();
     assert_eq!(b.downloaded, 1, "{:?}", b.errors);
 }
+
+// ---- plan_restore (Ф5): докачка по chapter_sources ----
+
+#[tokio::test]
+async fn plan_restore_distributes_chapters_by_source_marks() {
+    let server = png_server().await;
+    let page_url = format!("{}/page.png", server.uri());
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = Library::new(tmp.path());
+    let _storage = FsStorage::new(tmp.path());
+    // Заглушка после импорта: manga.json с двумя сайтами и метками глав,
+    // на диске скачана только глава 1-1.
+    setup_title(&lib, "Тайтл", &[("a", "m1"), ("b", "m2")], false);
+    for (key, sid) in [("1-1", "a"), ("1-2", "a"), ("1-3", "b"), ("9-9", "a")] {
+        lib.record_chapter_source("Тайтл", key, sid).unwrap();
+    }
+
+    let make = move |id: &str| -> Option<Box<dyn MangaSource>> {
+        match id {
+            // «a» знает главы 1..3, «b» — 1..3; глава 9-9 не существует нигде.
+            "a" | "b" => Some(Box::new(FakeSource {
+                id: if id == "a" { "a" } else { "b" },
+                chapters: vec!["1", "2", "3"],
+                page_url: page_url.clone(),
+                fail: false,
+            })),
+            _ => None,
+        }
+    };
+
+    let (jobs, errors) = tracker::plan_restore(&make, &lib, "Тайтл").await;
+    assert_eq!(jobs.len(), 2, "{errors:?}");
+    let a = jobs.iter().find(|j| j.source_id == "a").unwrap();
+    let b = jobs.iter().find(|j| j.source_id == "b").unwrap();
+    // 1-1 уже на диске; «a» докачивает только свою 1-2, «b» — свою 1-3.
+    assert_eq!(a.manga_id, "m1");
+    assert_eq!(a.chapters.len(), 1);
+    assert_eq!(a.chapters[0].number, "2");
+    assert_eq!(b.chapters.len(), 1);
+    assert_eq!(b.chapters[0].number, "3");
+    // Помеченная глава, которой нет на сайте, — warn, не молчание.
+    assert!(errors.iter().any(|e| e.contains("9-9")));
+}
+
+#[tokio::test]
+async fn plan_restore_failing_site_keeps_other_jobs() {
+    let server = png_server().await;
+    let page_url = format!("{}/page.png", server.uri());
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = Library::new(tmp.path());
+    setup_title(&lib, "Т", &[("bad", "m1"), ("good", "m2")], false);
+    lib.record_chapter_source("Т", "1-2", "bad").unwrap();
+    lib.record_chapter_source("Т", "1-3", "good").unwrap();
+
+    let make = move |id: &str| -> Option<Box<dyn MangaSource>> {
+        Some(Box::new(FakeSource {
+            id: if id == "bad" { "bad" } else { "good" },
+            chapters: vec!["1", "2", "3"],
+            page_url: page_url.clone(),
+            fail: id == "bad",
+        }))
+    };
+    let (jobs, errors) = tracker::plan_restore(&make, &lib, "Т").await;
+    assert_eq!(jobs.len(), 1, "сбой сайта не рвёт план: {errors:?}");
+    assert_eq!(jobs[0].source_id, "good");
+    assert!(errors.iter().any(|e| e.contains("bad")));
+}
+
+#[tokio::test]
+async fn plan_restore_without_marks_falls_back_to_best() {
+    let server = png_server().await;
+    let page_url = format!("{}/page.png", server.uri());
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = Library::new(tmp.path());
+    // manga.json без chapter_sources (старый экспорт) — best-источник.
+    setup_title(&lib, "Т", &[("few", "m1"), ("many", "m2")], false);
+
+    let make = move |id: &str| -> Option<Box<dyn MangaSource>> {
+        Some(Box::new(FakeSource {
+            id: if id == "few" { "few" } else { "many" },
+            chapters: if id == "few" {
+                vec!["2"]
+            } else {
+                vec!["2", "3", "4"]
+            },
+            page_url: page_url.clone(),
+            fail: false,
+        }))
+    };
+    let (jobs, errors) = tracker::plan_restore(&make, &lib, "Т").await;
+    assert_eq!(jobs.len(), 1, "{errors:?}");
+    assert_eq!(jobs[0].source_id, "many", "best = максимум недостающих");
+    assert_eq!(jobs[0].chapters.len(), 3);
+}

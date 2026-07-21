@@ -166,6 +166,7 @@ pub fn run() {
         commands::tracker_status,
         commands::state_export,
         commands::state_import,
+        commands::plan_restore,
         commands::top_get,
         commands::top_refresh,
         dev::dev_run_site_test,
@@ -206,6 +207,7 @@ pub fn run() {
         commands::tracker_status,
         commands::state_export,
         commands::state_import,
+        commands::plan_restore,
         commands::top_get,
         commands::top_refresh
     ]);

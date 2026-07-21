@@ -438,6 +438,25 @@ pub async fn state_import(_output_root: String) -> Result<Option<ImportReport>, 
     Err("Импорт пока доступен только на ПК.".into())
 }
 
+/// План докачки недостающих глав тайтла (Ф5): задания «(сайт, главы)» по
+/// chapter_sources; фронт кладёт их в очередь обычными download_chapters.
+#[derive(Serialize)]
+pub struct RestorePlan {
+    pub jobs: Vec<tracker::RestoreJob>,
+    pub errors: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn plan_restore(output_root: String, dir: String) -> Result<RestorePlan, String> {
+    tracing::debug!(ipc = "plan_restore", dir, "IPC-команда");
+    safe_component(&dir)?;
+    let lib = Library::new(&output_root);
+    let toks = tokens::load_tokens();
+    let make = move |id: &str| registry::create_source(id, toks.get(id).cloned());
+    let (jobs, errors) = tracker::plan_restore(&make, &lib, &dir).await;
+    Ok(RestorePlan { jobs, errors })
+}
+
 // ---------- Топ-100 (Ф4) ----------
 
 /// Кэш топа `<app-dir>/topcache.json` (ТЗ №13): показ мгновенно, обновление

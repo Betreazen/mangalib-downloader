@@ -17,7 +17,11 @@
   let showQa = $state(false);
   let screen = $state("search"); // search | title | library | cabinet | downloads | settings
   let currentTitle = $state(null); // уточнённый AggregatedTitle
-  let job = $state(null); // текущая/последняя скачка
+  // Очередь загрузок (Ф5, решения №15/16): строго по одной, в памяти.
+  let job = $state(null); // активная скачка
+  let queue = $state([]); // ожидающие задачи
+  let history = $state([]); // завершённые за сессию (свежие сверху)
+  let seq = 0; // id задач для ключей и удаления
   let libraryOpen = $state(null); // {dir, resume} — открыть тайтл из Кабинета
   let searchPrefill = $state(null); // {q} — запрос из Топ-100 в Поиск
 
@@ -85,25 +89,24 @@
     screen = "title";
   }
 
-  async function startDownload(match, chapters) {
-    job = {
-      title: currentTitle.key_title,
-      sourceId: match.result.source_id,
-      outputRoot: settings.outputRoot,
-      status: "running",
-      progress: null,
-      report: null,
-      error: null,
-    };
-    screen = "downloads";
+  // Постановка в очередь; воркер берёт по одной (решение №15).
+  function enqueue(task) {
+    queue.push({ id: ++seq, outputRoot: settings.outputRoot, ...task });
+    pump();
+  }
+
+  async function pump() {
+    if (job || !queue.length) return;
+    const t = queue.shift();
+    job = { ...t, status: "running", progress: null, report: null, error: null };
     try {
       job.report = await invoke("download_chapters", {
-        sourceId: match.result.source_id,
-        mangaId: match.result.manga_id,
-        mangaTitle: currentTitle.key_title,
-        cover: match.result.cover || null,
-        chapters,
-        outputRoot: settings.outputRoot,
+        sourceId: t.sourceId,
+        mangaId: t.mangaId,
+        mangaTitle: t.title,
+        cover: t.cover || null,
+        chapters: t.chapters,
+        outputRoot: t.outputRoot,
         opts: {
           make_cbz_files: settings.makeCbz,
           skip_existing: settings.skipExisting,
@@ -114,6 +117,24 @@
       job.error = String(e);
       job.status = "error";
     }
+    history.unshift(job);
+    job = null;
+    pump(); // отмена активной не рвёт очередь — стартует следующая
+  }
+
+  function removeQueued(id) {
+    queue = queue.filter((t) => t.id !== id);
+  }
+
+  function startDownload(match, chapters) {
+    enqueue({
+      title: currentTitle.key_title,
+      sourceId: match.result.source_id,
+      mangaId: match.result.manga_id,
+      cover: match.result.cover || null,
+      chapters,
+    });
+    screen = "downloads";
   }
 
   function onKeydown(e) {
@@ -147,7 +168,7 @@
         Топ-100
       </button>
       <button class:active={screen === "downloads"} onclick={() => (screen = "downloads")}>
-        Загрузки{job?.status === "running" ? " ⏳" : ""}
+        Загрузки{job ? " ⏳" : ""}{queue.length ? ` +${queue.length}` : ""}
       </button>
       <button class:active={screen === "settings"} onclick={() => (screen = "settings")}>
         Настройки
@@ -168,7 +189,6 @@
         {#key currentTitle}
           <Title
             title={currentTitle}
-            downloading={job?.status === "running"}
             onback={() => (screen = "search")}
             onstart={startDownload}
           />
@@ -180,11 +200,11 @@
           onconsumed={() => (libraryOpen = null)}
         />
       {:else if screen === "cabinet"}
-        <Cabinet outputRoot={settings.outputRoot} onopen={openLibrary} />
+        <Cabinet outputRoot={settings.outputRoot} onopen={openLibrary} onenqueue={enqueue} />
       {:else if screen === "top"}
         <Top100 onfind={findFromTop} />
       {:else if screen === "downloads"}
-        <Downloads {job} />
+        <Downloads {job} {queue} {history} onremove={removeQueued} />
       {:else if screen === "settings"}
         <Settings {settings} sources={bootstrap.sources} devtools={bootstrap.devtools} />
       {/if}

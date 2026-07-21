@@ -454,3 +454,26 @@ fn top_cache_shape_matches_top100_page() {
     let back: mangadl_tauri_lib::commands::TopCache = serde_json::from_slice(&raw).unwrap();
     assert_eq!(back.entries.len(), 1);
 }
+
+#[test]
+fn restore_plan_shape_matches_cabinet() {
+    // Кабинет кладёт jobs в очередь как задачи download_chapters —
+    // эти поля должны совпадать с аргументами команды.
+    let plan = mangadl_tauri_lib::commands::RestorePlan {
+        jobs: vec![mangadl_core::tracker::RestoreJob {
+            source_id: "remanga".into(),
+            manga_id: "solo-leveling_".into(),
+            title: "Поднятие уровня в одиночку".into(),
+            cover_url: "https://c/1.jpg".into(),
+            chapters: vec![mangadl_core::ChapterInfo::default()],
+        }],
+        errors: vec!["bad: сайт лежит".into()],
+    };
+    let v = serde_json::to_value(&plan).expect("сериализуется");
+    for k in ["jobs", "errors"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    for k in ["source_id", "manga_id", "title", "cover_url", "chapters"] {
+        assert!(keys(&v["jobs"][0]).iter().any(|x| x == k), "нет поля {k}");
+    }
+}
