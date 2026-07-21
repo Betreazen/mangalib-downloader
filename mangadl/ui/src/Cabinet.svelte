@@ -95,41 +95,49 @@
   }
 
   let restoring = $state(false);
+  let pendingPlan = $state(null); // построенный план, ждёт подтверждения
 
-  // «Скачать всё недостающее» (Ф5, решение №18): план по chapter_sources,
-  // задания уходят в общую очередь загрузок.
+  // «Скачать всё недостающее» (Ф5, решение №18) — двухшагово: сначала план
+  // с числом глав (фолбэк-заглушка может означать СОТНИ глав), постановка
+  // в очередь — только после явного подтверждения.
   async function restoreAll() {
     restoring = true;
     notice = "";
-    let jobs = 0;
-    let chapters = 0;
+    pendingPlan = null;
+    const jobs = [];
     const warns = [];
     try {
       for (const r of rows.filter((x) => x.needsRestore)) {
         const plan = await invoke("plan_restore", { outputRoot, dir: r.dir });
-        for (const j of plan.jobs) {
-          onenqueue({
-            title: j.title,
-            sourceId: j.source_id,
-            mangaId: j.manga_id,
-            cover: j.cover_url || null,
-            chapters: j.chapters,
-          });
-          jobs += 1;
-          chapters += j.chapters.length;
-        }
+        jobs.push(...plan.jobs);
         warns.push(...plan.errors);
       }
-      notice = jobs
-        ? `В очередь поставлено заданий: ${jobs} (${chapters} гл.)${
-            warns.length ? `; предупреждений: ${warns.length}: ${warns.join("; ")}` : ""
-          }`
-        : `Докачивать нечего${warns.length ? `: ${warns.join("; ")}` : ""}`;
+      const chapters = jobs.reduce((s, j) => s + j.chapters.length, 0);
+      if (!jobs.length) {
+        notice = `Докачивать нечего${warns.length ? `: ${warns.join("; ")}` : ""}`;
+      } else {
+        pendingPlan = { jobs, chapters };
+        notice = warns.length ? `Предупреждения: ${warns.join("; ")}` : "";
+      }
     } catch (e) {
       notice = String(e);
     } finally {
       restoring = false;
     }
+  }
+
+  function confirmRestore() {
+    for (const j of pendingPlan.jobs) {
+      onenqueue({
+        title: j.title,
+        sourceId: j.source_id,
+        mangaId: j.manga_id,
+        cover: j.cover_url || null,
+        chapters: j.chapters,
+      });
+    }
+    notice = `В очередь поставлено заданий: ${pendingPlan.jobs.length} (${pendingPlan.chapters} гл.)`;
+    pendingPlan = null;
   }
 
   function cover(t) {
@@ -193,7 +201,12 @@
     <button onclick={checkNow} disabled={checking || status?.running}>🔄 Проверить сейчас</button>
     <button onclick={doExport}>⬆ Экспорт</button>
     <button onclick={doImport}>⬇ Импорт</button>
-    {#if restorable.length}
+    {#if pendingPlan}
+      <button class="confirm" onclick={confirmRestore}>
+        ✓ В очередь: {pendingPlan.jobs.length} задан., {pendingPlan.chapters} гл.
+      </button>
+      <button onclick={() => (pendingPlan = null)}>✕ Отмена</button>
+    {:else if restorable.length}
       <button onclick={restoreAll} disabled={restoring}>
         {restoring
           ? "Строю план…"
@@ -394,6 +407,10 @@
   }
   .err {
     color: #f7768e;
+  }
+  .confirm {
+    border-color: #9ece6a;
+    color: #9ece6a;
   }
   .notice {
     color: #cbd0d8;
