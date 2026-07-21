@@ -395,7 +395,9 @@ impl Library {
     }
 
     /// Merge manga.json при импорте: sources только пополняются, cover_url —
-    /// если ещё пуст, chapter_sources локальные не трогаем (это метка диска).
+    /// если ещё пуст. chapter_sources тоже пополняются (локальная метка
+    /// актуальнее и побеждает): для заглушки это единственное знание
+    /// «какие главы с каких сайтов были» — на нём строится докачка (Ф5).
     /// Возвращает «тайтл уже был» (manga.json существовал).
     fn import_meta(&self, incoming: &MangaMeta) -> io::Result<bool> {
         let _guard = WRITE_LOCK.lock().expect("лок библиотеки не отравлен");
@@ -407,6 +409,11 @@ impl Library {
         let mut meta = existing.unwrap_or_else(|| MangaMeta::new(&incoming.title));
         for (sid, mid) in &incoming.sources {
             meta.sources.insert(sid.clone(), mid.clone());
+        }
+        for (key, sid) in &incoming.chapter_sources {
+            meta.chapter_sources
+                .entry(key.clone())
+                .or_insert_with(|| sid.clone());
         }
         if meta.cover_url.is_empty() {
             meta.cover_url = incoming.cover_url.clone();
@@ -569,6 +576,9 @@ mod tests {
         let (_tmp, lib) = self::lib();
         lib.ensure_title("Берсерк", "mangalib", "berserk", "https://c/1.jpg")
             .unwrap();
+        // Метки глав — знание «что было скачано» — обязаны переехать в заглушку.
+        lib.record_chapter_source("Берсерк", "1-1", "mangalib")
+            .unwrap();
         lib.write_state(
             "Берсерк",
             &TitleState {
@@ -594,6 +604,10 @@ mod tests {
         let meta = lib2.read_meta("Берсерк").expect("заглушка с manga.json");
         assert_eq!(meta.sources["mangalib"], "berserk");
         assert_eq!(meta.cover_url, "https://c/1.jpg");
+        assert_eq!(
+            meta.chapter_sources["1-1"], "mangalib",
+            "chapter_sources переезжают — на них строится докачка (Ф5)"
+        );
         assert_eq!(lib2.read_state("Берсерк").read.len(), 1);
 
         // Повторный импорт того же файла — уже merge, ничего не теряется.
