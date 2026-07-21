@@ -61,7 +61,9 @@
         dir: titleDir,
         chapterDir: chapter.dir,
       });
-      pages = r.pages.map(convertFileSrc);
+      // Не .map(convertFileSrc): map передаёт индекс вторым аргументом,
+      // а это параметр protocol → получались url вида http://0.localhost/.
+      pages = r.pages.map((p) => convertFileSrc(p));
       webtoon = r.webtoon;
       if (pendingLastPage) {
         page = Math.max(0, pages.length - 1);
