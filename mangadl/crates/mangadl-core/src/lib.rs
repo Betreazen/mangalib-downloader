@@ -15,6 +15,7 @@ pub mod error;
 pub mod http;
 pub mod library;
 pub mod package;
+pub mod reader;
 pub mod record;
 pub mod registry;
 pub mod service;

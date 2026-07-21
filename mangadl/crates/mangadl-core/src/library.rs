@@ -75,11 +75,14 @@ pub struct Bookmark {
     pub updated_at: u64,
 }
 
-/// Настройки читалки для тайтла.
+/// Настройки читалки для тайтла. `mode`: "" = автовыбор по детекту вебтуна,
+/// "pages"/"scroll" — ручной выбор пользователя (ТЗ: выбор запоминается).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ReaderPrefs {
     pub rtl: bool,
     pub mirror: bool,
+    #[serde(default)]
+    pub mode: String,
     pub updated_at: u64,
 }
 
@@ -250,6 +253,21 @@ impl Library {
             .unwrap_or_default()
     }
 
+    /// Явное удаление закладки пользователем — единственная операция, удаляющая
+    /// запись (merge никогда не удаляет). Без tombstone: импорт старого экспорта
+    /// может вернуть закладку — осознанный компромисс v2.
+    pub fn remove_bookmark(&self, title: &str, key: &str) -> io::Result<TitleState> {
+        let _guard = WRITE_LOCK.lock().expect("лок библиотеки не отравлен");
+        let path = self.title_dir(title).join(STATE_FILE);
+        let mut st = read_json::<TitleState>(&path)?.unwrap_or_default();
+        st.bookmarks.remove(key);
+        write_atomic(
+            &path,
+            &serde_json::to_vec_pretty(&st).map_err(io::Error::other)?,
+        )?;
+        Ok(st)
+    }
+
     /// Merge патча с диском + атомарная запись; возвращает итог.
     /// IO-ошибка чтения — Err (не затираем живой файл дефолтом).
     /// Патч — левый операнд merge: при равных `updated_at` побеждает он
@@ -398,8 +416,8 @@ mod tests {
             )]),
             reader: Some(ReaderPrefs {
                 rtl: true,
-                mirror: false,
                 updated_at: 1,
+                ..Default::default()
             }),
         };
         let m = merge_states(&a, &b);

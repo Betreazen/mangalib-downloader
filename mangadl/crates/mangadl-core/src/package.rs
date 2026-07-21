@@ -9,7 +9,8 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipWriter};
 use crate::error::SourceError;
 
 const MAX_NAME_LEN: usize = 150;
-const IMAGE_EXTS: [&str; 6] = ["jpg", "jpeg", "png", "webp", "avif", "gif"];
+/// Расширения страниц; их же читает скан библиотеки (reader.rs).
+pub const IMAGE_EXTS: [&str; 6] = ["jpg", "jpeg", "png", "webp", "avif", "gif"];
 
 /// Делает строку безопасной для имени файла/папки в Windows (порт `safe_name`).
 pub fn safe_name(name: &str) -> String {

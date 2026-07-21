@@ -6,9 +6,11 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use mangadl_core::aggregator::{AggregatedTitle, Aggregator, SourceFailure};
-use mangadl_core::{registry, service, tokens, ChapterInfo, FsStorage, Library};
+use mangadl_core::{
+    reader, registry, service, tokens, ChapterInfo, FsStorage, Library, MangaMeta, TitleState,
+};
 use serde::Serialize;
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 // Выбор папки диалогом — только desktop (на Android произвольная папка недоступна).
 #[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
@@ -186,6 +188,119 @@ pub fn save_token(source_id: String, token: String) -> Result<(), String> {
 pub fn clear_token(source_id: String) -> Result<(), String> {
     tracing::debug!(ipc = "clear_token", source_id, "IPC-команда");
     tokens::clear_token(&source_id).map_err(|e| e.to_string())
+}
+
+// ---------- Библиотека / читалка (Ф2) ----------
+
+/// Имена папок приходят от фронта — не даём выйти за пределы Library/.
+fn safe_component(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") {
+        return Err(format!("недопустимое имя: {name}"));
+    }
+    Ok(())
+}
+
+/// Открывает asset-scope на `Library/` (и только на неё): страницы читалки
+/// грузятся через convertFileSrc — стриминг с диска без IPC-base64.
+fn allow_library_assets(app: &tauri::AppHandle, lib: &Library) {
+    if let Err(e) = app.asset_protocol_scope().allow_directory(lib.root(), true) {
+        tracing::warn!(error = %e, "asset-scope на Library/ не открылся");
+    }
+}
+
+/// Карточка тайтла: метаданные + состояние + скачанные главы.
+#[derive(Serialize)]
+pub struct LibraryTitleDetail {
+    pub meta: Option<MangaMeta>,
+    pub state: TitleState,
+    pub chapters: Vec<reader::ReaderChapter>,
+}
+
+/// Страницы главы для читалки.
+#[derive(Serialize)]
+pub struct ReaderPages {
+    /// Абсолютные пути; фронт конвертит convertFileSrc.
+    pub pages: Vec<String>,
+    /// Детект вебтуна → режим вертикального скролла по умолчанию.
+    pub webtoon: bool,
+}
+
+#[tauri::command]
+pub async fn library_list(app: tauri::AppHandle, output_root: String) -> Vec<reader::LibraryTitle> {
+    tracing::debug!(ipc = "library_list", "IPC-команда");
+    let lib = Library::new(&output_root);
+    allow_library_assets(&app, &lib);
+    reader::scan(&lib)
+}
+
+#[tauri::command]
+pub async fn library_title(
+    app: tauri::AppHandle,
+    output_root: String,
+    dir: String,
+) -> Result<LibraryTitleDetail, String> {
+    tracing::debug!(ipc = "library_title", dir, "IPC-команда");
+    safe_component(&dir)?;
+    let lib = Library::new(&output_root);
+    allow_library_assets(&app, &lib);
+    Ok(LibraryTitleDetail {
+        meta: lib.read_meta(&dir),
+        state: lib.read_state(&dir),
+        chapters: reader::chapter_list(&lib.title_dir(&dir)),
+    })
+}
+
+#[tauri::command]
+pub async fn reader_pages(
+    output_root: String,
+    dir: String,
+    chapter_dir: String,
+) -> Result<ReaderPages, String> {
+    tracing::debug!(ipc = "reader_pages", dir, chapter_dir, "IPC-команда");
+    safe_component(&dir)?;
+    safe_component(&chapter_dir)?;
+    let lib = Library::new(&output_root);
+    let pages = reader::chapter_pages(&lib.title_dir(&dir), &chapter_dir);
+    let webtoon = reader::detect_webtoon(&pages);
+    Ok(ReaderPages {
+        pages: pages.iter().map(|p| p.display().to_string()).collect(),
+        webtoon,
+    })
+}
+
+#[tauri::command]
+pub fn state_get(output_root: String, dir: String) -> Result<TitleState, String> {
+    tracing::debug!(ipc = "state_get", dir, "IPC-команда");
+    safe_component(&dir)?;
+    Ok(Library::new(&output_root).read_state(&dir))
+}
+
+/// Патч состояния: merge с диском по updated_at (unix-секунды ставит фронт),
+/// атомарная запись; возвращает итоговое состояние.
+#[tauri::command]
+pub fn state_patch(
+    output_root: String,
+    dir: String,
+    patch: TitleState,
+) -> Result<TitleState, String> {
+    tracing::debug!(ipc = "state_patch", dir, "IPC-команда");
+    safe_component(&dir)?;
+    Library::new(&output_root)
+        .write_state(&dir, &patch)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn remove_bookmark(
+    output_root: String,
+    dir: String,
+    key: String,
+) -> Result<TitleState, String> {
+    tracing::debug!(ipc = "remove_bookmark", dir, key, "IPC-команда");
+    safe_component(&dir)?;
+    Library::new(&output_root)
+        .remove_bookmark(&dir, &key)
+        .map_err(|e| e.to_string())
 }
 
 /// Папка по умолчанию (desktop): <Загрузки>/MangaDL (фолбэк — домашняя папка).

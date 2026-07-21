@@ -8,11 +8,12 @@
   import Search from "./Search.svelte";
   import Title from "./Title.svelte";
   import Downloads from "./Downloads.svelte";
+  import Library from "./Library.svelte";
   import Settings from "./Settings.svelte";
 
   let bootstrap = $state(null);
   let showQa = $state(false);
-  let screen = $state("search"); // search | title | downloads | settings
+  let screen = $state("search"); // search | title | library | downloads | settings
   let currentTitle = $state(null); // уточнённый AggregatedTitle
   let job = $state(null); // текущая/последняя скачка
 
@@ -102,6 +103,9 @@
       <button class:active={screen === "search" || screen === "title"} onclick={() => (screen = currentTitle ? "title" : "search")}>
         Поиск
       </button>
+      <button class:active={screen === "library"} onclick={() => (screen = "library")}>
+        Библиотека
+      </button>
       <button class:active={screen === "downloads"} onclick={() => (screen = "downloads")}>
         Загрузки{job?.status === "running" ? " ⏳" : ""}
       </button>
@@ -125,6 +129,8 @@
             onstart={startDownload}
           />
         {/key}
+      {:else if screen === "library"}
+        <Library outputRoot={settings.outputRoot} />
       {:else if screen === "downloads"}
         <Downloads {job} />
       {:else if screen === "settings"}

@@ -156,6 +156,12 @@ pub fn run() {
         commands::clear_token,
         commands::default_output_dir,
         commands::pick_output_dir,
+        commands::library_list,
+        commands::library_title,
+        commands::reader_pages,
+        commands::state_get,
+        commands::state_patch,
+        commands::remove_bookmark,
         dev::dev_run_site_test,
         dev::dev_record,
         dev::dev_doctor,
@@ -183,7 +189,13 @@ pub fn run() {
         commands::save_token,
         commands::clear_token,
         commands::default_output_dir,
-        commands::pick_output_dir
+        commands::pick_output_dir,
+        commands::library_list,
+        commands::library_title,
+        commands::reader_pages,
+        commands::state_get,
+        commands::state_patch,
+        commands::remove_bookmark
     ]);
     builder
         .run(tauri::generate_context!())

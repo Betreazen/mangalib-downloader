@@ -262,6 +262,54 @@ fn download_report_and_job_opts_match_frontend() {
     assert!(opts.make_cbz_files);
 }
 
+// ---------- Контракт библиотеки/читалки (Ф2) ----------
+
+#[test]
+fn library_title_shape_matches_frontend() {
+    // Library.svelte читает meta/state/chapters; Reader — key/dir/pages.
+    let detail = mangadl_tauri_lib::commands::LibraryTitleDetail {
+        meta: Some(mangadl_core::MangaMeta::new("Берсерк")),
+        state: mangadl_core::TitleState::default(),
+        chapters: vec![],
+    };
+    let v = serde_json::to_value(&detail).expect("сериализуется");
+    for k in ["meta", "state", "chapters"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    // state: формы, которые читает фронт (read/bookmarks/progress/reader).
+    for k in ["tracked", "progress", "read", "bookmarks", "reader"] {
+        assert!(keys(&v["state"]).iter().any(|x| x == k), "нет поля {k}");
+    }
+}
+
+#[test]
+fn reader_pages_shape_matches_frontend() {
+    let resp = mangadl_tauri_lib::commands::ReaderPages {
+        pages: vec!["C:/x/Library/T/Глава 1/001.jpg".into()],
+        webtoon: true,
+    };
+    let v = serde_json::to_value(&resp).expect("сериализуется");
+    for k in ["pages", "webtoon"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+}
+
+#[test]
+fn state_patch_accepts_partial_frontend_payload() {
+    // Фронт шлёт частичный патч (только изменённое поле) — остальное дефолты.
+    let patch: mangadl_core::TitleState =
+        serde_json::from_str(r#"{"progress":{"chapter":"1-5","page":12,"updated_at":100}}"#)
+            .expect("разбор частичного патча");
+    assert_eq!(patch.progress.as_ref().unwrap().page, 12);
+    assert!(patch.read.is_empty() && patch.bookmarks.is_empty());
+    // Патч читалки с режимом (запоминание ручного выбора).
+    let patch: mangadl_core::TitleState = serde_json::from_str(
+        r#"{"reader":{"rtl":true,"mirror":false,"mode":"scroll","updated_at":100}}"#,
+    )
+    .expect("разбор reader-патча");
+    assert_eq!(patch.reader.unwrap().mode, "scroll");
+}
+
 #[cfg(feature = "devtools")]
 #[test]
 fn login_urls_reference_known_sources() {
