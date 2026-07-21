@@ -169,10 +169,18 @@
                 {#if badges[r.dir]}<span class="badge">+{badges[r.dir]}</span>{/if}
               </span>
               <span class="muted">
-                глава {r.state.progress.chapter}, стр. {r.state.progress.page + 1} ·
-                прочитано {Object.keys(r.state.read ?? {}).length} из {r.chapters}
+                глава {r.state.progress.chapter}, стр. {r.state.progress.page + 1}
+                {#if r.chapters}
+                  · прочитано {Object.keys(r.state.read ?? {}).length} из {r.chapters}
+                {:else}
+                  · главы не скачаны
+                {/if}
               </span>
-              <button class="primary" onclick={() => onopen(r.dir, true)}>▶ Продолжить</button>
+              <button
+                class="primary"
+                onclick={() => onopen(r.dir, true)}
+                disabled={!r.chapters}
+              >▶ Продолжить</button>
             </div>
           </div>
         {/each}

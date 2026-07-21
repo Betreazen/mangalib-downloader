@@ -166,6 +166,8 @@ pub fn run() {
         commands::tracker_status,
         commands::state_export,
         commands::state_import,
+        commands::top_get,
+        commands::top_refresh,
         dev::dev_run_site_test,
         dev::dev_record,
         dev::dev_doctor,
@@ -203,7 +205,9 @@ pub fn run() {
         commands::tracker_check_now,
         commands::tracker_status,
         commands::state_export,
-        commands::state_import
+        commands::state_import,
+        commands::top_get,
+        commands::top_refresh
     ]);
     builder
         .run(tauri::generate_context!())

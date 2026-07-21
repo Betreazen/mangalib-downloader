@@ -407,3 +407,50 @@ fn tracker_and_export_shapes_match_cabinet() {
         assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
     }
 }
+
+#[test]
+fn top_cache_shape_matches_top100_page() {
+    // Страница «Топ-100» читает ровно эти поля (Top100.svelte).
+    let cache = mangadl_tauri_lib::commands::TopCache {
+        version: 1,
+        updated_at: 1,
+        entries: vec![mangadl_core::top::TopEntry {
+            title: "Берсерк".into(),
+            norm_title: "берсерк".into(),
+            cover: "https://c/1.jpg".into(),
+            score: 9.1,
+            votes: 4000,
+            sites: std::collections::BTreeMap::from([(
+                "mangalib".into(),
+                mangadl_core::top::SiteScore {
+                    rating10: 9.5,
+                    votes: 4000,
+                    url: "https://mangalib.me/ru/manga/berserk".into(),
+                },
+            )]),
+        }],
+        errors: vec![],
+    };
+    let v = serde_json::to_value(&cache).expect("сериализуется");
+    for k in ["version", "updated_at", "entries", "errors"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    for k in ["title", "cover", "score", "votes", "sites"] {
+        assert!(
+            keys(&v["entries"][0]).iter().any(|x| x == k),
+            "нет поля {k}"
+        );
+    }
+    for k in ["rating10", "votes", "url"] {
+        assert!(
+            keys(&v["entries"][0]["sites"]["mangalib"])
+                .iter()
+                .any(|x| x == k),
+            "нет поля {k}"
+        );
+    }
+    // Кэш круговой: то, что записали, прочитается top_get.
+    let raw = serde_json::to_vec(&cache).unwrap();
+    let back: mangadl_tauri_lib::commands::TopCache = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(back.entries.len(), 1);
+}

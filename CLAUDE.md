@@ -25,6 +25,7 @@ mangadl/
     library.rs / reader.rs  Library/ на диске: manga.json+state.json+merge+экспорт /
                           скан тайтлов и глав для читалки
     tracker.rs            трекер новых глав tracked-тайтлов + автодокачка (Ф3)
+    top.rs                сводный топ-100: catalog_top 3 сайтов + байес (Ф4)
     download.rs           страницы: fetch_full_bytes, ZIP-главы (comx), терпимость к битым
     convert.rs / package.rs  формат/AVIF→JPG (фича avif) / CBZ
     tokens.rs / storage.rs   tokens.json (~/.mangalib_downloader) / OutputStorage
@@ -33,7 +34,7 @@ mangadl/
   crates/mangadl-tauri    оболочка Tauri 2: commands.rs (IPC), headless_bridge.rs
                           (WebviewBridge), token_capture.rs (окно логина; devtools)
   ui/                     Svelte 5: Поиск/Тайтл/Библиотека/Читалка/Кабинет/
-                          Загрузки/Настройки + QaPanel
+                          Топ-100/Загрузки/Настройки + QaPanel
 docs/                     ARCHITECTURE, SITES, ANDROID-BUILD, AVIF-BUILD
 ```
 

@@ -189,3 +189,22 @@ fn mangadex_geo_stub_html_is_parse_error() {
     let err = mangadex::parse_search("<!doctype html><html></html>", 5).expect_err("не JSON");
     assert!(err.to_string().contains("MangaDex"));
 }
+
+#[test]
+fn remanga_parses_catalog_fixture() {
+    // Каталог для топ-100 (Ф4), записан 2026-07-21.
+    let raw = include_str!("../fixtures/remanga/catalog_top.json");
+    let entries = remanga::parse_catalog(raw).expect("каталог разобран");
+    assert_eq!(entries.len(), 30);
+    let e = &entries[0];
+    assert_eq!(e.source_id, "remanga");
+    assert_eq!(e.title, "Поднятие уровня в одиночку");
+    assert_eq!(e.manga_id, "solo-leveling_");
+    assert!(
+        e.rating > 9.0 && e.votes > 1_000_000,
+        "{} {}",
+        e.rating,
+        e.votes
+    );
+    assert!(e.cover.starts_with("https://remanga.org/"));
+}

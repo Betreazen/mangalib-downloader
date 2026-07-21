@@ -10,6 +10,7 @@
   import Downloads from "./Downloads.svelte";
   import Library from "./Library.svelte";
   import Cabinet from "./Cabinet.svelte";
+  import Top100 from "./Top100.svelte";
   import Settings from "./Settings.svelte";
 
   let bootstrap = $state(null);
@@ -18,6 +19,7 @@
   let currentTitle = $state(null); // уточнённый AggregatedTitle
   let job = $state(null); // текущая/последняя скачка
   let libraryOpen = $state(null); // {dir, resume} — открыть тайтл из Кабинета
+  let searchPrefill = $state(null); // {q} — запрос из Топ-100 в Поиск
 
   // v2: ключ сменён — старые настройки несли другой смысл (CBZ теперь деф. выкл).
   const SETTINGS_KEY = "mangadl.settings.v2";
@@ -61,6 +63,13 @@
   function openLibrary(dir, resume) {
     libraryOpen = { dir, resume };
     screen = "library";
+  }
+
+  // Клик в Топ-100 -> Поиск с готовым запросом (существующий флоу тайтла).
+  function findFromTop(title) {
+    currentTitle = null;
+    searchPrefill = { q: title };
+    screen = "search";
   }
 
   $effect(() => {
@@ -134,6 +143,9 @@
       <button class:active={screen === "cabinet"} onclick={() => (screen = "cabinet")}>
         Кабинет
       </button>
+      <button class:active={screen === "top"} onclick={() => (screen = "top")}>
+        Топ-100
+      </button>
       <button class:active={screen === "downloads"} onclick={() => (screen = "downloads")}>
         Загрузки{job?.status === "running" ? " ⏳" : ""}
       </button>
@@ -147,7 +159,11 @@
 
     <main>
       {#if screen === "search"}
-        <Search onopen={openTitle} />
+        <Search
+          onopen={openTitle}
+          prefill={searchPrefill}
+          onconsumed={() => (searchPrefill = null)}
+        />
       {:else if screen === "title" && currentTitle}
         {#key currentTitle}
           <Title
@@ -165,6 +181,8 @@
         />
       {:else if screen === "cabinet"}
         <Cabinet outputRoot={settings.outputRoot} onopen={openLibrary} />
+      {:else if screen === "top"}
+        <Top100 onfind={findFromTop} />
       {:else if screen === "downloads"}
         <Downloads {job} />
       {:else if screen === "settings"}

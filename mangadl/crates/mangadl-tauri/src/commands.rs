@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use mangadl_core::aggregator::{AggregatedTitle, Aggregator, SourceFailure};
 use mangadl_core::library::ImportReport;
 use mangadl_core::{
-    reader, registry, service, tokens, tracker, ChapterInfo, FsStorage, Library, MangaMeta,
+    reader, registry, service, tokens, top, tracker, ChapterInfo, FsStorage, Library, MangaMeta,
     TitleState,
 };
 use serde::Serialize;
@@ -436,6 +436,69 @@ pub async fn state_export(_output_root: String) -> Result<Option<String>, String
 #[tauri::command]
 pub async fn state_import(_output_root: String) -> Result<Option<ImportReport>, String> {
     Err("Импорт пока доступен только на ПК.".into())
+}
+
+// ---------- Топ-100 (Ф4) ----------
+
+/// Кэш топа `<app-dir>/topcache.json` (ТЗ №13): показ мгновенно, обновление
+/// при возрасте >24ч или по кнопке — политику держит фронт.
+#[derive(Clone, Serialize, serde::Deserialize)]
+pub struct TopCache {
+    pub version: u32,
+    pub updated_at: u64,
+    pub entries: Vec<top::TopEntry>,
+    /// Сбои сайтов последнего сбора (топ построен по остальным).
+    pub errors: Vec<String>,
+}
+
+/// Источники топа v1 (ТЗ №11); mangadex отложен — гео-блок каталога.
+const TOP_SOURCES: [&str; 3] = ["mangalib", "remanga", "senkuro"];
+
+fn top_cache_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|d| d.join("topcache.json"))
+}
+
+#[tauri::command]
+pub fn top_get(app: tauri::AppHandle) -> Option<TopCache> {
+    tracing::debug!(ipc = "top_get", "IPC-команда");
+    let bytes = std::fs::read(top_cache_path(&app)?).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+#[tauri::command]
+pub async fn top_refresh(app: tauri::AppHandle) -> Result<TopCache, String> {
+    tracing::debug!(ipc = "top_refresh", "IPC-команда");
+    let toks = tokens::load_tokens();
+    let sources: Vec<Box<dyn mangadl_core::MangaSource>> = TOP_SOURCES
+        .iter()
+        .filter_map(|id| registry::create_source(id, toks.get(*id).cloned()))
+        .collect();
+    let (entries, errors) = top::collect(&sources, top::PER_SITE_LIMIT).await;
+    if entries.is_empty() {
+        // Все сайты легли — кэш не затираем пустым топом.
+        return Err(format!("Топ не собрался: {}", errors.join("; ")));
+    }
+    let cache = TopCache {
+        version: 1,
+        updated_at: unix_now(),
+        entries: top::build_top(&entries, top::DEFAULT_M, 100),
+        errors,
+    };
+    if let Some(path) = top_cache_path(&app) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // Сбой записи кэша не фатален — топ уже собран и уйдёт фронту.
+        if let Ok(bytes) = serde_json::to_vec_pretty(&cache) {
+            if let Err(e) = std::fs::write(&path, bytes) {
+                tracing::warn!(error = %e, "кэш топа не записался");
+            }
+        }
+    }
+    Ok(cache)
 }
 
 /// Папка по умолчанию (desktop): <Загрузки>/MangaDL (фолбэк — домашняя папка).

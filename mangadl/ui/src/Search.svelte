@@ -4,7 +4,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { bestPerSource } from "./sources.js";
 
-  let { onopen } = $props();
+  let { onopen, prefill = null, onconsumed = () => {} } = $props();
 
   let query = $state("");
   let busy = $state(false);
@@ -22,6 +22,15 @@
   function best(t) {
     return bestPerSource(t.matches)[0];
   }
+
+  // Переход из Топ-100: подставить название и сразу искать (существующий флоу).
+  $effect(() => {
+    if (prefill?.q) {
+      query = prefill.q;
+      onconsumed(); // сразу, чтобы effect не сработал повторно
+      search();
+    }
+  });
 
   async function search() {
     if (!query.trim() || busy) return;

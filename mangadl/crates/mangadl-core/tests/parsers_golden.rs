@@ -109,3 +109,40 @@ fn liblib_parses_image_servers_fixture() {
     let unique: std::collections::HashSet<_> = servers.iter().collect();
     assert_eq!(unique.len(), servers.len());
 }
+
+// ---- Каталоги для топ-100 (Ф4), записаны 2026-07-21 ----
+
+#[test]
+fn mangalib_parses_catalog_fixture() {
+    let raw = include_str!("../fixtures/liblib/catalog_top.json");
+    let (entries, has_next) =
+        liblib::parse_catalog(raw, &liblib::MANGALIB).expect("каталог разобран");
+    assert_eq!(entries.len(), 60);
+    assert!(has_next, "первая страница каталога не последняя");
+    let e = &entries[0];
+    assert_eq!(e.source_id, "mangalib");
+    assert_eq!(e.title, "Поднятие уровня в одиночку");
+    assert_eq!(e.rating_scale, 10.0);
+    assert!(
+        e.rating > 9.0 && e.votes > 100_000,
+        "{} {}",
+        e.rating,
+        e.votes
+    );
+    assert!(e.url.contains("/ru/manga/"));
+    assert!(e.cover.starts_with("https://"));
+}
+
+#[test]
+fn senkuro_parses_catalog_fixture() {
+    let raw = include_str!("../fixtures/senkuro/catalog_top.json");
+    let (entries, next) = senkuro::parse_catalog(raw).expect("каталог разобран");
+    assert_eq!(entries.len(), 50);
+    assert!(next.is_some(), "есть курсор следующей страницы");
+    let e = &entries[0];
+    assert_eq!(e.source_id, "senkuro");
+    assert!(!e.manga_id.is_empty() && !e.title.is_empty());
+    assert!(e.rating > 9.0);
+    assert_eq!(e.votes, 0, "senkuro голосов не отдаёт");
+    assert!(e.cover.starts_with("https://"));
+}
