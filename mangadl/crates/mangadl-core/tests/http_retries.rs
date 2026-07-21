@@ -151,3 +151,28 @@ async fn token_bucket_does_not_exceed_rps() {
         "60 запросов при 40 rps (burst 40) не могут пройти за {elapsed:?}"
     );
 }
+
+#[tokio::test]
+async fn status_423_maps_to_locked() {
+    // remanga отвечает 423 на платные главы (ранний доступ): это Locked
+    // («🔒 платная» в отчёте), а не «ошибка сети», и без ретраев.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/paid"))
+        .respond_with(ResponseTemplate::new(423))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let err = request_with_retries(
+        &client(),
+        Method::GET,
+        &format!("{}/paid", server.uri()),
+        None,
+        None,
+        None,
+        &fast_policy(),
+    )
+    .await
+    .expect_err("423 — платная глава");
+    assert!(matches!(err, mangadl_core::SourceError::Locked(_)), "{err}");
+}
