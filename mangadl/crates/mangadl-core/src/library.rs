@@ -30,6 +30,10 @@ pub struct MangaMeta {
     pub sources: BTreeMap<String, String>, // source_id -> manga_id на сайте
     #[serde(default)]
     pub cover_url: String,
+    /// Откуда скачана каждая глава: ключ `"<том>-<номер>"` -> source_id.
+    /// Перекачка перезаписывает (актуален последний источник).
+    #[serde(default)]
+    pub chapter_sources: BTreeMap<String, String>,
 }
 
 impl MangaMeta {
@@ -40,6 +44,7 @@ impl MangaMeta {
             norm_title: normalize_title(title),
             sources: BTreeMap::new(),
             cover_url: String::new(),
+            chapter_sources: BTreeMap::new(),
         }
     }
 }
@@ -251,6 +256,25 @@ impl Library {
             .ok()
             .flatten()
             .unwrap_or_default()
+    }
+
+    /// Отмечает источник скачанной главы в manga.json (`chapter_sources`).
+    /// Зовётся service-ом после успешной скачки главы; перекачка перезаписывает.
+    pub fn record_chapter_source(
+        &self,
+        title: &str,
+        chapter_key: &str,
+        source_id: &str,
+    ) -> io::Result<()> {
+        let _guard = WRITE_LOCK.lock().expect("лок библиотеки не отравлен");
+        let path = self.title_dir(title).join(META_FILE);
+        let mut meta = read_json::<MangaMeta>(&path)?.unwrap_or_else(|| MangaMeta::new(title));
+        meta.chapter_sources
+            .insert(chapter_key.into(), source_id.into());
+        write_atomic(
+            &path,
+            &serde_json::to_vec_pretty(&meta).map_err(io::Error::other)?,
+        )
     }
 
     /// Явное удаление закладки пользователем — единственная операция, удаляющая

@@ -20,8 +20,12 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 # devtools: IPC-команды QA-панели (dev_run_site_test/dev_record/dev_doctor).
 # В релизной сборке собирать с --no-default-features — панели не будет (TESTING §1).
-default = ["devtools"]
+# avif: AVIF→JPEG на desktop (нужна dav1d — docs/AVIF-BUILD.md; env-обвязка
+# в .cargo/config.toml). Android собирается с --no-default-features → без avif
+# (fallback-оригинал, читалка показывает).
+default = ["devtools", "avif"]
 devtools = []
+avif = ["mangadl-core/avif"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

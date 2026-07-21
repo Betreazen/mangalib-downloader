@@ -203,6 +203,9 @@ async fn second_source_lands_in_same_folder_and_extends_sources() {
     assert_eq!(meta.sources.len(), 2);
     assert_eq!(meta.sources["fake"], "id");
     assert_eq!(meta.sources["fake2"], "id");
+    // Источник записан у каждой главы (ключ = "<том>-<номер>").
+    assert_eq!(meta.chapter_sources["1-1"], "fake");
+    assert_eq!(meta.chapter_sources["1-2"], "fake2");
 }
 
 #[tokio::test]

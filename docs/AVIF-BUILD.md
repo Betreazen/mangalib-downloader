@@ -46,6 +46,11 @@ cargo test -p mangadl-core --features avif
   скорости C-версии более чем достаточно. Захотим asm — поставить nasm и убрать флаг.
 - На Linux проще: `apt install libdav1d-dev` и `cargo test --features avif`
   (так делает CI).
+- **С 2026-07-21 env-переопределения зашиты в `mangadl/.cargo/config.toml`**
+  (`[env] SYSTEM_DEPS_DAV1D_*`) — руками их ставить не нужно; достаточно
+  собранной dav1d в `C:\dav1d-install`. Фича `avif` включена в default
+  `mangadl-tauri` (desktop); Android-сборка идёт с `--no-default-features`
+  и не требует dav1d (fallback-оригинал).
 
 ## Android: почему fallback
 

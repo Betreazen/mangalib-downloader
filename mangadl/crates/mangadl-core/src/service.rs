@@ -166,6 +166,12 @@ pub async fn download_chapters(
             }
             Ok(pages_total) => {
                 report.chapters_done += 1;
+                // Источник главы — в manga.json (тот же ключ, что у state.json);
+                // сбой записи не портит скачанную главу, только warn.
+                let key = format!("{}-{}", ch.volume, ch.number);
+                if let Err(e) = library.record_chapter_source(manga.title, &key, src.id()) {
+                    tracing::warn!(chapter = %key, error = %e, "не записан источник главы");
+                }
                 notify(&format!("✅ {label} готова"), i, pages_total, pages_total);
             }
             Err(SourceError::Unreleased(_)) => {

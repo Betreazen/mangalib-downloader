@@ -175,6 +175,9 @@
                 <span class="mark">{detail.state.read?.[c.key] ? "✓" : ""}</span>
                 {c.dir}
               </button>
+              {#if detail.meta?.chapter_sources?.[c.key]}
+                <span class="src">{detail.meta.chapter_sources[c.key]}</span>
+              {/if}
               <span class="muted pages">{c.pages} стр.</span>
               {#if detail.state.progress?.chapter === c.key}
                 <span class="cur">· текущая, стр. {detail.state.progress.page + 1}</span>
@@ -290,6 +293,14 @@
     padding: 2px 8px;
   }
   .pages {
+    white-space: nowrap;
+  }
+  .src {
+    color: #9aa0ab;
+    font-size: 12px;
+    border: 1px solid #3d404d;
+    border-radius: 4px;
+    padding: 0 6px;
     white-space: nowrap;
   }
   .cur {
