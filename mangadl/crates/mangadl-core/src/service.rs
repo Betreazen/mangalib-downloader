@@ -99,6 +99,16 @@ pub async fn download_chapters(
         }
     };
 
+    // «Скачана» = по ключу (том, номер), не по имени папки: другой источник
+    // зовёт ту же главу иначе («Клейм» vs «Клеймо») — без этого плодятся дубли.
+    // ponytail: если дубли уже есть, карта помнит один — force-перекачка
+    // чистит его, второй остаётся до ручного удаления.
+    let existing: std::collections::HashMap<String, String> =
+        crate::reader::chapter_list(&library.title_dir(manga.title))
+            .into_iter()
+            .map(|c| (c.key, c.dir))
+            .collect();
+
     for (idx, ch) in chapters.iter().enumerate() {
         let i = idx + 1;
         if should_cancel.is_some_and(|f| f()) {
@@ -109,17 +119,23 @@ pub async fn download_chapters(
         let label = ch.label();
         let base = safe_name(&label);
         let ch_dir = format!("{root}/{base}");
+        let key = format!("{}-{}", ch.volume, ch.number);
 
-        // Глава «скачана» = папка главы существует (страницы пишутся сразу в неё).
-        if storage.exists(&ch_dir) {
+        // Папка с точно таким именем ИЛИ та же (том, номер) под другим именем.
+        let existing_dir = if storage.exists(&ch_dir) {
+            Some(base.clone())
+        } else {
+            existing.get(&key).cloned()
+        };
+        if let Some(dir) = existing_dir {
             if opts.skip_existing {
                 report.chapters_skipped += 1;
                 notify(&format!("↪ {label}: уже скачана, пропуск"), i, 0, 0);
                 continue;
             }
-            // Форс-перекачка: чистим папку, иначе останутся хвосты старых
-            // страниц (и попадут в CBZ).
-            if let Err(e) = storage.remove_dir(&ch_dir) {
+            // Форс-перекачка: чистим старую папку главы (возможно, с другим
+            // именем), иначе останутся хвосты/дубль.
+            if let Err(e) = storage.remove_dir(&format!("{root}/{dir}")) {
                 report.chapters_failed += 1;
                 report
                     .errors

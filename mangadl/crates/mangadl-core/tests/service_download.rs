@@ -209,6 +209,70 @@ async fn second_source_lands_in_same_folder_and_extends_sources() {
 }
 
 #[tokio::test]
+async fn same_volume_number_other_name_is_not_duplicated() {
+    // Другой источник зовёт ту же главу иначе («Клейм» vs «Клеймо»):
+    // skip-existing сравнивает по (том, номер), дубль-папка не создаётся.
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
+
+    let named = |name: &str| ChapterInfo {
+        name: name.into(),
+        ..chapter("2")
+    };
+    let r1 = download_chapters(
+        &src(&server, "fake"),
+        &manga("Тайтл"),
+        &[named("Клейм")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r1.chapters_done, 1);
+
+    // Тот же (том, номер) с другим названием — пропуск, папка одна.
+    let r2 = download_chapters(
+        &src(&server, "fake2"),
+        &manga("Тайтл"),
+        &[named("Клеймо")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r2.chapters_skipped, 1);
+    assert_eq!(r2.chapters_done, 0);
+    let root = tmp.path().join("Library/Тайтл");
+    assert!(root.join("Том 1 Глава 2 — Клейм").exists());
+    assert!(!root.join("Том 1 Глава 2 — Клеймо").exists());
+
+    // Форс-перекачка под новым названием: старая папка удаляется, дубля нет.
+    let r3 = download_chapters(
+        &src(&server, "fake2"),
+        &manga("Тайтл"),
+        &[named("Клеймо")],
+        &storage,
+        &library,
+        &JobOpts {
+            skip_existing: false,
+            ..Default::default()
+        },
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r3.chapters_done, 1);
+    assert!(!root.join("Том 1 Глава 2 — Клейм").exists());
+    assert!(root.join("Том 1 Глава 2 — Клеймо/001.jpg").exists());
+}
+
+#[tokio::test]
 async fn cbz_only_when_enabled() {
     let server = png_server().await;
     let tmp = tempfile::tempdir().unwrap();
