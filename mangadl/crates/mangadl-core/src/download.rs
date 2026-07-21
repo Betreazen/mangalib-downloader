@@ -1,5 +1,6 @@
-//! Параллельное скачивание страниц по абсолютным URL — порт
-//! `mangalib_dl/sources/download.py` (мультисорс-путь). Пишет через `OutputStorage`.
+//! Параллельное скачивание страниц по абсолютным URL. Пишет через
+//! `OutputStorage` канонические JPEG q95 прямо в папку главы (`NNN.jpg`);
+//! не декодировалось — оригинал как есть (fallback, warn).
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -114,9 +115,6 @@ pub struct DownloadOpts {
     pub concurrency: usize,
     pub rate_rps: f64,
     pub retry: RetryPolicy,
-    /// Some(качество) — писать рядом `converted/NNN.jpg` (порт `_save_page`:
-    /// конвертируется каждая страница; при сбое кладётся оригинал).
-    pub convert_quality: Option<u8>,
 }
 
 impl Default for DownloadOpts {
@@ -125,12 +123,39 @@ impl Default for DownloadOpts {
             concurrency: config::MAX_CONCURRENT_DOWNLOADS,
             rate_rps: config::IMAGE_RATE_RPS,
             retry: RetryPolicy::default(),
-            convert_quality: None,
         }
     }
 }
 
-/// Качает страницы в `chapter_dir/original`. Возвращает число обработанных.
+/// Канонизация страницы: не-JPEG декодируется и кодируется в JPEG q95
+/// (оригинал на диск не попадает вовсе — сильнее, чем «удалить после
+/// проверки» из ТЗ, гарантия та же). Исходный JPEG остаётся как есть
+/// (перекодирование q95 поверх сжатого только портит). Не декодировалось
+/// (битые данные / AVIF без фичи `avif`) — оригинал с родным расширением,
+/// warn: webview-читалка его всё равно покажет.
+async fn canonical_page(index: u32, img: Vec<u8>) -> Result<(String, Vec<u8>), SourceError> {
+    let ext = detect_ext(&img);
+    if ext == "jpg" {
+        return Ok((format!("{index:03}.jpg"), img));
+    }
+    let bytes = img.clone();
+    let jpeg = tokio::task::spawn_blocking(move || to_jpeg(&bytes, config::CONVERT_QUALITY))
+        .await
+        .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))?;
+    match jpeg {
+        // Проверка канона перед записью: непустой буфер с JPEG-заголовком.
+        Ok(jpg) if !jpg.is_empty() && detect_ext(&jpg) == "jpg" => {
+            Ok((format!("{index:03}.jpg"), jpg))
+        }
+        _ => {
+            tracing::warn!(index, ext, "страница не декодировалась — сохраняю оригинал");
+            Ok((format!("{index:03}.{ext}"), img))
+        }
+    }
+}
+
+/// Качает страницы главы в `chapter_dir` каноническими JPEG (NNN.jpg).
+/// Возвращает число обработанных.
 pub async fn download_chapter_pages(
     client: &reqwest::Client,
     pages: &[PageInfo],
@@ -139,8 +164,6 @@ pub async fn download_chapter_pages(
     opts: &DownloadOpts,
     progress: Option<&ProgressFn<'_>>,
 ) -> Result<usize, SourceError> {
-    let original_dir = format!("{chapter_dir}/original");
-    let converted_dir = format!("{chapter_dir}/converted");
     let limiter = rate_limiter(opts.rate_rps);
     let sem = Semaphore::new(opts.concurrency.max(1));
     let total = pages.len();
@@ -153,8 +176,7 @@ pub async fn download_chapter_pages(
     );
 
     let results = futures::future::join_all(pages.iter().map(|p| {
-        let (original_dir, converted_dir, limiter, sem, done) =
-            (&original_dir, &converted_dir, &limiter, &sem, &done);
+        let (limiter, sem, done) = (&limiter, &sem, &done);
         async move {
             let _permit = sem.acquire().await.expect("семафор не закрывается");
             let headers = (!p.headers.is_empty()).then_some(&p.headers);
@@ -180,22 +202,8 @@ pub async fn download_chapter_pages(
                     vec![(p.index, data.to_vec())]
                 };
                 for (index, img) in images {
-                    let ext = detect_ext(&img);
-                    storage
-                        .write_page(original_dir, &format!("{index:03}.{ext}"), &img)
-                        .await?;
-                    if let Some(quality) = opts.convert_quality {
-                        // Как `_save_page`: конвертация не удалась — кладём оригинал.
-                        let bytes = img.clone();
-                        let jpeg = tokio::task::spawn_blocking(move || to_jpeg(&bytes, quality))
-                            .await
-                            .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))?;
-                        let (name, body) = match &jpeg {
-                            Ok(jpg) => (format!("{index:03}.jpg"), jpg.as_slice()),
-                            Err(_) => (format!("{index:03}.{ext}"), img.as_slice()),
-                        };
-                        storage.write_page(converted_dir, &name, body).await?;
-                    }
+                    let (name, body) = canonical_page(index, img).await?;
+                    storage.write_page(chapter_dir, &name, &body).await?;
                 }
             }
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;

@@ -1,11 +1,13 @@
-//! Оркестрация скачки глав (service.rs) — раскладка на диске
-//! как у Python-версии: original/ + converted/ + CBZ, skip-existing, отчёт.
+//! Оркестрация скачки глав (service.rs) — раскладка v2:
+//! Library/<Тайтл>/<Глава>/NNN.jpg (канонический JPEG) + manga.json,
+//! CBZ по опции, skip-existing, докачка со второго источника, отчёт.
 
 use std::sync::Mutex;
 
 use async_trait::async_trait;
 use mangadl_core::error::SourceError;
-use mangadl_core::service::{download_chapters, unique_chapters, JobOpts};
+use mangadl_core::library::Library;
+use mangadl_core::service::{download_chapters, unique_chapters, JobOpts, MangaRef};
 use mangadl_core::source::{ChapterInfo, MangaSource, PageInfo, SearchResult};
 use mangadl_core::storage::FsStorage;
 use wiremock::matchers::{method, path};
@@ -13,13 +15,14 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// Фейковый источник: страницы указывают на wiremock; глава «13» — платная.
 struct FakeSource {
+    id: &'static str,
     page_url: String,
 }
 
 #[async_trait]
 impl MangaSource for FakeSource {
     fn id(&self) -> &'static str {
-        "fake"
+        self.id
     }
     fn name(&self) -> &'static str {
         "Fake"
@@ -61,7 +64,15 @@ fn chapter(num: &str) -> ChapterInfo {
     }
 }
 
-/// Валидный крошечный PNG (4x4) — конвертация в JPEG должна пройти.
+fn manga<'a>(title: &'a str) -> MangaRef<'a> {
+    MangaRef {
+        title,
+        manga_id: "id",
+        cover_url: "https://c/cover.jpg",
+    }
+}
+
+/// Валидный крошечный PNG (4x4) — канонизация в JPEG должна пройти.
 fn png_bytes() -> Vec<u8> {
     let mut buf = std::io::Cursor::new(Vec::new());
     image::DynamicImage::new_rgb8(4, 4)
@@ -70,20 +81,29 @@ fn png_bytes() -> Vec<u8> {
     buf.into_inner()
 }
 
-#[tokio::test]
-async fn python_disk_layout_with_convert_and_cbz() {
+async fn png_server() -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/page.png"))
         .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes()))
         .mount(&server)
         .await;
+    server
+}
 
-    let src = FakeSource {
+fn src(server: &MockServer, id: &'static str) -> FakeSource {
+    FakeSource {
+        id,
         page_url: format!("{}/page.png", server.uri()),
-    };
+    }
+}
+
+#[tokio::test]
+async fn library_layout_canonical_jpeg_and_manga_json() {
+    let server = png_server().await;
     let tmp = tempfile::tempdir().unwrap();
     let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
     let events = Mutex::new(Vec::new());
     let progress = |msg: &str, ch: usize, total: usize, _pd: usize, _pt: usize| {
         events.lock().unwrap().push((msg.to_string(), ch, total));
@@ -91,11 +111,11 @@ async fn python_disk_layout_with_convert_and_cbz() {
 
     let chapters = [chapter("1"), chapter("13"), chapter("2")];
     let report = download_chapters(
-        &src,
-        "Берсерк: Тест?",
-        "id",
+        &src(&server, "fake"),
+        &manga("Берсерк: Тест?"),
         &chapters,
         &storage,
+        &library,
         &JobOpts::default(),
         Some(&progress),
         None,
@@ -106,15 +126,21 @@ async fn python_disk_layout_with_convert_and_cbz() {
     assert_eq!(report.chapters_locked, 1);
     assert!(!report.cancelled);
     // safe_name в пути тайтла: «Берсерк: Тест?» -> «Берсерк_ Тест_».
-    let root = tmp.path().join("Берсерк_ Тест_/fake");
-    assert_eq!(report.output_dir, "Берсерк_ Тест_/fake");
-    // Раскладка: original/ + converted/ (jpg) + оба CBZ рядом с папкой главы.
-    assert!(root.join("Том 1 Глава 1/original/001.png").exists());
-    assert!(root.join("Том 1 Глава 1/converted/001.jpg").exists());
-    assert!(root.join("Том 1 Глава 1 [original].cbz").exists());
-    assert!(root.join("Том 1 Глава 1 [converted].cbz").exists());
-    assert!(root.join("Том 1 Глава 2 [original].cbz").exists());
-    // Прогресс шёл и дошёл до финала последней главы.
+    let root = tmp.path().join("Library/Берсерк_ Тест_");
+    assert_eq!(report.output_dir, "Library/Берсерк_ Тест_");
+    // Канонический JPEG прямо в папке главы; PNG-оригинал на диск не попал.
+    assert!(root.join("Том 1 Глава 1/001.jpg").exists());
+    let files: Vec<String> = std::fs::read_dir(root.join("Том 1 Глава 1"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(files, vec!["001.jpg"], "оригиналы не остаются на диске");
+    // CBZ по умолчанию НЕ собирается (ТЗ v2 №4).
+    assert!(!root.join("Том 1 Глава 1.cbz").exists());
+    // manga.json создан с привязкой источника и обложкой.
+    let meta = library.read_meta("Берсерк: Тест?").expect("manga.json");
+    assert_eq!(meta.sources["fake"], "id");
+    assert_eq!(meta.cover_url, "https://c/cover.jpg");
     {
         let events = events.lock().unwrap();
         assert!(events.iter().any(|(m, ..)| m.contains("готова")));
@@ -123,11 +149,11 @@ async fn python_disk_layout_with_convert_and_cbz() {
 
     // Повторный запуск: всё уже на диске -> skip-existing.
     let report2 = download_chapters(
-        &src,
-        "Берсерк: Тест?",
-        "id",
+        &src(&server, "fake"),
+        &manga("Берсерк: Тест?"),
         &[chapter("1"), chapter("2")],
         &storage,
+        &library,
         &JobOpts::default(),
         None,
         None,
@@ -138,27 +164,167 @@ async fn python_disk_layout_with_convert_and_cbz() {
 }
 
 #[tokio::test]
-async fn cancel_stops_between_chapters() {
+async fn second_source_lands_in_same_folder_and_extends_sources() {
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
+
+    let r1 = download_chapters(
+        &src(&server, "fake"),
+        &manga("Тайтл"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    // Докачка новой главы с другого источника — та же папка тайтла.
+    let r2 = download_chapters(
+        &src(&server, "fake2"),
+        &manga("Тайтл"),
+        &[chapter("2")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r1.chapters_done + r2.chapters_done, 2);
+    assert_eq!(r1.output_dir, r2.output_dir);
+    let root = tmp.path().join("Library/Тайтл");
+    assert!(root.join("Том 1 Глава 1/001.jpg").exists());
+    assert!(root.join("Том 1 Глава 2/001.jpg").exists());
+    // sources пополнился обоими сайтами.
+    let meta = library.read_meta("Тайтл").expect("manga.json");
+    assert_eq!(meta.sources.len(), 2);
+    assert_eq!(meta.sources["fake"], "id");
+    assert_eq!(meta.sources["fake2"], "id");
+}
+
+#[tokio::test]
+async fn cbz_only_when_enabled() {
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
+
+    let opts = JobOpts {
+        make_cbz_files: true,
+        ..Default::default()
+    };
+    let report = download_chapters(
+        &src(&server, "fake"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &opts,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(report.chapters_done, 1, "{:?}", report.errors);
+    let root = tmp.path().join("Library/T");
+    assert!(root.join("Том 1 Глава 1.cbz").exists());
+}
+
+#[tokio::test]
+async fn broken_page_falls_back_to_original() {
+    // Данные с PNG-сигнатурой, но не декодируются: канонизация невозможна,
+    // страница сохраняется оригиналом (fallback), глава НЕ проваливается.
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/page.png"))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes()))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_bytes(b"\x89PNG\r\n\x1a\n-broken-".to_vec()),
+        )
         .mount(&server)
         .await;
-    let src = FakeSource {
-        page_url: format!("{}/page.png", server.uri()),
-    };
     let tmp = tempfile::tempdir().unwrap();
     let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
+
+    let report = download_chapters(
+        &src(&server, "fake"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(report.chapters_done, 1, "{:?}", report.errors);
+    let dir = tmp.path().join("Library/T/Том 1 Глава 1");
+    assert!(dir.join("001.png").exists(), "fallback-оригинал сохранён");
+    assert!(!dir.join("001.jpg").exists());
+}
+
+#[tokio::test]
+async fn force_redownload_clears_stale_pages() {
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
+
+    download_chapters(
+        &src(&server, "fake"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    // «Хвост» от прежней версии главы.
+    let dir = tmp.path().join("Library/T/Том 1 Глава 1");
+    std::fs::write(dir.join("099.jpg"), b"stale").unwrap();
+
+    let opts = JobOpts {
+        skip_existing: false,
+        ..Default::default()
+    };
+    let report = download_chapters(
+        &src(&server, "fake"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &opts,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(report.chapters_done, 1, "{:?}", report.errors);
+    assert!(dir.join("001.jpg").exists());
+    assert!(
+        !dir.join("099.jpg").exists(),
+        "форс-перекачка чистит старые страницы"
+    );
+}
+
+#[tokio::test]
+async fn cancel_stops_between_chapters() {
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
 
     // Отмена срабатывает сразу — ни одна глава не качается.
     let cancel = || true;
     let report = download_chapters(
-        &src,
-        "T",
-        "id",
+        &src(&server, "fake"),
+        &manga("T"),
         &[chapter("1"), chapter("2")],
         &storage,
+        &library,
         &JobOpts::default(),
         None,
         Some(&cancel),
@@ -167,43 +333,6 @@ async fn cancel_stops_between_chapters() {
     assert!(report.cancelled);
     assert_eq!(report.chapters_done, 0);
     assert!(report.errors.iter().any(|e| e.contains("Отменено")));
-}
-
-#[tokio::test]
-async fn convert_off_skips_converted_dir() {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/page.png"))
-        .respond_with(ResponseTemplate::new(200).set_body_bytes(png_bytes()))
-        .mount(&server)
-        .await;
-    let src = FakeSource {
-        page_url: format!("{}/page.png", server.uri()),
-    };
-    let tmp = tempfile::tempdir().unwrap();
-    let storage = FsStorage::new(tmp.path());
-
-    let opts = JobOpts {
-        convert: false,
-        ..Default::default()
-    };
-    let report = download_chapters(
-        &src,
-        "T",
-        "id",
-        &[chapter("1")],
-        &storage,
-        &opts,
-        None,
-        None,
-    )
-    .await;
-    assert_eq!(report.chapters_done, 1, "{:?}", report.errors);
-    let root = tmp.path().join("T/fake");
-    assert!(root.join("Том 1 Глава 1/original/001.png").exists());
-    assert!(!root.join("Том 1 Глава 1/converted").exists());
-    assert!(root.join("Том 1 Глава 1 [original].cbz").exists());
-    assert!(!root.join("Том 1 Глава 1 [converted].cbz").exists());
 }
 
 #[test]

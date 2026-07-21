@@ -98,11 +98,8 @@
     </span>
   </label>
   <label class="row">
-    <input type="checkbox" bind:checked={settings.makeCbz} /> собирать CBZ
-  </label>
-  <label class="row">
-    <input type="checkbox" bind:checked={settings.convert} /> конвертировать в JPEG
-    (папка converted)
+    <input type="checkbox" bind:checked={settings.makeCbz} /> дополнительно собирать
+    CBZ-файлы глав (для внешних читалок)
   </label>
   <label class="row">
     <input type="checkbox" bind:checked={settings.skipExisting} /> пропускать уже

@@ -6,7 +6,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use mangadl_core::aggregator::{AggregatedTitle, Aggregator, SourceFailure};
-use mangadl_core::{registry, service, tokens, ChapterInfo, FsStorage};
+use mangadl_core::{registry, service, tokens, ChapterInfo, FsStorage, Library};
 use serde::Serialize;
 use tauri::Emitter;
 // Выбор папки диалогом — только desktop (на Android произвольная папка недоступна).
@@ -101,12 +101,15 @@ pub async fn get_chapters(source_id: String, manga_id: String) -> Result<Vec<Cha
 }
 
 /// Скачка выбранных глав: события прогресса + итоговый отчёт.
+/// Аргументы диктует IPC-форма фронта (Tauri-команда, а не библиотечный API).
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn download_chapters(
     app: tauri::AppHandle,
     source_id: String,
     manga_id: String,
     manga_title: String,
+    cover: Option<String>,
     chapters: Vec<ChapterInfo>,
     output_root: String,
     opts: service::JobOpts,
@@ -124,6 +127,7 @@ pub async fn download_chapters(
     CANCEL.store(false, Ordering::Relaxed);
 
     let storage = FsStorage::new(&output_root);
+    let library = Library::new(&output_root);
     let progress = |msg: &str, ch: usize, ch_total: usize, p: usize, p_total: usize| {
         // Потерянное событие не должно ронять скачку.
         let _ = app.emit(
@@ -138,12 +142,17 @@ pub async fn download_chapters(
         );
     };
     let cancelled = || CANCEL.load(Ordering::Relaxed);
+    let manga = service::MangaRef {
+        title: &manga_title,
+        manga_id: &manga_id,
+        cover_url: cover.as_deref().unwrap_or(""),
+    };
     Ok(service::download_chapters(
         src.as_ref(),
-        &manga_title,
-        &manga_id,
+        &manga,
         &chapters,
         &storage,
+        &library,
         &opts,
         Some(&progress),
         Some(&cancelled),

@@ -1,5 +1,5 @@
-//! Скачка страниц через OutputStorage — раскладка original/, детекция
-//! формата, per-request заголовки (Referer), прогресс, CBZ.
+//! Скачка страниц через OutputStorage — канонические JPEG в папке главы,
+//! fallback-оригинал для недекодируемого, заголовки (Referer), прогресс, CBZ.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -23,7 +23,6 @@ fn opts() -> DownloadOpts {
             backoff: 0.01,
             max_retry_after: 1.0,
         },
-        convert_quality: None,
     }
 }
 
@@ -77,9 +76,10 @@ async fn downloads_pages_with_headers_and_packs_cbz() {
     .expect("скачка успешна");
 
     assert_eq!(saved, 2);
-    // Раскладка и расширения — по сигнатуре, как в Python (001.png, 002.jpg).
-    assert!(tmp.path().join("Глава 1/original/001.png").exists());
-    assert!(tmp.path().join("Глава 1/original/002.jpg").exists());
+    // «PNG» с битым телом не декодируется -> fallback-оригинал 001.png;
+    // исходный JPEG канонический уже сам по себе -> 002.jpg как есть.
+    assert!(tmp.path().join("Глава 1/001.png").exists());
+    assert!(tmp.path().join("Глава 1/002.jpg").exists());
     assert!(storage.exists("Глава 1"));
 
     {
@@ -90,10 +90,10 @@ async fn downloads_pages_with_headers_and_packs_cbz() {
 
     // CBZ из скачанного.
     storage
-        .make_cbz("Глава 1/original", "Глава 1 [original].cbz")
+        .make_cbz("Глава 1", "Глава 1.cbz")
         .await
         .expect("CBZ собран");
-    let cbz = std::fs::File::open(tmp.path().join("Глава 1 [original].cbz")).unwrap();
+    let cbz = std::fs::File::open(tmp.path().join("Глава 1.cbz")).unwrap();
     let mut archive = zip::ZipArchive::new(cbz).unwrap();
     let names: Vec<String> = (0..archive.len())
         .map(|i| archive.by_index(i).unwrap().name().to_string())
@@ -143,7 +143,7 @@ async fn failed_page_is_skipped_rest_saved() {
     .await
     .expect("частичная скачка не должна падать");
     assert_eq!(saved, 1, "сохранена только рабочая страница");
-    let names: Vec<String> = std::fs::read_dir(tmp.path().join("ch/original"))
+    let names: Vec<String> = std::fs::read_dir(tmp.path().join("ch"))
         .unwrap()
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .collect();

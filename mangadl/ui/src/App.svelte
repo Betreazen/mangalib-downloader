@@ -16,11 +16,11 @@
   let currentTitle = $state(null); // уточнённый AggregatedTitle
   let job = $state(null); // текущая/последняя скачка
 
-  const SETTINGS_KEY = "mangadl.settings";
+  // v2: ключ сменён — старые настройки несли другой смысл (CBZ теперь деф. выкл).
+  const SETTINGS_KEY = "mangadl.settings.v2";
   let settings = $state({
     outputRoot: "",
-    makeCbz: true,
-    convert: true,
+    makeCbz: false,
     skipExisting: true,
   });
 
@@ -66,11 +66,11 @@
         sourceId: match.result.source_id,
         mangaId: match.result.manga_id,
         mangaTitle: currentTitle.key_title,
+        cover: match.result.cover || null,
         chapters,
         outputRoot: settings.outputRoot,
         opts: {
           make_cbz_files: settings.makeCbz,
-          convert: settings.convert,
           skip_existing: settings.skipExisting,
         },
       });

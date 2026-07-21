@@ -252,10 +252,14 @@ fn download_report_and_job_opts_match_frontend() {
     ] {
         assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
     }
-    // Опции: фронт шлёт snake_case; пропуски -> дефолты как в service.py.
+    // Опции: фронт шлёт snake_case; пропуски -> дефолты v2 (CBZ выкл);
+    // старое поле convert игнорируется без ошибки разбора.
     let opts: mangadl_core::service::JobOpts =
-        serde_json::from_str(r#"{"make_cbz_files":false}"#).expect("разбор");
-    assert!(!opts.make_cbz_files && opts.convert && opts.skip_existing);
+        serde_json::from_str(r#"{"convert":true}"#).expect("разбор");
+    assert!(!opts.make_cbz_files && opts.skip_existing);
+    let opts: mangadl_core::service::JobOpts =
+        serde_json::from_str(r#"{"make_cbz_files":true}"#).expect("разбор");
+    assert!(opts.make_cbz_files);
 }
 
 #[cfg(feature = "devtools")]

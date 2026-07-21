@@ -1,9 +1,9 @@
 //! mangadl-core — ядро мультисорс-загрузчика (без Tauri и платформенных API).
 //! Контракт (source, error) + движок (http, convert, package, storage,
 //! download) + реестр/агрегатор + адаптеры сайтов + токены + headless-мост
-//! (bridge) + service (оркестрация скачки: original/converted/CBZ) +
-//! devtools/record (per-site QA-прогоны и golden-фикстуры).
-//! Архитектура — docs/ARCHITECTURE.md.
+//! (bridge) + service (оркестрация скачки: Library/<Тайтл>/<Глава>/NNN.jpg) +
+//! library (manga.json/state.json) + devtools/record (per-site QA-прогоны и
+//! golden-фикстуры). Архитектура — docs/ARCHITECTURE.md.
 
 pub mod aggregator;
 pub mod bridge;
@@ -13,6 +13,7 @@ pub mod devtools;
 pub mod download;
 pub mod error;
 pub mod http;
+pub mod library;
 pub mod package;
 pub mod record;
 pub mod registry;
@@ -25,5 +26,6 @@ pub mod tokens;
 pub use aggregator::{normalize_title, AggregatedTitle, Aggregator, SourceMatch};
 pub use bridge::{BridgeRequest, FetchSpec, HeadlessBridge, NoBridge};
 pub use error::SourceError;
+pub use library::{merge_states, Library, MangaMeta, TitleState};
 pub use source::{ChapterInfo, MangaSource, PageInfo, SearchResult, SourceStatus};
 pub use storage::{FsStorage, OutputStorage};
