@@ -14,33 +14,39 @@
   {/if}
 
   {#if job}
-    <h3>
-      {job.title} <span class="muted">· {job.sourceId}</span>
-    </h3>
     {@const p = job.progress}
-    <p>{p?.message ?? "Начинаю…"}</p>
-    <div class="bars">
-      <label>
-        Главы: {p?.chapters_done ?? 0}/{p?.chapters_total ?? "?"}
-        <progress value={p?.chapters_done ?? 0} max={p?.chapters_total ?? 1}></progress>
-      </label>
-      <label>
-        Страницы: {p?.pages_done ?? 0}/{p?.pages_total ?? "?"}
-        ({pct(p?.pages_done ?? 0, p?.pages_total ?? 0)}%)
-        <progress value={p?.pages_done ?? 0} max={p?.pages_total || 1}></progress>
-      </label>
+    <div class="active panel">
+      <h3>
+        {job.title} <span class="src">· {job.sourceId}</span>
+      </h3>
+      <p class="msg">{p?.message ?? "Начинаю…"}</p>
+      <div class="bars">
+        <div class="bar">
+          <i style="width:{pct(p?.chapters_done ?? 0, p?.chapters_total ?? 0)}%"></i>
+          <span>главы {p?.chapters_done ?? 0} / {p?.chapters_total ?? "?"}</span>
+        </div>
+        <div class="bar">
+          <i style="width:{pct(p?.pages_done ?? 0, p?.pages_total ?? 0)}%"></i>
+          <span>
+            страницы {p?.pages_done ?? 0} / {p?.pages_total ?? "?"} ·
+            {pct(p?.pages_done ?? 0, p?.pages_total ?? 0)} %
+          </span>
+        </div>
+      </div>
+      <!-- Отмена активной не рвёт очередь — следующая стартует сама (AC Ф5). -->
+      <button onclick={() => invoke("cancel_download")}>✖ Отменить текущую</button>
     </div>
-    <!-- Отмена активной не рвёт очередь — следующая стартует сама (AC Ф5). -->
-    <button onclick={() => invoke("cancel_download")}>✖ Отменить текущую</button>
   {/if}
 
   {#if queue.length}
     <h4>В очереди ({queue.length})</h4>
-    <ul class="list">
-      {#each queue as t (t.id)}
-        <li>
+    <ul class="rows">
+      {#each queue as t, i (t.id)}
+        <li class="row">
+          <span class="num">{String(i + 1).padStart(2, "0")}</span>
           <span class="qname">{t.title}</span>
-          <span class="muted">· {t.sourceId} · {t.chapters.length} гл.</span>
+          <span class="src">{t.sourceId}</span>
+          <span class="chip">{t.chapters.length} гл.</span>
           <button class="x" title="Убрать из очереди" onclick={() => onremove(t.id)}>✕</button>
         </li>
       {/each}
@@ -58,7 +64,7 @@
           <p class="err">Ошибка: {h.error}</p>
         {:else if h.report}
           {@const r = h.report}
-          <h4>{r.cancelled ? "⏹ Остановлено" : "✅ Готово"}</h4>
+          <span class="chip {r.cancelled ? 'warn' : 'ok'}">{r.cancelled ? "остановлено" : "готово"}</span>
           <table>
             <tbody>
               <tr><td>Скачано глав</td><td class="num">{r.chapters_done}</td></tr>
@@ -104,74 +110,120 @@
   h4 {
     margin: 0;
   }
+  .active {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    align-items: flex-start;
+    box-shadow: var(--shadow-hard);
+  }
+  .msg {
+    margin: 0;
+    color: var(--fg-dim);
+    font-size: 13px;
+  }
   .bars {
     display: flex;
     flex-direction: column;
     gap: 8px;
-  }
-  .bars label {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-  progress {
     width: 100%;
-    height: 10px;
-    accent-color: #7aa2f7;
   }
-  button {
-    align-self: start;
+  /* Прогресс — линии скорости: движение видно даже боковым зрением */
+  .bar {
+    position: relative;
+    height: 22px;
+    border: var(--border) solid var(--rule);
+    background: var(--bg-sunk);
+    overflow: hidden;
   }
-  .list {
+  .bar i {
+    display: block;
+    height: 100%;
+    background:
+      repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.26) 0 6px, transparent 6px 14px),
+      var(--accent);
+    background-size: 40px 100%, 100% 100%;
+    animation: speed 900ms linear infinite;
+    transition: width 200ms ease;
+  }
+  @keyframes speed {
+    to {
+      background-position: 40px 0, 0 0;
+    }
+  }
+  .bar span {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+    mix-blend-mode: difference;
+  }
+  .rows {
     list-style: none;
     margin: 0;
     padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    border: var(--border) solid var(--rule);
+    background: var(--bg-panel);
   }
-  .list li {
-    display: flex;
+  .row {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr) auto auto auto;
+    gap: 10px;
     align-items: center;
-    gap: 8px;
-    background: #1e2028;
-    border-radius: 6px;
-    padding: 6px 10px;
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+  .row:last-child {
+    border-bottom: 0;
+  }
+  .row .num {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--fg-dim);
   }
   .qname {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .src {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--fg-dim);
+  }
   .x {
-    margin-left: auto;
-    padding: 2px 8px;
+    padding: 1px 8px;
+    box-shadow: none;
+    border-width: 1px;
   }
   .done-item {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    border-top: 1px solid #2b2d36;
+    align-items: flex-start;
+    border-top: var(--border) solid var(--rule-soft);
     padding-top: 10px;
   }
   table {
     border-collapse: collapse;
+    font-size: 14px;
   }
   td {
-    padding: 3px 10px 3px 0;
+    padding: 3px 12px 3px 0;
   }
   .num {
     text-align: right;
+    font-family: var(--mono);
     font-variant-numeric: tabular-nums;
   }
   code {
+    font-family: var(--mono);
     font-size: 12px;
     word-break: break-all;
-  }
-  .err {
-    color: #f7768e;
-  }
-  .muted {
-    color: #9aa0ab;
   }
 </style>

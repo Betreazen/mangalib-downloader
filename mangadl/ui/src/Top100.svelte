@@ -63,11 +63,11 @@
     <ol class="list">
       {#each cache.entries as t, i (t.norm_title)}
         <li>
-          <span class="place">{i + 1}</span>
+          <span class="place" class:top3={i < 3}>{String(i + 1).padStart(2, "0")}</span>
           {#if t.cover}
             <img src={t.cover} alt="" loading="lazy" />
           {:else}
-            <span class="noimg">📚</span>
+            <span class="noimg halftone" aria-hidden="true">漫</span>
           {/if}
           <div class="info">
             <button class="link" title="Найти и скачать" onclick={() => onfind(t.title)}>
@@ -113,32 +113,53 @@
     flex-direction: column;
     gap: 6px;
   }
+  .list {
+    border: var(--border) solid var(--rule);
+    background: var(--bg-panel);
+    gap: 0;
+  }
   .list li {
     display: flex;
     align-items: center;
     gap: 12px;
-    background: #1e2028;
-    border-radius: 8px;
-    padding: 6px 12px 6px 6px;
+    padding: 7px 12px 7px 8px;
+    border-bottom: 1px solid var(--rule-soft);
   }
+  .list li:last-child {
+    border-bottom: 0;
+  }
+  .list li:hover {
+    background: var(--bg-sunk);
+  }
+  /* Ранг — самая крупная цифра строки: место читается первым */
   .place {
-    width: 34px;
-    text-align: center;
+    width: 46px;
+    text-align: right;
+    font-family: var(--display);
+    font-stretch: 75%;
     font-weight: 700;
-    color: #7aa2f7;
+    font-size: 26px;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: var(--fg-dim);
     flex: none;
+  }
+  .place.top3 {
+    color: var(--accent-2);
   }
   img,
   .noimg {
     width: 44px;
     height: 62px;
     object-fit: cover;
-    border-radius: 4px;
-    background: #14151a;
+    border: 1.5px solid var(--rule);
+    background: var(--bg-sunk);
     flex: none;
     display: flex;
     align-items: center;
     justify-content: center;
+    font-family: var(--display);
+    color: var(--fg-dim);
   }
   .info {
     display: flex;
@@ -148,47 +169,28 @@
     flex: 1;
   }
   .link {
-    background: none;
-    border: none;
     padding: 0;
-    text-align: left;
-    font-weight: 600;
-    font-size: 14px;
+    font-family: var(--display);
+    font-stretch: 87.5%;
+    font-weight: 700;
+    font-size: 15px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .link:hover {
-    color: #7aa2f7;
-    background: none;
   }
   .sites {
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
   }
-  .chip {
-    color: #9aa0ab;
-    font-size: 12px;
-    border: 1px solid #3d404d;
-    border-radius: 4px;
-    padding: 0 6px;
-    white-space: nowrap;
-  }
   .score {
-    font-size: 16px;
-    font-weight: 700;
-    color: #9ece6a;
+    font-family: var(--mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 17px;
+    color: var(--fg);
     flex: none;
   }
-  .muted {
-    color: #9aa0ab;
-  }
-  .err {
-    color: #f7768e;
-  }
   .warn {
-    color: #e0af68;
     font-size: 13px;
     margin: 0;
   }

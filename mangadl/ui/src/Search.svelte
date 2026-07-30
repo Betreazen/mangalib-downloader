@@ -78,7 +78,7 @@
       placeholder="Название тайтла — поиск по всем сайтам…"
       autofocus
     />
-    <button disabled={busy || !query.trim()}>{busy ? "Ищу…" : "🔎 Найти"}</button>
+    <button class="primary" disabled={busy || !query.trim()}>{busy ? "Ищу…" : "Найти"}</button>
   </form>
 
   {#if error}<p class="err">{error}</p>{/if}
@@ -92,7 +92,7 @@
       {#each titles as t (t.key_title)}
         {@const sites = sortedMatches(t)}
         {@const b = sites[0]}
-        <article class="card">
+        <article class="card panel">
           {#if b.result.cover}
             <img
               class="cover"
@@ -104,10 +104,10 @@
           {/if}
           <div class="body">
             <h3>{t.key_title}</h3>
-            <p class="muted">
-              найдено на {sites.length} сайт(ах)
+            <p class="marks">
+              <span class="chip">на {sites.length} сайт(ах)</span>
               {#if b.chapters_count != null}
-                · ⭐ лучший: <b>{b.result.source_id}</b> — {b.chapters_count} гл.
+                <span class="chip info">★ {b.result.source_id} — {b.chapters_count} гл.</span>
               {/if}
             </p>
             <details>
@@ -159,46 +159,56 @@
   .cards {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--gutter);
   }
   .card {
     display: flex;
     gap: 12px;
-    border: 1px solid #2b2d36;
-    border-radius: 8px;
-    padding: 10px;
-    background: #191b22;
+    box-shadow: var(--shadow-hard);
   }
   .cover {
-    width: 72px;
-    height: 100px;
+    width: 76px;
+    height: 104px;
     object-fit: cover;
-    border-radius: 6px;
+    border: var(--border) solid var(--rule);
     flex-shrink: 0;
   }
   .body {
     flex: 1;
     min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    align-items: flex-start;
   }
   h3 {
-    margin: 0 0 4px;
+    margin: 0;
+  }
+  .marks {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 0;
   }
   ul {
-    margin: 6px 0;
-    padding-left: 16px;
+    margin: 4px 0;
+    padding-left: 14px;
     list-style: none;
   }
-  .url {
-    font-family: monospace;
+  summary {
+    font-family: var(--display);
+    font-stretch: 87.5%;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
     font-size: 11px;
-    color: #9aa0ab;
+    color: var(--fg-dim);
+    cursor: pointer;
+  }
+  .url {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--fg-dim);
     word-break: break-all;
     margin-left: 6px;
-  }
-  .err {
-    color: #f7768e;
-  }
-  .muted {
-    color: #9aa0ab;
   }
 </style>

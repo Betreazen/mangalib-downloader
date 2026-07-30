@@ -111,6 +111,16 @@
     ч (при запуске — всегда)
   </label>
 
+  <h3>Вид</h3>
+  <div class="row">
+    <button class:primary={settings.theme !== "light"} onclick={() => (settings.theme = "dark")}>
+      ◐ Тушь (тёмная)
+    </button>
+    <button class:primary={settings.theme === "light"} onclick={() => (settings.theme = "light")}>
+      ◑ Бумага (светлая)
+    </button>
+  </div>
+
   {#if devtools && accounts.length}
     <div class="acc-head">
       <h3>Аккаунты сайтов</h3>
@@ -198,32 +208,28 @@
     margin-top: 6px;
   }
   .counter {
+    font-family: var(--mono);
     font-size: 12px;
-    font-weight: 600;
-    color: #3fb950;
-    background: rgba(63, 185, 80, 0.12);
-    border: 1px solid rgba(63, 185, 80, 0.35);
-    border-radius: 999px;
-    padding: 1px 9px;
+    color: var(--ok);
+    border: 1.5px solid var(--ok);
+    padding: 0 8px;
   }
   .acc-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-    gap: 8px;
+    gap: var(--gutter);
   }
   .acc {
     display: flex;
     align-items: center;
     gap: 9px;
-    padding: 8px 10px;
-    border: 1px solid #2b2f38;
-    border-radius: 9px;
-    background: #191c22;
-    transition: border-color 0.15s, background 0.15s;
+    padding: 7px 10px;
+    border: var(--border) solid var(--rule);
+    background: var(--bg-panel);
+    transition: background 0.15s;
   }
   .acc.on {
-    border-color: rgba(63, 185, 80, 0.4);
-    background: rgba(63, 185, 80, 0.06);
+    border-color: var(--ok);
   }
   .mark {
     flex: none;
@@ -231,15 +237,16 @@
     height: 20px;
     display: grid;
     place-items: center;
-    border-radius: 50%;
+    font-family: var(--mono);
     font-size: 12px;
     font-weight: 700;
-    color: #6b7280;
-    background: #23272f;
+    color: var(--fg-dim);
+    border: 1px solid var(--rule-soft);
   }
   .acc.on .mark {
-    color: #0b0d10;
-    background: #3fb950;
+    color: var(--bg);
+    background: var(--ok);
+    border-color: var(--ok);
   }
   .acc-name {
     flex: 1;
@@ -256,35 +263,31 @@
   }
   .enter {
     padding: 3px 12px;
-    font-size: 12px;
-    border-radius: 6px;
-    background: #2d6cdf;
-    color: #fff;
-    border: none;
-    cursor: pointer;
-  }
-  .enter:hover {
-    background: #3b7bef;
+    font-size: 11px;
+    background: var(--accent);
+    color: var(--accent-fg);
+    box-shadow: none;
   }
   .ghost {
     width: 26px;
     height: 26px;
     padding: 0;
-    font-size: 13px;
+    font-size: 12px;
     line-height: 1;
-    border-radius: 6px;
     background: transparent;
-    border: 1px solid #363b45;
-    color: #9aa0ab;
-    cursor: pointer;
+    border: 1px solid var(--rule-soft);
+    color: var(--fg-dim);
+    box-shadow: none;
   }
-  .ghost:hover {
-    border-color: #4b5563;
-    color: #d7dae0;
+  .ghost:hover:not(:disabled) {
+    border-color: var(--rule);
+    color: var(--fg);
+    transform: none;
+    box-shadow: none;
   }
-  .ghost.danger:hover {
-    border-color: #b3324a;
-    color: #ff6b81;
+  .ghost.danger:hover:not(:disabled) {
+    border-color: var(--crit);
+    color: var(--crit);
   }
 
   /* Ручной ввод */
@@ -294,12 +297,15 @@
     padding: 4px 0;
     background: none;
     border: none;
-    color: #9aa0ab;
-    cursor: pointer;
-    font-size: 13px;
+    box-shadow: none;
+    color: var(--fg-dim);
+    font-size: 11px;
   }
-  .disclosure:hover {
-    color: #d7dae0;
+  .disclosure:hover:not(:disabled) {
+    background: none;
+    color: var(--fg);
+    transform: none;
+    box-shadow: none;
   }
   .token-form input {
     flex: 1;
@@ -307,17 +313,7 @@
   }
 
   .muted {
-    color: #9aa0ab;
     margin: 2px 0;
-    font-size: 13px;
-  }
-  .notice {
-    color: #cbd0d8;
-    background: #191c22;
-    border-left: 2px solid #3fb950;
-    padding: 6px 10px;
-    border-radius: 0 6px 6px 0;
-    margin-top: 4px;
     font-size: 13px;
   }
 </style>

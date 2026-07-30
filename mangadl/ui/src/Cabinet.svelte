@@ -222,10 +222,14 @@
   {:else if !rows.length}
     <p class="muted">Библиотека пуста — скачайте что-нибудь во вкладке «Поиск».</p>
   {:else}
-    <p class="stats muted">
-      {stats.titles} тайтлов · {stats.chapters} глав скачано · {stats.read} прочитано ·
-      {stats.bookmarks} закладок · {stats.tracked} отслеживается
-    </p>
+    <!-- Сводка кадрами: цифра крупно, подпись мелко — сканируется, не читается -->
+    <div class="stats">
+      <span class="stat"><b>{stats.titles}</b><i>тайтлов</i></span>
+      <span class="stat"><b>{stats.chapters}</b><i>глав скачано</i></span>
+      <span class="stat"><b>{stats.read}</b><i>прочитано</i></span>
+      <span class="stat"><b>{stats.bookmarks}</b><i>закладок</i></span>
+      <span class="stat"><b>{stats.tracked}</b><i>отслеживается</i></span>
+    </div>
 
     <h4>Читаю сейчас</h4>
     {#if !reading.length}
@@ -233,25 +237,30 @@
     {:else}
       <div class="cards">
         {#each reading as r (r.dir)}
-          <div class="card">
+          {@const readN = Object.keys(r.state.read ?? {}).length}
+          <div class="card panel">
             {#if cover(r)}
               <img src={cover(r)} alt="" loading="lazy" />
             {:else}
-              <div class="noimg">📚</div>
+              <div class="noimg halftone" aria-hidden="true">漫</div>
             {/if}
             <div class="info">
               <span class="name" title={r.title}>
                 {r.title}
                 {#if badges[r.dir]}<span class="badge">+{badges[r.dir]}</span>{/if}
               </span>
-              <span class="muted">
-                глава {r.state.progress.chapter}, стр. {r.state.progress.page + 1}
-                {#if r.chapters}
-                  · прочитано {Object.keys(r.state.read ?? {}).length} из {r.chapters}
-                {:else}
-                  · главы не скачаны
-                {/if}
+              <span class="place mono">
+                глава {r.state.progress.chapter} · стр. {r.state.progress.page + 1}
               </span>
+              {#if r.chapters}
+                <!-- Прогресс чтения — закладка, а не проценты в тексте -->
+                <span class="readbar" title="прочитано {readN} из {r.chapters}">
+                  <i style="width:{Math.round((100 * readN) / r.chapters)}%"></i>
+                  <b>{readN} / {r.chapters}</b>
+                </span>
+              {:else}
+                <span class="chip warn">главы не скачаны</span>
+              {/if}
               <button
                 class="primary"
                 onclick={() => onopen(r.dir, true)}
@@ -323,57 +332,113 @@
     margin: 0;
   }
   h4 {
-    margin: 10px 0 4px;
+    margin: 10px 0 2px;
   }
+  /* Сводка — ряд кадров с крупными цифрами */
   .stats {
-    margin: 0;
+    display: flex;
+    flex-wrap: wrap;
+    border: var(--border) solid var(--rule);
+    background: var(--bg-panel);
+  }
+  .stat {
+    display: flex;
+    flex-direction: column;
+    padding: 7px 16px;
+    border-right: 1px solid var(--rule-soft);
+    min-width: 96px;
+  }
+  .stat:last-child {
+    border-right: 0;
+  }
+  .stat b {
+    font-family: var(--mono);
+    font-size: 19px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+  }
+  .stat i {
+    font-style: normal;
+    font-family: var(--display);
+    font-stretch: 75%;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    font-size: 10.5px;
+    color: var(--fg-dim);
   }
   .cards {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: var(--gutter);
   }
   .card {
     display: flex;
     gap: 12px;
-    padding: 10px;
-    background: #1e2028;
-    border-radius: 8px;
+    box-shadow: var(--shadow-hard);
   }
   .card img,
   .noimg {
-    width: 72px;
-    aspect-ratio: 2 / 3;
+    width: 74px;
+    aspect-ratio: 3 / 4;
     object-fit: cover;
-    border-radius: 4px;
-    background: #14151a;
+    border: var(--border) solid var(--rule);
+    background: var(--bg-sunk);
     flex: none;
   }
   .noimg {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 28px;
+    font-family: var(--display);
+    font-size: 26px;
+    color: var(--fg-dim);
   }
   .info {
     display: flex;
     flex-direction: column;
     gap: 6px;
     min-width: 0;
+    align-items: flex-start;
   }
   .name {
-    font-weight: 600;
+    font-family: var(--display);
+    font-stretch: 87.5%;
+    font-weight: 700;
+    font-size: 16px;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .badge {
-    color: #0b0d10;
-    background: #9ece6a;
-    border-radius: 999px;
-    padding: 0 8px;
+  .place {
     font-size: 12px;
-    font-weight: 700;
-    margin-left: 6px;
+    color: var(--fg-dim);
+  }
+  /* Закладка прогресса чтения */
+  .readbar {
+    position: relative;
+    display: block;
+    width: min(320px, 100%);
+    height: 18px;
+    border: 1.5px solid var(--rule);
+    background: var(--bg-sunk);
+    overflow: hidden;
+  }
+  .readbar i {
+    display: block;
+    height: 100%;
+    background: var(--accent-2);
+  }
+  .readbar b {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+    color: #fff;
+    mix-blend-mode: difference;
   }
   .primary {
     align-self: flex-start;
@@ -392,32 +457,8 @@
     gap: 8px;
     min-height: 28px;
   }
-  .link {
-    background: none;
-    border: none;
-    padding: 4px 0;
-    text-align: left;
-  }
-  .link:hover {
-    color: #7aa2f7;
-    background: none;
-  }
-  .muted {
-    color: #9aa0ab;
-  }
-  .err {
-    color: #f7768e;
-  }
   .confirm {
-    border-color: #9ece6a;
-    color: #9ece6a;
-  }
-  .notice {
-    color: #cbd0d8;
-    background: #191c22;
-    border-left: 2px solid #3fb950;
-    padding: 6px 10px;
-    border-radius: 0 6px 6px 0;
-    font-size: 13px;
+    border-color: var(--ok);
+    color: var(--ok);
   }
 </style>

@@ -140,14 +140,19 @@
     {:else}
       <div class="grid">
         {#each titles as t (t.dir)}
-          <button class="card" onclick={() => openTitle(t)}>
-            {#if cover(t)}
-              <img src={cover(t)} alt="" loading="lazy" />
-            {:else}
-              <div class="noimg">📚</div>
-            {/if}
-            <span class="name" title={t.title}>{t.title}</span>
-            <span class="muted">{t.chapters} гл.</span>
+          <button class="card frame" onclick={() => openTitle(t)}>
+            <span class="art">
+              {#if cover(t)}
+                <img src={cover(t)} alt="" loading="lazy" />
+              {:else}
+                <span class="noimg halftone" aria-hidden="true">漫</span>
+              {/if}
+              <span class="speedlines" aria-hidden="true"></span>
+            </span>
+            <span class="corner">{t.chapters ? `${t.chapters} гл.` : "не скачан"}</span>
+            <span class="label">
+              <span class="name" title={t.title}>{t.title}</span>
+            </span>
           </button>
         {/each}
       </div>
@@ -173,7 +178,9 @@
         >
           {detail.state.progress ? "▶ Продолжить" : "▶ Читать"}
         </button>
-        <span class="muted">прочитано {readCount} из {detail.chapters.length} скачанных</span>
+        <span class="chip {readCount && readCount === detail.chapters.length ? 'ok' : 'info'}">
+          прочитано {readCount}/{detail.chapters.length}
+        </span>
       </div>
       <label class="track">
         <input
@@ -204,20 +211,21 @@
       {:else}
         <!-- ponytail: плоский список — сотни глав DOM переживает; VirtualList,
              если библиотека когда-нибудь начнёт тормозить -->
-        <ul class="list">
+        <ul class="rows">
           {#each detail.chapters as c, i (c.dir)}
-            <li>
-              <button class="link" onclick={() => openChapter(i)}>
-                <span class="mark">{detail.state.read?.[c.key] ? "✓" : ""}</span>
+            <li class="row" class:read={detail.state.read?.[c.key]}>
+              <span class="num">{String(i + 1).padStart(2, "0")}</span>
+              <button class="link name" onclick={() => openChapter(i)}>
+                <span class="mark">{detail.state.read?.[c.key] ? "✓" : "·"}</span>
                 {c.dir}
               </button>
+              {#if detail.state.progress?.chapter === c.key}
+                <span class="chip info">стр. {detail.state.progress.page + 1}</span>
+              {/if}
               {#if detail.meta?.chapter_sources?.[c.key]}
                 <span class="src">{detail.meta.chapter_sources[c.key]}</span>
               {/if}
-              <span class="muted pages">{c.pages} стр.</span>
-              {#if detail.state.progress?.chapter === c.key}
-                <span class="cur">· текущая, стр. {detail.state.progress.page + 1}</span>
-              {/if}
+              <span class="num pages">{c.pages} стр.</span>
             </li>
           {/each}
         </ul>
@@ -228,36 +236,93 @@
 
 <style>
   h2 {
-    margin: 0 0 12px;
+    margin: 0 0 14px;
   }
+  /* Сетка кадров: обложка = кадр страницы манги */
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-    gap: 14px;
+    grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+    gap: var(--gutter);
   }
   .card {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 8px;
+    display: block;
+    padding: 0;
     text-align: left;
-    background: #1e2028;
+    background: var(--bg-sunk);
+    box-shadow: var(--shadow-hard);
+    text-transform: none;
+    letter-spacing: 0;
+    font-family: var(--body);
+    font-weight: 400;
+    font-size: 15px;
   }
-  .card img,
-  .noimg {
+  .card:hover:not(:disabled) {
+    background: var(--bg-sunk);
+  }
+  .art {
+    display: block;
+    position: relative;
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+  }
+  .art img {
     width: 100%;
-    aspect-ratio: 2 / 3;
+    height: 100%;
     object-fit: cover;
-    border-radius: 4px;
-    background: #14151a;
+    display: block;
+    transition: filter 160ms ease;
+  }
+  .card:hover .art img {
+    filter: saturate(1.2) contrast(1.05);
   }
   .noimg {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 40px;
+    width: 100%;
+    height: 100%;
+    font-family: var(--display);
+    font-size: 44px;
+    color: var(--fg-dim);
+    background-color: var(--bg-panel);
   }
-  .name {
+  /* Линии скорости — только на наведении, как эффект в кадре */
+  .speedlines {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transition: opacity 160ms ease;
+    background: repeating-linear-gradient(115deg, rgba(255, 255, 255, 0.42) 0 1px, transparent 1px 9px);
+    mix-blend-mode: overlay;
+    pointer-events: none;
+  }
+  .card:hover .speedlines {
+    opacity: 1;
+  }
+  .corner {
+    position: absolute;
+    top: 0;
+    right: 0;
+    font-family: var(--mono);
+    font-size: 11px;
+    background: var(--fg);
+    color: var(--bg);
+    padding: 1px 6px;
+    border-left: var(--border) solid var(--rule);
+    border-bottom: var(--border) solid var(--rule);
+  }
+  .label {
+    display: block;
+    border-top: var(--border) solid var(--rule);
+    background: var(--bg-panel);
+    padding: 7px 9px;
+  }
+  .label .name {
+    font-family: var(--display);
+    font-stretch: 87.5%;
+    font-weight: 700;
+    font-size: 14px;
+    line-height: 1.2;
     overflow: hidden;
     text-overflow: ellipsis;
     display: -webkit-box;
@@ -265,10 +330,12 @@
     -webkit-box-orient: vertical;
     min-height: 2.4em;
   }
+
+  /* Карточка тайтла */
   .detail {
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
   }
   .detail header {
     display: flex;
@@ -290,15 +357,14 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    color: #cbd0d8;
     font-size: 14px;
   }
   .primary {
-    padding: 10px 18px;
-    font-size: 15px;
+    padding: 10px 20px;
+    font-size: 14px;
   }
   h4 {
-    margin: 10px 0 4px;
+    margin: 8px 0 0;
   }
   .list {
     list-style: none;
@@ -312,49 +378,64 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 32px;
+    min-height: 30px;
   }
-  .link {
-    background: none;
-    border: none;
-    padding: 4px 0;
-    text-align: left;
+  /* Строки глав — таблица кадра: номер, имя, метки */
+  .rows {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    border: var(--border) solid var(--rule);
+    background: var(--bg-panel);
+  }
+  .row {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) auto auto auto;
+    gap: 10px;
+    align-items: center;
+    padding: 5px 12px;
+    border-bottom: 1px solid var(--rule-soft);
+  }
+  .row:last-child {
+    border-bottom: 0;
+  }
+  .row:hover {
+    background: var(--bg-sunk);
+  }
+  .row .num {
+    font-size: 12px;
+    color: var(--fg-dim);
+    text-align: right;
+  }
+  .row.read .link {
+    color: var(--fg-dim);
+  }
+  .link.name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .link:hover {
-    color: #7aa2f7;
-    background: none;
-  }
   .mark {
     display: inline-block;
-    width: 18px;
-    color: #9ece6a;
+    width: 16px;
+    color: var(--ok);
   }
   .x {
     padding: 2px 8px;
+    box-shadow: none;
   }
   .pages {
     white-space: nowrap;
+    font-size: 12px;
+    color: var(--fg-dim);
   }
   .src {
-    color: #9aa0ab;
-    font-size: 12px;
-    border: 1px solid #3d404d;
-    border-radius: 4px;
+    font-family: var(--mono);
+    color: var(--fg-dim);
+    font-size: 11px;
+    border: 1px solid var(--rule-soft);
     padding: 0 6px;
     white-space: nowrap;
-  }
-  .cur {
-    color: #7aa2f7;
-    white-space: nowrap;
-    font-size: 13px;
-  }
-  .muted {
-    color: #9aa0ab;
-  }
-  .err {
-    color: #f7768e;
   }
 </style>

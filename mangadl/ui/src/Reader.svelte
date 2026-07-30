@@ -216,6 +216,20 @@
     });
   }
 
+  // Хром гаснет через 2 с бездействия и возвращается по движению/клавише —
+  // страница должна занимать глаз целиком.
+  let chrome = $state(true);
+  let chromeTimer;
+  function wakeChrome() {
+    chrome = true;
+    clearTimeout(chromeTimer);
+    chromeTimer = setTimeout(() => (chrome = false), 2000);
+  }
+  $effect(() => {
+    wakeChrome();
+    return () => clearTimeout(chromeTimer);
+  });
+
   async function toggleBookmark() {
     if (bookmarked) {
       try {
@@ -236,20 +250,22 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<div class="reader">
-  <header>
-    <button onclick={onclose} title="Закрыть (Esc)">✕</button>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="reader" onmousemove={wakeChrome}>
+  <header class:dim={!chrome}>
+    <button class="icon" onclick={onclose} title="Закрыть (Esc)">✕</button>
     <span class="lbl" title={chapter.dir}>{chapter.dir}</span>
-    <span class="pos">стр. {Math.min(page + 1, pages.length)}/{pages.length}</span>
+    <span class="pos">{String(Math.min(page + 1, pages.length)).padStart(2, "0")} / {String(pages.length).padStart(2, "0")}</span>
     <span class="spacer"></span>
-    <button class:on={bookmarked} onclick={toggleBookmark} title="Закладка на текущей странице">🔖</button>
+    <button class="icon" class:on={bookmarked} onclick={toggleBookmark} title="Закладка на текущей странице">🔖</button>
     <button
+      class="icon"
       class:on={mode === "scroll"}
       onclick={() => setPrefs({ mode: mode === "scroll" ? "pages" : "scroll" })}
       title="Режим: постранично / вертикальный скролл"
-    >📜</button>
-    <button class:on={rtl} onclick={() => setPrefs({ rtl: !rtl })} title="Листание справа-налево">⇄</button>
-    <button class:on={mirror} onclick={() => setPrefs({ mirror: !mirror })} title="Зеркалировать страницу">🪞</button>
+    >{mode === "scroll" ? "скролл" : "страницы"}</button>
+    <button class="icon" class:on={rtl} onclick={() => setPrefs({ rtl: !rtl })} title="Листание справа-налево">rtl</button>
+    <button class="icon" class:on={mirror} onclick={() => setPrefs({ mirror: !mirror })} title="Зеркалировать страницу">🪞</button>
   </header>
 
   {#if busy}
@@ -277,10 +293,13 @@
 </div>
 
 <style>
+  /* Читалка всегда «тушь»: страницы светлые, вокруг них должно быть темно
+     независимо от темы приложения. */
   .reader {
     position: fixed;
     inset: 0;
-    background: #0b0c0f;
+    background: #08090c;
+    color: #e9eaf0;
     z-index: 10;
     display: flex;
     flex-direction: column;
@@ -289,26 +308,51 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 8px 12px;
-    background: #14151a;
-    border-bottom: 1px solid #2b2d36;
+    padding: 7px 12px;
+    background: #12141b;
+    border-bottom: var(--border) solid #2c303d;
+    transition: opacity 220ms ease;
+  }
+  header.dim {
+    opacity: 0.18;
+  }
+  header:hover {
+    opacity: 1;
   }
   .lbl {
+    font-family: var(--display);
+    font-stretch: 87.5%;
+    font-weight: 700;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     max-width: 45%;
   }
   .pos {
-    color: #9aa0ab;
-    font-variant-numeric: tabular-nums;
+    color: #9096a8;
     white-space: nowrap;
+    font-size: 13px;
   }
   .spacer {
     flex: 1;
   }
+  header .icon {
+    background: transparent;
+    border-color: #2c303d;
+    color: #9096a8;
+    box-shadow: none;
+    padding: 4px 10px;
+    font-size: 11px;
+  }
+  header .icon:hover:not(:disabled) {
+    background: #1b1e28;
+    color: #e9eaf0;
+    transform: none;
+    box-shadow: none;
+  }
   header button.on {
-    border-color: #7aa2f7;
+    border-color: var(--accent);
+    color: var(--accent);
   }
   .page {
     flex: 1;
@@ -336,21 +380,29 @@
     display: block;
     width: min(100%, 820px);
   }
+  /* Колонки фона — видно, что включён вертикальный скролл, без подписи */
+  .scroll {
+    background: repeating-linear-gradient(90deg, transparent 0 39px, rgba(233, 234, 240, 0.05) 39px 40px);
+  }
+  .page img,
+  .scroll img {
+    border: var(--border) solid #2c303d;
+  }
   .mirror {
     transform: scaleX(-1);
   }
   .next {
     margin: 16px 0 32px;
-    padding: 10px 18px;
+    padding: 10px 20px;
   }
   .center {
     text-align: center;
     margin-top: 20vh;
   }
   .muted {
-    color: #9aa0ab;
+    color: #9096a8;
   }
   .err {
-    color: #f7768e;
+    color: var(--crit);
   }
 </style>

@@ -32,6 +32,12 @@
     makeCbz: false,
     skipExisting: true,
     trackerHours: 6, // решение ТЗ №10: проверка каждые N часов, деф. 6
+    theme: "dark", // dark = тушь (деф.), light = газетная бумага
+  });
+
+  // Тема живёт атрибутом на <html> — theme.css переопределяет токены.
+  $effect(() => {
+    document.documentElement.dataset.theme = settings.theme === "light" ? "light" : "dark";
   });
 
   invoke("app_bootstrap").then(async (b) => {
@@ -153,8 +159,8 @@
   <QaPanel sources={bootstrap.sources} onclose={() => (showQa = false)} />
 {:else}
   <div class="app">
-    <nav>
-      <span class="brand">📚 MangaDL</span>
+    <nav aria-label="Разделы">
+      <span class="brand"><i aria-hidden="true">漫</i> MangaDL</span>
       <button class:active={screen === "search" || screen === "title"} onclick={() => (screen = currentTitle ? "title" : "search")}>
         Поиск
       </button>
@@ -168,14 +174,24 @@
         Топ-100
       </button>
       <button class:active={screen === "downloads"} onclick={() => (screen = "downloads")}>
-        Загрузки{job ? " ⏳" : ""}{queue.length ? ` +${queue.length}` : ""}
+        Загрузки
+        {#if job}<span class="badge">идёт</span>{/if}
+        {#if queue.length}<span class="badge">+{queue.length}</span>{/if}
       </button>
       <button class:active={screen === "settings"} onclick={() => (screen = "settings")}>
         Настройки
       </button>
-      {#if bootstrap.devtools}
-        <button class="qa" title="Ctrl+Shift+D" onclick={() => (showQa = true)}>🧪</button>
-      {/if}
+      <span class="tail">
+        <button
+          class="icon"
+          title={settings.theme === "light" ? "Тёмная тема (тушь)" : "Светлая тема (бумага)"}
+          aria-label="Переключить тему"
+          onclick={() => (settings.theme = settings.theme === "light" ? "dark" : "light")}
+        >{settings.theme === "light" ? "◑" : "◐"}</button>
+        {#if bootstrap.devtools}
+          <button class="icon" title="QA-панель (Ctrl+Shift+D)" onclick={() => (showQa = true)}>🧪</button>
+        {/if}
+      </span>
     </nav>
 
     <main>
@@ -213,68 +229,77 @@
 {/if}
 
 <style>
-  :global(body) {
-    margin: 0;
-    font-family: "Segoe UI", system-ui, sans-serif;
-    background: #14151a;
-    color: #e6e6e6;
-  }
-  :global(button) {
-    background: #2b2d36;
-    color: #e6e6e6;
-    border: 1px solid #3d404d;
-    border-radius: 6px;
-    padding: 6px 14px;
-    cursor: pointer;
-  }
-  :global(button:hover:not(:disabled)) {
-    background: #363945;
-  }
-  :global(button:disabled) {
-    opacity: 0.5;
-    cursor: default;
-  }
-  :global(input),
-  :global(select) {
-    background: #1e2028;
-    color: #e6e6e6;
-    border: 1px solid #3d404d;
-    border-radius: 6px;
-    padding: 6px 8px;
-  }
   .app {
-    max-width: 960px;
+    max-width: 1040px;
     margin: 0 auto;
-    padding: 12px 16px 32px;
+    padding: 0 16px 40px;
   }
+  /* Навигация — лента кадров: общая рамка, разделители-«гаттеры» */
   nav {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    align-items: stretch;
     flex-wrap: wrap;
-    padding: 4px 0 12px;
-    border-bottom: 1px solid #2b2d36;
-    margin-bottom: 14px;
+    border: var(--border) solid var(--rule);
+    background: var(--bg-panel);
+    margin: 12px 0 18px;
     position: sticky;
-    top: 0;
-    background: #14151a;
+    top: 12px;
     z-index: 2;
   }
   .brand {
-    font-weight: 600;
-    margin-right: 8px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--display);
+    font-stretch: 75%;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    padding: 9px 14px;
+    background: var(--fg);
+    color: var(--bg);
+    border-right: var(--border) solid var(--rule);
+  }
+  .brand i {
+    font-style: normal;
+    font-size: 17px;
+    line-height: 1;
+  }
+  nav button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    border: 0;
+    border-right: 1px solid var(--rule-soft);
+    box-shadow: none;
+    background: transparent;
+    padding: 9px 14px;
+  }
+  nav button:hover:not(:disabled) {
+    background: var(--bg-sunk);
+    transform: none;
+    box-shadow: none;
+  }
+  nav button:active:not(:disabled) {
+    transform: none;
+    box-shadow: none;
   }
   nav button.active {
-    border-color: #7aa2f7;
+    background: var(--accent);
+    color: var(--accent-fg);
   }
-  .qa {
+  .tail {
     margin-left: auto;
+    display: flex;
+    border-left: 1px solid var(--rule-soft);
+  }
+  .tail .icon {
+    padding: 9px 12px;
+    font-size: 14px;
+    border-right: 0;
   }
   .center {
     text-align: center;
     margin-top: 15vh;
-  }
-  .muted {
-    color: #9aa0ab;
   }
 </style>
