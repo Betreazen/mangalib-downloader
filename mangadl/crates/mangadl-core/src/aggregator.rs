@@ -275,10 +275,11 @@ impl Aggregator {
 }
 
 /// Инвариант «актуальнее»: уникальные главы по (том, номер), НЕ по веткам.
+/// Ключ канонизирован (source::chapter_key): «10» и «10.0» — одна глава.
 pub fn unique_chapter_count(chapters: &[ChapterInfo]) -> u32 {
     chapters
         .iter()
-        .map(|c| (c.volume.as_str(), c.number.as_str()))
+        .map(ChapterInfo::key)
         .collect::<HashSet<_>>()
         .len() as u32
 }

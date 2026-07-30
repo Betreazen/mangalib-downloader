@@ -135,7 +135,9 @@ pub fn chapter_list(title_dir: &Path) -> Vec<ReaderChapter> {
         }
         let (volume, number) = parse_chapter_dirname(&dir);
         out.push(ReaderChapter {
-            key: format!("{volume}-{number}"),
+            // Канон-ключ: имя папки хранит номер как отдал сайт («10.0»),
+            // ключ обязан совпасть с ChapterInfo::key() любого источника.
+            key: crate::source::chapter_key(&volume, &number),
             volume,
             number,
             pages,

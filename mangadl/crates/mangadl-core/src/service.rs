@@ -119,7 +119,7 @@ pub async fn download_chapters(
         let label = ch.label();
         let base = safe_name(&label);
         let ch_dir = format!("{root}/{base}");
-        let key = format!("{}-{}", ch.volume, ch.number);
+        let key = ch.key();
         // Стейджинг: страницы качаются в `~part`-папку, финальное имя даёт
         // rename целиком скачанной главы. Иначе крэш/обрыв посреди главы
         // оставлял полупустую папку, а skip-existing навсегда считал её готовой.
@@ -203,7 +203,6 @@ pub async fn download_chapters(
                 report.chapters_done += 1;
                 // Источник главы — в manga.json (тот же ключ, что у state.json);
                 // сбой записи не портит скачанную главу, только warn.
-                let key = format!("{}-{}", ch.volume, ch.number);
                 if let Err(e) = library.record_chapter_source(manga.title, &key, src.id()) {
                     tracing::warn!(chapter = %key, error = %e, "не записан источник главы");
                 }
@@ -231,11 +230,12 @@ pub async fn download_chapters(
 
 /// Уникальные главы по (том, номер), первая встретившаяся ветка —
 /// порт дедупликации из мультисорс-CLI (`cmd_download`).
+/// Ключ канонизирован: «10» и «10.0» из смешанной выдачи — одна глава.
 pub fn unique_chapters(chapters: &[ChapterInfo]) -> Vec<ChapterInfo> {
     let mut seen = std::collections::HashSet::new();
     chapters
         .iter()
-        .filter(|c| seen.insert((c.volume.clone(), c.number.clone())))
+        .filter(|c| seen.insert(c.key()))
         .cloned()
         .collect()
 }

@@ -83,6 +83,45 @@ impl ChapterInfo {
             format!("{base} — {}", self.name)
         }
     }
+
+    /// Ключ идентичности главы `"<том>-<номер>"` (skip-existing, трекер,
+    /// state.json, chapter_sources) — только через этот метод/`chapter_key`.
+    pub fn key(&self) -> String {
+        chapter_key(&self.volume, &self.number)
+    }
+}
+
+/// Каноническая форма числа для ключа: «10.0» и «10» — одна глава (формат
+/// пляшет от сайта к сайту: inkstory отдаёт «700», remanga — «700.0»).
+/// Не-числовое («extra», пустая строка) — как есть.
+fn canon_num(s: &str) -> String {
+    let t = s.trim();
+    if t.contains('.') && t.parse::<f64>().is_ok() {
+        let t = t.trim_end_matches('0').trim_end_matches('.');
+        if t.is_empty() {
+            "0".into()
+        } else {
+            t.into()
+        }
+    } else {
+        t.into()
+    }
+}
+
+/// Единственное место сборки ключа главы: нормализует обе части, иначе
+/// «1-10» и «1-10.0» с разных сайтов считались бы разными главами
+/// (дубль-папки, вечная «новая глава» в трекере).
+pub fn chapter_key(volume: &str, number: &str) -> String {
+    format!("{}-{}", canon_num(volume), canon_num(number))
+}
+
+/// Нормализация уже сохранённого ключа: легаси-записи manga.json могли
+/// попасть на диск до канонизации («1-10.0»). Пустой том — ключ вида «-5».
+pub fn canon_key(key: &str) -> String {
+    match key.split_once('-') {
+        Some((v, n)) => chapter_key(v, n),
+        None => canon_num(key),
+    }
 }
 
 /// Страница главы: абсолютный URL + заголовки для скачивания (напр. Referer).
@@ -173,5 +212,22 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(ch.label(), "Глава 5");
+    }
+
+    #[test]
+    fn chapter_key_canonizes_number_formats() {
+        // «10» и «10.0» с разных сайтов — одна глава (инвариант дедупа).
+        assert_eq!(chapter_key("1", "10"), chapter_key("1", "10.0"));
+        assert_eq!(chapter_key("1", "10.0"), "1-10");
+        assert_eq!(chapter_key("1", "10.50"), "1-10.5"); // дробная не теряется
+        assert_eq!(chapter_key("", "5"), "-5"); // пустой том — «-5» (инвариант ТЗ)
+        assert_eq!(chapter_key("1.0", "extra"), "1-extra"); // не-число как есть
+    }
+
+    #[test]
+    fn canon_key_normalizes_legacy_stored_keys() {
+        assert_eq!(canon_key("1-10.0"), "1-10");
+        assert_eq!(canon_key("-5.0"), "-5");
+        assert_eq!(canon_key("1-10.5"), "1-10.5");
     }
 }

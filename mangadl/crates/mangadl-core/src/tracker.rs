@@ -48,7 +48,7 @@ async fn best_fresh(
             Ok(chapters) => {
                 let fresh: Vec<ChapterInfo> = service::unique_chapters(&chapters)
                     .into_iter()
-                    .filter(|c| !have.contains(&format!("{}-{}", c.volume, c.number)))
+                    .filter(|c| !have.contains(&c.key()))
                     .collect();
                 if best.as_ref().is_none_or(|(_, _, b)| fresh.len() > b.len()) {
                     best = Some((src, manga_id.clone(), fresh));
@@ -143,10 +143,13 @@ pub async fn plan_restore(
         .collect();
 
     // Недостающие главы с меткой источника, сгруппированные по сайту.
-    let mut marked: std::collections::BTreeMap<&str, HashSet<&str>> = Default::default();
+    // Ключи канонизируются: легаси-записи manga.json могли попасть на диск
+    // до нормализации («1-10.0») — сверка идёт в канон-форме.
+    let mut marked: std::collections::BTreeMap<&str, HashSet<String>> = Default::default();
     for (key, sid) in &meta.chapter_sources {
-        if !have.contains(key) {
-            marked.entry(sid.as_str()).or_default().insert(key.as_str());
+        let key = crate::source::canon_key(key);
+        if !have.contains(&key) {
+            marked.entry(sid.as_str()).or_default().insert(key);
         }
     }
 
@@ -180,13 +183,10 @@ pub async fn plan_restore(
             Ok(chapters) => {
                 let selected: Vec<ChapterInfo> = service::unique_chapters(&chapters)
                     .into_iter()
-                    .filter(|c| keys.contains(format!("{}-{}", c.volume, c.number).as_str()))
+                    .filter(|c| keys.contains(&c.key()))
                     .collect();
-                let found: HashSet<String> = selected
-                    .iter()
-                    .map(|c| format!("{}-{}", c.volume, c.number))
-                    .collect();
-                for k in keys {
+                let found: HashSet<String> = selected.iter().map(ChapterInfo::key).collect();
+                for k in &keys {
                     if !found.contains(k) {
                         errors.push(format!("{sid}: глава {k} на сайте не найдена"));
                     }

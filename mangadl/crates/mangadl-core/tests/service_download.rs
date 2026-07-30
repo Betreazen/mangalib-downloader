@@ -378,6 +378,46 @@ async fn force_redownload_clears_stale_pages() {
 }
 
 #[tokio::test]
+async fn number_format_drift_is_same_chapter() {
+    // Один сайт отдаёт номер «10», другой — «10.0»: это одна глава
+    // (канон-ключ), а не дубль-папка и не вечная «новая» в трекере.
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
+
+    let r1 = download_chapters(
+        &src(&server, "fake"),
+        &manga("Тайтл"),
+        &[chapter("10")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r1.chapters_done, 1, "{:?}", r1.errors);
+
+    let r2 = download_chapters(
+        &src(&server, "fake2"),
+        &manga("Тайтл"),
+        &[chapter("10.0")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r2.chapters_skipped, 1, "{:?}", r2.errors);
+    assert_eq!(r2.chapters_done, 0);
+    let root = tmp.path().join("Library/Тайтл");
+    assert!(root.join("Том 1 Глава 10").exists());
+    assert!(!root.join("Том 1 Глава 10.0").exists(), "дубль не создан");
+}
+
+#[tokio::test]
 async fn interrupted_staging_is_redownloaded_not_skipped() {
     // Крэш посреди скачки оставляет только `~part`-стейджинг: он не считается
     // скачанной главой, повторный запуск качает главу заново и убирает хвост.
