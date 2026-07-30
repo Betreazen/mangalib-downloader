@@ -1,9 +1,51 @@
 # Сборка Android APK
 
-Дата: 2026-07-20. Статус: **APK собран и проверен на этой машине.** Тулчейн
-поставлен с нуля, `cargo tauri android init` отработал, debug-APK
-(`app-arm64-debug.apk`, arm64-v8a) собран. Ниже — воспроизводимый рецепт и
-**две грабли Windows**, на которые ушло больше всего времени.
+Дата: 2026-07-30. Статус: **APK собран и проверен в эмуляторе живьём** —
+мультисорс-поиск отрабатывает по сети, UI в мобильной раскладке. Сборка
+делается одной командой:
+
+```bash
+cd mangadl
+./scripts/android-apk.sh              # x86_64 (эмулятор): собрать + поставить
+./scripts/android-apk.sh aarch64      # arm64 (реальный телефон)
+./scripts/android-apk.sh x86_64 build # только собрать
+```
+
+Скрипт обходит обе грабли Windows (ниже) сам, поэтому `cargo tauri android
+build` для повседневной работы не нужен. Эмулятор: AVD `mangadl`
+(Pixel 6, Android 14, x86_64) — `emulator -avd mangadl`.
+
+## ⚠️ Четыре вещи, без которых сборка бесполезна
+
+1. **Фронт вшивается фичей `tauri/custom-protocol`, а не профилем.**
+   В крейте `tauri` буквально `dev = !custom-protocol`, так что `--debug`
+   и `--release` тут ни при чём. Без фичи webview открывает `devUrl`
+   (`localhost:5173`), а внутри эмулятора это сам эмулятор — на экране
+   `Failed to request http://localhost:5173/`. `cargo tauri` подставляет
+   фичу сам, прямой `cargo build` — нет.
+2. **TLS на Android.** reqwest с фичей `rustls` тянет
+   `rustls-platform-verifier`, которому нужны JNI-инициализация и Java-классы
+   в APK. Без них **каждый** HTTPS-запрос падает паникой «Expect
+   rustls-platform-verifier to be initialized» — в эмуляторе разом упали все
+   14 источников. Java-часть жила бы в `gen/android`, который пересоздаётся
+   `android init`, поэтому на Android подставляются вшитые корни Mozilla
+   (`mangadl-core/src/http.rs::android_tls`, `client_builder`). Все клиенты
+   крейта обязаны строиться через `http::client_builder()`.
+3. **Каталог конфига на Android задаёт оболочка.** `directories` эту платформу
+   не знает и отдаёт `None`, а `HOME` у процесса приложения не задан (виден
+   только в adb-шелле) — путь к `tokens.json` не вычислялся вовсе, и любое
+   сохранение токена падало с «нет домашней папки»: не работали ни ручная
+   вставка, ни перенос логинов. `lib.rs` под `cfg(not(desktop))` передаёт
+   `app_config_dir()` в `tokens::set_config_dir`; ядро остаётся
+   платформонезависимым. Перенос логинов с ПК — строкой `MDLKEYS1:…`
+   (Настройки → «Перенести логины»): файловый экспорт на Android невозможен,
+   `state_export`/`state_import` закрыты `cfg(desktop)` из-за SAF.
+4. **`beforeBuildCommand` считается от `ui/`, а не от крейта.** Tauri
+   запускает его в каталоге фронта, поэтому в `tauri.conf.json` стоит
+   `npm run build` (было `npm --prefix ../../ui run build` — искал
+   `<репозиторий>/ui` и падал с ENOENT ещё до компиляции).
+
+Ниже — **две грабли Windows**, на которые ушло больше всего времени.
 
 ## ⚠️ Две грабли Windows (обязательно прочесть)
 

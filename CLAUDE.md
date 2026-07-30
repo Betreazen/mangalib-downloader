@@ -47,6 +47,8 @@ cargo run -p mangadl-tauri                  # GUI
 cargo test --workspace                      # PR-гейт (сеть не нужна)
 cargo run -p mangadl-cli -- doctor          # health-чек всех сайтов (live)
 cargo run -p mangadl-cli -- test-all --verified-only   # pipeline по всем (live)
+./scripts/android-apk.sh                    # APK в эмулятор (x86_64); aarch64 — телефон
+emulator -avd mangadl                       # эмулятор Pixel 6 / Android 14
 # QA-окно: $env:MANGADL_MODE="site-test"; cargo run -p mangadl-tauri  (или Ctrl+Shift+D)
 # Релиз без QA-панели: cargo tauri build --bundles nsis -- --no-default-features
 # Логи: RUST_LOG=mangadl_core=debug (stderr; по умолчанию warn)
@@ -78,9 +80,20 @@ cargo run -p mangadl-cli -- test-all --verified-only   # pipeline по всем 
 
 - Правка **только** `ui/` не пересобирает бинарь: `npm --prefix ui run build`,
   затем `touch crates/mangadl-tauri/src/lib.rs` (dist вшивается при компиляции).
-- **Debug-бинарь грузит фронт с vite** (`devUrl`), а не из dist: перед
-  `cargo run -p mangadl-tauri` подними `npm --prefix ui run dev`, иначе окно
-  покажет ERR_CONNECTION_REFUSED. Release собирает dist сам.
+- **Фронт вшивается фичей `tauri/custom-protocol`, а не профилем сборки**
+  (в крейте `tauri` буквально `dev = !custom-protocol`). Поэтому обычный
+  `cargo run -p mangadl-tauri` грузит фронт с vite (`devUrl`) — подними
+  `npm --prefix ui run dev`, иначе окно покажет ERR_CONNECTION_REFUSED.
+  `cargo tauri build` фичу подставляет сам, прямой `cargo build` — нет.
+- **Тач-экран ломает то, чего нет на десктопе:** Chromium после каждого тапа
+  шлёт синтетический `mousemove` ПЕРЕД `click` (в читалке он зажигал панель,
+  а следующий клик её гасил — панель не появлялась вовсе; отсекается
+  `e.sourceCapabilities?.firesTouchEvents`); `env(safe-area-inset-*)` в
+  Android WebView возвращает нули; `:hover` после тапа залипает. Подробности —
+  `ui/src/theme.css` и docs/ANDROID-BUILD.md.
+- CSS-селектор по тегу (`nav { position: sticky; top: 12px }`) достаёт до
+  новых элементов того же тега: нижняя панель вкладок из-за него растянулась
+  на весь экран поверх контента. Правила навигации ограничены `nav.top`.
 - JS: `paths.map(convertFileSrc)` ломает URL — map подставляет индекс в
   параметр `protocol`; только `paths.map((p) => convertFileSrc(p))`.
 - Android на Windows: пробел в пути ломает NDK-линкер
