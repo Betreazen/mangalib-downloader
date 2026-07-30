@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use mangadl_core::download::{download_chapter_pages, DownloadOpts};
-use mangadl_core::http::RetryPolicy;
+use mangadl_core::http::{rate_limiter, RetryPolicy};
 use mangadl_core::source::PageInfo;
 use mangadl_core::storage::{FsStorage, OutputStorage};
 use wiremock::matchers::{header, method, path};
@@ -70,6 +70,7 @@ async fn downloads_pages_with_headers_and_packs_cbz() {
         &storage,
         "Глава 1",
         &opts(),
+        &rate_limiter(opts().rate_rps),
         Some(&progress),
     )
     .await
@@ -138,6 +139,7 @@ async fn failed_page_is_skipped_rest_saved() {
         &storage,
         "ch",
         &opts(),
+        &rate_limiter(opts().rate_rps),
         None,
     )
     .await
@@ -172,6 +174,7 @@ async fn all_pages_failed_errors() {
         &storage,
         "ch",
         &opts(),
+        &rate_limiter(opts().rate_rps),
         None,
     )
     .await

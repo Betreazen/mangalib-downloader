@@ -67,7 +67,17 @@ fn write_tokens(path: &Path, tokens: &HashMap<String, String>) -> std::io::Resul
     }
     let text = serde_json::to_string_pretty(tokens).expect("HashMap<String,String> сериализуем");
     // Атомарно (tmp+rename): обрыв записи не должен терять все логины разом.
-    crate::library::write_atomic(path, text.as_bytes())
+    crate::library::write_atomic(path, text.as_bytes())?;
+    // Токены лежат плейнтекстом — хотя бы права «только владелец» (unix;
+    // на Windows ACL наследуется от профиля). Сбой прав не рушит сохранение.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)) {
+            tracing::warn!(error = %e, "не ужесточить права tokens.json");
+        }
+    }
+    Ok(())
 }
 
 pub fn save_token_to(path: &Path, source_id: &str, token: &str) -> std::io::Result<()> {

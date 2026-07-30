@@ -15,8 +15,30 @@ pub(crate) const LOGIN_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; 
      AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
 
 // Захват токенов из вебвью логина — dev-инструмент, за той же фичей.
-#[cfg(feature = "devtools")]
+// `desktop`: окно логина — второй вебвью, которого на Android нет (как мост);
+// без гейта сборка с дефолтными фичами тащила на телефон нерабочую кнопку.
+#[cfg(all(feature = "devtools", desktop))]
 pub mod token_capture;
+
+// Android + devtools: заглушки с теми же сигнатурами — пустой список прячет
+// кнопки «Войти» в Настройках, а прямой вызов получает внятный отказ.
+#[cfg(all(feature = "devtools", not(desktop)))]
+pub mod token_capture {
+    #[tauri::command]
+    pub fn login_sources() -> Vec<String> {
+        Vec::new()
+    }
+    #[tauri::command]
+    pub async fn open_login(_app: tauri::AppHandle, source_id: String) -> Result<(), String> {
+        Err(format!(
+            "Вход в {source_id} через окно логина доступен только на ПК."
+        ))
+    }
+    #[tauri::command]
+    pub fn token_found(_app: tauri::AppHandle, _token: String) -> Result<(), String> {
+        Err("Захват токена доступен только на ПК.".into())
+    }
+}
 
 // Headless-мост: webview-окно для mangahub/newmanga (docs/ARCHITECTURE.md).
 // НЕ за фичей devtools: это рабочий путь двух источников, а не инструмент

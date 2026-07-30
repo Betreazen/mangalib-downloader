@@ -28,7 +28,8 @@ pub trait OutputStorage: Send + Sync {
     fn exists(&self, chapter_dir: &str) -> bool;
     /// Рекурсивное удаление папки (форс-перекачка главы не должна
     /// оставлять хвосты старых страниц). Нет папки — не ошибка.
-    fn remove_dir(&self, dir: &str) -> Result<(), SourceError>;
+    /// async: рекурсивное удаление большой главы — блокирующий I/O.
+    async fn remove_dir(&self, dir: &str) -> Result<(), SourceError>;
     /// Публикация целиком скачанной главы: rename стейджинга в финальное имя.
     async fn rename_dir(&self, from: &str, to: &str) -> Result<(), SourceError>;
 }
@@ -70,12 +71,17 @@ impl OutputStorage for FsStorage {
         self.root.join(chapter_dir).exists()
     }
 
-    fn remove_dir(&self, dir: &str) -> Result<(), SourceError> {
-        match std::fs::remove_dir_all(self.root.join(dir)) {
+    async fn remove_dir(&self, dir: &str) -> Result<(), SourceError> {
+        let path = self.root.join(dir);
+        // На tokio-воркере remove_dir_all большой главы стопорил бы рантайм
+        // (IPC, прогресс) — особенно заметно на Android с малым числом воркеров.
+        tokio::task::spawn_blocking(move || match std::fs::remove_dir_all(path) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(SourceError::Io(e)),
-        }
+        })
+        .await
+        .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))?
     }
 
     async fn rename_dir(&self, from: &str, to: &str) -> Result<(), SourceError> {

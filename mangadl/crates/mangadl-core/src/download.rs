@@ -10,7 +10,7 @@ use crate::{
     config,
     convert::{detect_ext, to_jpeg},
     error::SourceError,
-    http::{self, rate_limiter, RetryPolicy},
+    http::{self, RetryPolicy},
     package::safe_name,
     source::{ChapterInfo, PageInfo},
     storage::OutputStorage,
@@ -163,16 +163,18 @@ async fn canonical_page(index: u32, img: Vec<u8>) -> Result<(String, Vec<u8>), S
 }
 
 /// Качает страницы главы в `chapter_dir` каноническими JPEG (NNN.jpg).
-/// Возвращает число обработанных.
+/// Возвращает число обработанных. Лимитер приходит снаружи — один на весь
+/// джоб, иначе burst-запас сбрасывался бы на границе каждой главы.
+#[allow(clippy::too_many_arguments)]
 pub async fn download_chapter_pages(
     client: &reqwest::Client,
     pages: &[PageInfo],
     storage: &dyn OutputStorage,
     chapter_dir: &str,
     opts: &DownloadOpts,
+    limiter: &http::Limiter,
     progress: Option<&ProgressFn<'_>>,
 ) -> Result<usize, SourceError> {
-    let limiter = rate_limiter(opts.rate_rps);
     let sem = Semaphore::new(opts.concurrency.max(1));
     let total = pages.len();
     let done = AtomicUsize::new(0);
@@ -184,7 +186,7 @@ pub async fn download_chapter_pages(
     );
 
     let results = futures::future::join_all(pages.iter().map(|p| {
-        let (limiter, sem, done) = (&limiter, &sem, &done);
+        let (sem, done) = (&sem, &done);
         async move {
             let _permit = sem.acquire().await.expect("семафор не закрывается");
             let headers = (!p.headers.is_empty()).then_some(&p.headers);

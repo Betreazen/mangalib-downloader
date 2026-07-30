@@ -29,7 +29,7 @@ GEN="$TAURI/gen/android"
 
 : "${ANDROID_HOME:=$LOCALAPPDATA/Android/Sdk}"
 : "${JAVA_HOME:?JAVA_HOME не задан (JDK 17)}"
-NDK_HOME="${NDK_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort | tail -1)}"
+NDK_HOME="${NDK_HOME:-$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)}"
 NDKBIN="$NDK_HOME/toolchains/llvm/prebuilt/windows-x86_64/bin"
 export ANDROID_HOME JAVA_HOME NDK_HOME
 export PATH="$NDKBIN:$ANDROID_HOME/platform-tools:$PATH"
@@ -52,6 +52,14 @@ cargo build --manifest-path "$ROOT/Cargo.toml" -p mangadl-tauri --lib \
 
 mkdir -p "$GEN/app/src/main/jniLibs/$ABI"
 cp "$CARGO_TARGET_DIR/$TARGET/debug/libmangadl_tauri_lib.so" "$GEN/app/src/main/jniLibs/$ABI/"
+
+# Токены лежат плейнтекстом в app-config-dir: не отдаём их в облачный
+# Auto Backup. Манифест генерируется `cargo tauri android init` — патчим
+# на месте (идемпотентно).
+MANIFEST="$GEN/app/src/main/AndroidManifest.xml"
+if ! grep -q 'android:allowBackup' "$MANIFEST"; then
+  sed -i 's/<application/<application android:allowBackup="false"/' "$MANIFEST"
+fi
 
 echo "== APK =="
 (cd "$GEN" && ./gradlew.bat "assemble${FLAVOR}Debug" \

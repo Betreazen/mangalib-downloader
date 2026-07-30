@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "login-capture",
-  "description": "Окно логина (Фаза 6, dev): разрешает IPC из вебвью источника, чтобы инъектированный скрипт мог вернуть пойманный токен через token_found. remote.urls ограничен доменами страниц логина (LOGIN_URLS).",
+  "description": "Окно логина (Фаза 6, dev). Прав НЕ выдаём: Tauri 2 всё равно не пускает remote-контент к кастомным командам (канал token_found мёртв by design), рабочий канал захвата — document.title; а core:default дал бы JS реальных сайтов emit/listen событий приложения и перечисление окон.",
   "windows": ["login"],
   "remote": {
     "urls": [
@@ -23,5 +23,5 @@
       "https://*.mangadex.org/*"
     ]
   },
-  "permissions": ["core:default"]
+  "permissions": []
 }

@@ -92,6 +92,9 @@ pub async fn download_chapters(
         }
     };
     let dl_opts = DownloadOpts::default();
+    // Один лимитер на весь джоб: пере-создание на каждую главу сбрасывало
+    // burst-запас — на тайтле из коротких глав лимит вежливости не держался.
+    let limiter = crate::http::rate_limiter(dl_opts.rate_rps);
     let total = chapters.len();
     let notify = |msg: &str, i: usize, pages_done: usize, pages_total: usize| {
         if let Some(cb) = progress {
@@ -103,11 +106,22 @@ pub async fn download_chapters(
     // зовёт ту же главу иначе («Клейм» vs «Клеймо») — без этого плодятся дубли.
     // ponytail: если дубли уже есть, карта помнит один — force-перекачка
     // чистит его, второй остаётся до ручного удаления.
+    // spawn_blocking: скан большой библиотеки — блокирующий I/O.
+    let title_dir = library.title_dir(manga.title);
     let existing: std::collections::HashMap<String, String> =
-        crate::reader::chapter_list(&library.title_dir(manga.title))
-            .into_iter()
-            .map(|c| (c.key, c.dir))
-            .collect();
+        tokio::task::spawn_blocking(move || {
+            crate::reader::chapter_list(&title_dir)
+                .into_iter()
+                .map(|c| (c.key, c.dir))
+                .collect()
+        })
+        .await
+        .unwrap_or_else(|e| {
+            // Скан не удался — считаем, что скачанных нет: безопасная сторона
+            // (лишняя перекачка, а не ложный «пропуск»).
+            tracing::warn!(error = %e, "скан скачанных глав не удался");
+            Default::default()
+        });
 
     for (idx, ch) in chapters.iter().enumerate() {
         let i = idx + 1;
@@ -139,7 +153,7 @@ pub async fn download_chapters(
             }
             // Форс-перекачка: чистим старую папку главы (возможно, с другим
             // именем), иначе останутся хвосты/дубль.
-            if let Err(e) = storage.remove_dir(&format!("{root}/{dir}")) {
+            if let Err(e) = storage.remove_dir(&format!("{root}/{dir}")).await {
                 report.chapters_failed += 1;
                 report
                     .errors
@@ -148,7 +162,7 @@ pub async fn download_chapters(
             }
         }
         // Хвост прерванной скачки: докачки страниц нет, стейджинг чистим целиком.
-        if let Err(e) = storage.remove_dir(&part_dir) {
+        if let Err(e) = storage.remove_dir(&part_dir).await {
             report.chapters_failed += 1;
             report
                 .errors
@@ -169,6 +183,7 @@ pub async fn download_chapters(
                 storage,
                 &part_dir,
                 &dl_opts,
+                &limiter,
                 Some(&page_progress),
             )
             .await?;
@@ -183,7 +198,7 @@ pub async fn download_chapters(
         .await;
         if outcome.is_err() {
             // Мусор неудачной главы не копим; сбой уборки не меняет итог главы.
-            if let Err(e) = storage.remove_dir(&part_dir) {
+            if let Err(e) = storage.remove_dir(&part_dir).await {
                 tracing::warn!(part_dir, error = %e, "стейджинг главы не убран");
             }
         }

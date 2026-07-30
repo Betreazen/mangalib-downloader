@@ -55,6 +55,10 @@ pub struct ProgressEvent {
 
 /// Флаг отмены текущей скачки (одна активная скачка на приложение).
 static CANCEL: AtomicBool = AtomicBool::new(false);
+/// Rust-инвариант «одна скачка за раз»: фронт сериализует очередь сам, но это
+/// дисциплина JS — второй параллельный вызов делил бы общий CANCEL и писал бы
+/// в те же папки глав (тот же принцип, что busy-флаг TRACKER).
+static DOWNLOAD_BUSY: AtomicBool = AtomicBool::new(false);
 
 pub async fn search_all_data(query: &str, source_ids: Option<Vec<String>>) -> SearchResponse {
     let agg = Aggregator::new(None);
@@ -128,6 +132,17 @@ pub async fn download_chapters(
     let token = tokens::load_tokens().get(&source_id).cloned();
     let src = registry::create_source(&source_id, token)
         .ok_or_else(|| format!("Неизвестный источник: {source_id}"))?;
+    if DOWNLOAD_BUSY.swap(true, Ordering::SeqCst) {
+        return Err("Скачка уже идёт — дождитесь её или отмените.".into());
+    }
+    // Drop-guard: флаг снимается при любом выходе (в т.ч. панике сервиса).
+    struct Busy;
+    impl Drop for Busy {
+        fn drop(&mut self) {
+            DOWNLOAD_BUSY.store(false, Ordering::SeqCst);
+        }
+    }
+    let _busy = Busy;
     CANCEL.store(false, Ordering::Relaxed);
 
     let storage = FsStorage::new(&output_root);
