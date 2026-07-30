@@ -186,6 +186,24 @@ pub fn save_token(source_id: String, token: String) -> Result<(), String> {
     tokens::save_token(&source_id, &token).map_err(|e| e.to_string())
 }
 
+/// Строка переноса логинов на другое устройство. Значение НЕ логируем.
+/// Не `cfg(desktop)`: перенос нужен именно на телефоне, а файловый экспорт
+/// (`state_export`) там недоступен — диалог отдаёт SAF-URI без пути ФС.
+#[tauri::command]
+pub fn tokens_export_blob() -> String {
+    tracing::debug!(ipc = "tokens_export_blob", "IPC-команда");
+    tokens::export_blob()
+}
+
+/// Принять строку переноса и сохранить логины. Возвращает число перенесённых.
+#[tauri::command]
+pub fn tokens_import_blob(blob: String) -> Result<usize, String> {
+    tracing::debug!(ipc = "tokens_import_blob", "IPC-команда");
+    let n = tokens::import_blob(&blob)?;
+    tracing::info!(count = n, "логины перенесены строкой");
+    Ok(n)
+}
+
 #[tauri::command]
 pub fn clear_token(source_id: String) -> Result<(), String> {
     tracing::debug!(ipc = "clear_token", source_id, "IPC-команда");
