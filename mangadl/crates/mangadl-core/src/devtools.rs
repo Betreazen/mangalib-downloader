@@ -133,6 +133,32 @@ fn png_preview_b64(bytes: &[u8]) -> Option<String> {
     Some(base64::engine::general_purpose::STANDARD.encode(buf))
 }
 
+/// Итог шага «каталог» (Ф4, `catalog_top`) как (ok, детали).
+/// Отдельная чистая функция — единственная ветвящаяся логика шага.
+fn catalog_step(result: &Result<Vec<crate::source::CatalogEntry>, SourceError>) -> (bool, String) {
+    match result {
+        Ok(entries) => match entries.first() {
+            Some(top) => (
+                true,
+                format!(
+                    "{} записей, топ-1: {} ({}/{}, голосов {})",
+                    entries.len(),
+                    top.title,
+                    top.rating,
+                    top.rating_scale,
+                    top.votes
+                ),
+            ),
+            None => (false, "каталог пуст".into()),
+        },
+        // Каталог реализуют не все источники — это не поломка.
+        Err(SourceError::NotImplemented(..)) => {
+            (true, "каталога нет (не участвует в топ-100)".into())
+        }
+        Err(e) => (false, e.to_string()),
+    }
+}
+
 /// Pipeline одного источника на эталонном запросе; `opts` управляет
 /// глубиной прогона и превью.
 pub async fn run_site_test(
@@ -146,6 +172,12 @@ pub async fn run_site_test(
         report.error = Some(format!("неизвестный источник: {source_id}"));
         return report;
     };
+
+    // 0. Каталог (Ф4). Живой регресс топ-100: у mangalib/remanga/senkuro шаг
+    //    обязан быть зелёным, остальные отвечают «каталога нет» без сети.
+    let t = Instant::now();
+    let (ok, detail) = catalog_step(&src.catalog_top(5).await);
+    report.step("catalog", t, ok, detail);
 
     // 1. Поиск.
     let t = Instant::now();
@@ -400,6 +432,34 @@ mod tests {
         let opts: TestOpts = serde_json::from_str("{}").expect("дефолты");
         assert_eq!(opts.stop_after, StopAfter::Download);
         assert!(!opts.preview);
+    }
+
+    #[test]
+    fn catalog_step_marks_missing_catalog_ok_and_empty_one_broken() {
+        use crate::source::CatalogEntry;
+        let entry = CatalogEntry {
+            source_id: "mangalib".into(),
+            manga_id: "x".into(),
+            title: "Берсерк".into(),
+            alt_titles: vec![],
+            cover: String::new(),
+            url: String::new(),
+            rating: 9.2,
+            rating_scale: 10.0,
+            votes: 41000,
+        };
+        let (ok, detail) = catalog_step(&Ok(vec![entry]));
+        assert!(ok);
+        assert!(detail.contains("Берсерк"));
+        // Источник без каталога — не регресс.
+        let (ok, _) = catalog_step(&Err(SourceError::NotImplemented(
+            "x".into(),
+            "каталог".into(),
+        )));
+        assert!(ok);
+        // Пустой каталог и сетевая ошибка — регресс.
+        assert!(!catalog_step(&Ok(vec![])).0);
+        assert!(!catalog_step(&Err(SourceError::Http("x".into(), "500".into()))).0);
     }
 
     #[test]
