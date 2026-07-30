@@ -49,13 +49,6 @@ const LOGIN_LABEL: &str = "login";
 /// Метка дочернего попапа соцлогина (`window.open` при входе через Google и т.п.).
 const LOGIN_POPUP_LABEL: &str = "login-popup";
 
-/// Чистый desktop-Chrome UA для окна логина. UA по умолчанию у WebView2 несёт
-/// `Edg/…` и webview-маркер — Google блокирует OAuth в таких вебвью
-/// (`disallowed_useragent`). Обычный Chrome-UA — наименее подозрительная личность
-/// для реального входа (порт LOGIN_USER_AGENT из top-video-downloader).
-pub(crate) const LOGIN_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
-     AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
-
 /// Для какого источника сейчас открыт логин. Скрипт-опросчик источник не знает —
 /// он лишь находит токен; принадлежность решаем здесь (окно переиспользуется).
 static CURRENT_SOURCE: Mutex<String> = Mutex::new(String::new());
@@ -179,7 +172,7 @@ pub async fn open_login(app: tauri::AppHandle, source_id: String) -> Result<(), 
     WebviewWindowBuilder::new(&app, LOGIN_LABEL, WebviewUrl::External(parsed))
         .title(format!("Вход: {source_id} — захват токена (dev)"))
         .inner_size(1100.0, 820.0)
-        .user_agent(LOGIN_USER_AGENT)
+        .user_agent(crate::LOGIN_USER_AGENT)
         .initialization_script(CAPTURE_SCRIPT)
         // Канал 2 захвата: скрипт кладёт токен в document.title (без IPC), читаем
         // здесь. Надёжнее IPC — у remote-страницы моста Tauri может не быть.
@@ -212,7 +205,7 @@ pub async fn open_login(app: tauri::AppHandle, source_id: String) -> Result<(), 
             )
             .title("Вход")
             .window_features(features)
-            .user_agent(LOGIN_USER_AGENT)
+            .user_agent(crate::LOGIN_USER_AGENT)
             .inner_size(520.0, 640.0)
             .center()
             .on_document_title_changed(|w, title| {

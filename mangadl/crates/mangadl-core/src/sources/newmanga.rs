@@ -506,7 +506,7 @@ mod tests {
         let src = NewMangaSource::new(None).with_bridge(None);
         let err = src.search("berserk", 5).await.unwrap_err();
         assert!(matches!(err, SourceError::NotImplemented(..)));
-        assert!(err.to_string().contains("headless"));
+        assert!(err.to_string().contains("браузер"), "{err}");
     }
 
     #[tokio::test]

@@ -49,7 +49,9 @@ pub trait HeadlessBridge: Send + Sync {
 pub fn headless_required(source: &str, step: &str) -> SourceError {
     SourceError::NotImplemented(
         source.into(),
-        format!("{step} — нужен headless-режим (GUI с webview)"),
+        // Формулировка человеческая: эту ошибку видит пользователь на телефоне
+        // и в CLI, где вебвью нет и не появится.
+        format!("{step} — нужен встроенный браузер: шаг работает только в приложении для ПК"),
     )
 }
 
@@ -84,6 +86,6 @@ mod tests {
     async fn no_bridge_returns_explicit_error() {
         let err = NoBridge.run(BridgeRequest::default()).await.unwrap_err();
         assert!(matches!(err, SourceError::NotImplemented(..)));
-        assert!(err.to_string().contains("headless"));
+        assert!(err.to_string().contains("браузер"), "{err}");
     }
 }

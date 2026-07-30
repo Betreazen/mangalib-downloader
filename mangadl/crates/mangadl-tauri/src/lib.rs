@@ -7,12 +7,24 @@ use serde::Serialize;
 
 pub mod commands;
 
+/// Чистый desktop-Chrome UA для вебвью логина и headless-моста. UA по умолчанию
+/// у WebView2 несёт `Edg/…` и webview-маркер — Google блокирует OAuth в таких
+/// вебвью (`disallowed_useragent`), а анти-бот страницы им же режут мост.
+/// Живёт в корне: модули-потребители закрыты разными cfg (desktop / devtools).
+pub(crate) const LOGIN_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
+     AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
+
 // Захват токенов из вебвью логина — dev-инструмент, за той же фичей.
 #[cfg(feature = "devtools")]
 pub mod token_capture;
 
 // Headless-мост: webview-окно для mangahub/newmanga (docs/ARCHITECTURE.md).
-#[cfg(feature = "devtools")]
+// НЕ за фичей devtools: это рабочий путь двух источников, а не инструмент
+// отладки. Пока он был под devtools, релизная сборка (`--no-default-features`)
+// молча оставалась без моста — mangahub не отдавал главы, newmanga не искала,
+// и в dev-сборке это не воспроизводилось. Привязка к `desktop`: окно вебвью
+// существует только там (на Android второго вебвью нет — см. ANDROID-BUILD.md).
+#[cfg(desktop)]
 pub mod headless_bridge;
 
 #[cfg(feature = "devtools")]
@@ -23,6 +35,11 @@ pub use dev::RecordResponse;
 pub struct Bootstrap {
     pub mode: String,
     pub devtools: bool,
+    /// Платформа. На телефоне часть возможностей недоступна физически (выбор
+    /// папки — нет пути ФС за SAF; файловый экспорт/импорт — по той же причине).
+    /// Фронт по этому флагу их прячет, а не показывает кнопками, которые
+    /// отвечают «только на ПК».
+    pub desktop: bool,
     pub sources: Vec<registry::SourceMeta>,
 }
 
@@ -40,6 +57,7 @@ pub fn bootstrap_data() -> Bootstrap {
     Bootstrap {
         mode: launch_mode(),
         devtools: cfg!(feature = "devtools"),
+        desktop: cfg!(desktop),
         sources: registry::source_meta(),
     }
 }
@@ -154,6 +172,8 @@ pub fn run() {
         commands::list_tokens,
         commands::save_token,
         commands::clear_token,
+        commands::tokens_export_blob,
+        commands::tokens_import_blob,
         commands::default_output_dir,
         commands::pick_output_dir,
         commands::library_list,
@@ -177,7 +197,7 @@ pub fn run() {
         token_capture::token_found
     ]);
     // Мост доступен всем адаптерам через bridge::global() (registry не меняется).
-    #[cfg(feature = "devtools")]
+    #[cfg(desktop)]
     let builder = builder.setup(|app| {
         mangadl_core::bridge::set_global(std::sync::Arc::new(headless_bridge::WebviewBridge::new(
             app.handle().clone(),
@@ -195,6 +215,8 @@ pub fn run() {
         commands::list_tokens,
         commands::save_token,
         commands::clear_token,
+        commands::tokens_export_blob,
+        commands::tokens_import_blob,
         commands::default_output_dir,
         commands::pick_output_dir,
         commands::library_list,
@@ -211,6 +233,20 @@ pub fn run() {
         commands::top_get,
         commands::top_refresh
     ]);
+    // Android: каталог для tokens.json задаём явно. `directories` эту платформу
+    // не знает, а `HOME` у процесса приложения не задан — без этого сохранение
+    // токена падало с «нет домашней папки» (не работали ни ручная вставка, ни
+    // перенос логинов). На desktop путь прежний, из ядра.
+    #[cfg(not(desktop))]
+    let builder = builder.setup(|app| {
+        use tauri::Manager;
+        match app.path().app_config_dir() {
+            Ok(dir) => mangadl_core::tokens::set_config_dir(dir),
+            Err(e) => tracing::warn!(error = %e, "нет app-config-dir: логины не сохранятся"),
+        }
+        Ok(())
+    });
+
     builder
         .run(tauri::generate_context!())
         .expect("Tauri-приложение запускается");

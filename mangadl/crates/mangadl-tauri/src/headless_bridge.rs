@@ -340,7 +340,7 @@ impl HeadlessBridge for WebviewBridge {
             .focused(false)
             .always_on_top(false)
             .skip_taskbar(true)
-            .user_agent(crate::token_capture::LOGIN_USER_AGENT)
+            .user_agent(crate::LOGIN_USER_AGENT)
             .initialization_script(build_script(&req))
             .on_document_title_changed(|w, title| on_title(&w, &title))
             .build()
