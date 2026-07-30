@@ -144,8 +144,6 @@ CI: офлайн-гейт на PR (fmt + clippy + build + test + aarch64-check),
 - [docs/SITES.md](docs/SITES.md) — справочник источников и их особенностей.
 - [docs/ANDROID-BUILD.md](docs/ANDROID-BUILD.md),
   [docs/AVIF-BUILD.md](docs/AVIF-BUILD.md) — рецепты сборки.
-- [spec/reader-cabinet-top100/TZ.md](spec/reader-cabinet-top100/TZ.md) — ТЗ v2
-  (читалка, кабинет, топ-100, очередь) с критериями приёмки.
 
 ## Замечание
 

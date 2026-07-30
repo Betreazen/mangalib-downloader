@@ -1,6 +1,6 @@
 //! Модель библиотеки `Library/` — единственная точка доступа к метаданным
 //! тайтла (manga.json — идентичность, state.json — прогресс/закладки).
-//! Схемы и правила merge — spec/reader-cabinet-top100/TZ.md.
+//! Схемы и правила merge — docs/ARCHITECTURE.md («Библиотека на диске»).
 //! state.json пишется только атомарно (tmp + rename) и только этим модулем.
 
 use std::collections::BTreeMap;

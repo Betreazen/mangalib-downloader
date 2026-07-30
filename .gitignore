@@ -5,9 +5,6 @@ test_*/
 *.cbz
 *.log
 
-# Личные настройки Claude Code (правила разрешений и т.п.)
-.claude/settings.local.json
-
 # Секреты (на всякий случай — токен и так хранится в ~/.mangalib_downloader/)
 *.token
 _token*.txt
