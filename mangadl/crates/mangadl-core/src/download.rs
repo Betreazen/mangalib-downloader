@@ -147,6 +147,14 @@ async fn canonical_page(index: u32, img: Vec<u8>) -> Result<(String, Vec<u8>), S
         Ok(jpg) if !jpg.is_empty() && detect_ext(&jpg) == "jpg" => {
             Ok((format!("{index:03}.jpg"), jpg))
         }
+        // «bin» = не картинка вообще (обфусцированные/шифрованные байты CDN):
+        // сохранить такое — значит соврать «глава готова», а читалка потом
+        // покажет пустой тайтл. Считаем страницу битой; если такие все —
+        // download_chapter_pages провалит главу (saved == 0).
+        _ if ext == "bin" => Err(SourceError::Parse(
+            format!("страница {index}"),
+            "не картинка (сайт отдал нераспознанные байты)".into(),
+        )),
         _ => {
             tracing::warn!(index, ext, "страница не декодировалась — сохраняю оригинал");
             Ok((format!("{index:03}.{ext}"), img))
@@ -263,6 +271,21 @@ pub fn chapter_dirname(ch: &ChapterInfo) -> String {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[tokio::test]
+    async fn non_image_bytes_fail_instead_of_being_saved() {
+        // Обфусцированные байты CDN (inkstory) не должны оседать как .bin —
+        // иначе отчёт врёт «готово», а в библиотеке 0 глав.
+        let err = canonical_page(1, b"\xaa\xa1\xac\x8b\x70\x20\x08\x3c".to_vec())
+            .await
+            .expect_err("не картинка — ошибка");
+        assert!(err.to_string().contains("не картинка"));
+        // Настоящий JPEG проходит как есть.
+        let (name, _) = canonical_page(2, b"\xff\xd8\xff\xe0\x00\x10JFIF".to_vec())
+            .await
+            .expect("jpeg сохраняется");
+        assert_eq!(name, "002.jpg");
+    }
 
     fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
         let mut buf = Vec::new();

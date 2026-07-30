@@ -160,19 +160,24 @@ pub fn parse_chapters(
         .collect()
 }
 
-/// Деобфускация URL картинки: inkstory заменяет версия-ниббл UUID имени файла
-/// (позиция 14, у UUID v4 всегда '4') на 's' — из-за чего «сырые» байты выглядят
-/// зашифрованными. Возвращаем '4' -> отдаётся валидный JPEG. Иное имя не трогаем.
+/// Деобфускация URL картинки: inkstory подменяет версия-ниббл UUID имени файла
+/// (позиция 14, у UUID v4 всегда '4') буквой — из-за чего CDN отдаёт «шифр»
+/// вместо JPEG. Возвращаем '4' -> приходит валидная картинка.
+///
+/// Маркер сайт меняет (был 's', в июле 2026 стал 'x'), поэтому проверяем не
+/// конкретную букву, а «не hex-цифра»: валидный UUID под правило не попадает.
 fn deobfuscate_image_url(url: &str) -> String {
     let Some((base, file)) = url.rsplit_once('/') else {
         return url.to_string();
     };
     let mut chars: Vec<char> = file.chars().collect();
-    if chars.get(14) == Some(&'s') {
-        chars[14] = '4';
-        return format!("{base}/{}", chars.into_iter().collect::<String>());
+    match chars.get(14) {
+        Some(c) if !c.is_ascii_hexdigit() => {
+            chars[14] = '4';
+            format!("{base}/{}", chars.into_iter().collect::<String>())
+        }
+        _ => url.to_string(),
     }
-    url.to_string()
 }
 
 /// Разбор /v2/chapters/{id} -> страницы (index с сайта 0-базный -> +1).
@@ -313,14 +318,24 @@ mod tests {
 
     #[test]
     fn deobfuscates_image_url_version_nibble() {
-        // 's' на позиции версии UUID (14) -> '4' (иначе CDN отдаёт «шифр»).
-        let raw = r#"{"pages":[{"image":"https://gstatic.inuko.me/chapters/5d9475ac-88f8-4888-9713-ec08a5531d75/07b260c3-f45f-sa34-aadd-1d0156c49c8a.jpeg","index":0}]}"#;
-        let pages = parse_pages(raw).expect("разобрано");
-        assert_eq!(
-            pages[0].url,
-            "https://gstatic.inuko.me/chapters/5d9475ac-88f8-4888-9713-ec08a5531d75/07b260c3-f45f-4a34-aadd-1d0156c49c8a.jpeg"
-        );
-        // 'gstatic' в хосте не трогаем (правим только позицию 14 имени файла).
-        assert!(pages[0].url.contains("gstatic.inuko.me"));
+        // Любая не-hex буква на позиции версии UUID (14) -> '4' (иначе CDN
+        // отдаёт «шифр»): 's' — старый маркер сайта, 'x' — текущий.
+        for marker in ['s', 'x'] {
+            let raw = format!(
+                r#"{{"pages":[{{"image":"https://gstatic.inuko.me/chapters/5d9475ac-88f8-4888-9713-ec08a5531d75/07b260c3-f45f-{marker}a34-aadd-1d0156c49c8a.jpeg","index":0}}]}}"#
+            );
+            let pages = parse_pages(&raw).expect("разобрано");
+            assert_eq!(
+                pages[0].url,
+                "https://gstatic.inuko.me/chapters/5d9475ac-88f8-4888-9713-ec08a5531d75/07b260c3-f45f-4a34-aadd-1d0156c49c8a.jpeg"
+            );
+            // 'gstatic' в хосте не трогаем (правим только позицию 14 имени файла).
+            assert!(pages[0].url.contains("gstatic.inuko.me"));
+        }
+        // Валидный UUID (hex на позиции 14) остаётся как есть.
+        let ok = r#"{"pages":[{"image":"https://static.inuko.me/c/07b260c3-f45f-4a34-aadd-1d0156c49c8a.jpeg","index":0}]}"#;
+        assert!(parse_pages(ok).expect("разобрано")[0]
+            .url
+            .contains("-4a34-"));
     }
 }
