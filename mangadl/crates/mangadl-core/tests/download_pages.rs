@@ -153,6 +153,26 @@ async fn failed_page_is_skipped_rest_saved() {
 }
 
 #[tokio::test]
+async fn empty_page_list_errors() {
+    // Пустой список страниц -> Err, не тихий Ok(0): на этом инварианте
+    // держится предохранитель «0 страниц = failed» в service.rs.
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let err = download_chapter_pages(
+        &reqwest::Client::new(),
+        &[],
+        &storage,
+        "ch",
+        &opts(),
+        &rate_limiter(5.0),
+        None,
+    )
+    .await
+    .expect_err("0 страниц -> ошибка");
+    assert!(err.to_string().contains("ни одной страницы"), "{err}");
+}
+
+#[tokio::test]
 async fn all_pages_failed_errors() {
     // Если не скачалось НИЧЕГО (в т.ч. comx-архив оборвался) — глава провалена.
     let server = MockServer::start().await;

@@ -6,6 +6,7 @@
   import { listen } from "@tauri-apps/api/event";
   import Icon from "./Icon.svelte";
   import { backCloses } from "./back.js";
+  import { pct } from "./util.js";
   import QaPanel from "./QaPanel.svelte";
   import Search from "./Search.svelte";
   import Title from "./Title.svelte";
@@ -221,7 +222,6 @@
     if (screen === "title") return backCloses(() => (screen = "search"));
   });
 
-  const pct = (done, total) => (total ? Math.round((100 * done) / total) : 0);
 </script>
 
 <svelte:window onkeydown={onKeydown} />

@@ -22,7 +22,7 @@ pub struct SourceMeta {
     pub notes: &'static str,
 }
 
-type MakeFn = Box<dyn Fn(Option<String>) -> Box<dyn MangaSource>>;
+type MakeFn = Box<dyn Fn(Option<String>) -> Box<dyn MangaSource> + Send + Sync>;
 
 struct Entry {
     meta: SourceMeta,
@@ -44,8 +44,14 @@ fn lib_entry(site: &'static liblib::LibSite) -> Entry {
     }
 }
 
-/// Все источники в порядке приоритета (порядок как в registry.py).
-fn entries() -> Vec<Entry> {
+/// Все источники в порядке приоритета — реестр статичен, собирается один раз.
+fn entries() -> &'static [Entry] {
+    static REGISTRY: std::sync::OnceLock<Vec<Entry>> = std::sync::OnceLock::new();
+    REGISTRY.get_or_init(build_entries)
+}
+
+/// Порядок как в registry.py.
+fn build_entries() -> Vec<Entry> {
     let entry = |id, name, base_url, lang, can_download, status, notes, make: MakeFn| Entry {
         meta: SourceMeta {
             id,
@@ -194,13 +200,13 @@ pub fn all_source_ids(downloadable_only: bool) -> Vec<&'static str> {
 
 /// Сводка по всем источникам для UI/документации.
 pub fn source_meta() -> Vec<SourceMeta> {
-    entries().into_iter().map(|e| e.meta).collect()
+    entries().iter().map(|e| e.meta.clone()).collect()
 }
 
 /// Создать источник по id (порт `create_source`); None = неизвестный id.
 pub fn create_source(source_id: &str, token: Option<String>) -> Option<Box<dyn MangaSource>> {
     entries()
-        .into_iter()
+        .iter()
         .find(|e| e.meta.id == source_id)
         .map(|e| (e.make)(token))
 }

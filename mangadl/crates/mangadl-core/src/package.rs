@@ -26,7 +26,17 @@ pub fn safe_name(name: &str) -> String {
     let collapsed = trimmed.split_whitespace().collect::<Vec<_>>().join(" ");
     let cut: String = collapsed.chars().take(MAX_NAME_LEN).collect();
     if cut.is_empty() {
-        "untitled".into()
+        return "untitled".into();
+    }
+    // Windows-зарезервированные имена (CON, NUL, COM1…, с любым расширением):
+    // папку/файл с таким именем не создать — уводим суффиксом, имя узнаваемо.
+    const RESERVED: [&str; 22] = [
+        "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+        "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    ];
+    let stem = cut.split('.').next().unwrap_or("").to_ascii_uppercase();
+    if RESERVED.contains(&stem.as_str()) {
+        format!("{cut}_")
     } else {
         cut
     }
@@ -87,6 +97,15 @@ mod tests {
     fn safe_name_empty_is_untitled() {
         assert_eq!(safe_name("..."), "untitled");
         assert_eq!(safe_name(""), "untitled");
+    }
+
+    #[test]
+    fn safe_name_escapes_windows_reserved() {
+        // Тайтл «CON» с сайта не должен ронять CreateDirectoryW.
+        assert_eq!(safe_name("CON"), "CON_");
+        assert_eq!(safe_name("nul"), "nul_");
+        assert_eq!(safe_name("COM1.json"), "COM1.json_");
+        assert_eq!(safe_name("CONAN"), "CONAN"); // не зарезервировано
     }
 
     #[test]

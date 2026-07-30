@@ -314,7 +314,20 @@ impl MangaSource for NewMangaSource {
             })
             .await?;
         crate::record::tap(url.as_str(), &html);
-        Ok(parse_search_html(&html, limit))
+        let out = parse_search_html(&html, limit);
+        if out.is_empty() {
+            // Селектор мог не дождаться из-за антибота — мост отдаёт что успело
+            // отрисоваться (заглушку DDoS-Guard/капчу). Не выдаём её за
+            // «ничего не найдено»; честный пустой поиск остаётся Ok([]).
+            let l = html.to_lowercase();
+            if l.contains("ddos-guard") || l.contains("captcha") {
+                return Err(SourceError::Parse(
+                    NAME.into(),
+                    "антибот не пройден (DDoS-Guard/капча) — повторите поиск".into(),
+                ));
+            }
+        }
+        Ok(out)
     }
 
     async fn get_chapters(&self, manga_id: &str) -> Result<Vec<ChapterInfo>, SourceError> {

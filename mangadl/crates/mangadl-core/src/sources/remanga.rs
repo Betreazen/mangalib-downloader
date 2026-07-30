@@ -3,8 +3,6 @@
 //! titles/chapters?branch_id (страницами по 100) -> titles/chapters/{id}.
 //! Чистые `parse_*` принимают сырой текст ответа — тестируются на фикстурах.
 
-use std::collections::HashMap;
-
 use async_trait::async_trait;
 use serde_json::Value;
 
@@ -223,7 +221,7 @@ pub fn parse_pages(raw: &str) -> Result<Vec<PageInfo>, SourceError> {
             Some(PageInfo {
                 index: (i + 1) as u32,
                 url: link.into(),
-                headers: HashMap::from([("Referer".to_string(), format!("{BASE_URL}/"))]),
+                headers: super::referer_headers(BASE_URL),
             })
         })
         .collect();

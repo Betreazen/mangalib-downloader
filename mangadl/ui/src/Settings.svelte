@@ -60,8 +60,12 @@
   }
 
   async function pickDir() {
-    const dir = await invoke("pick_output_dir");
-    if (dir) settings.outputRoot = dir;
+    try {
+      const dir = await invoke("pick_output_dir");
+      if (dir) settings.outputRoot = dir;
+    } catch (e) {
+      notice = String(e);
+    }
   }
 
   async function saveToken() {

@@ -2,9 +2,10 @@
   // Библиотека (Ф2): сетка локальных тайтлов → карточка тайтла (скачанные
   // главы, прочитанные помечены, закладки, «Продолжить») → читалка.
   // Источник правды — диск (library_list/library_title сканируют Library/).
-  import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+  import { invoke } from "@tauri-apps/api/core";
   import Reader from "./Reader.svelte";
   import { backCloses } from "./back.js";
+  import { cover } from "./util.js";
 
   let { outputRoot, open = null, onconsumed = () => {} } = $props();
 
@@ -67,12 +68,6 @@
   function closeTitle() {
     current = null;
     detail = null;
-  }
-
-  function cover(t) {
-    if (t.cover_url) return t.cover_url;
-    if (t.cover_page) return convertFileSrc(t.cover_page);
-    return "";
   }
 
   function openChapter(index, page = 0) {

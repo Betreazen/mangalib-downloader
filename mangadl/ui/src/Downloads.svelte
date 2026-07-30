@@ -2,6 +2,7 @@
   // Экран «Загрузки» (Ф5): активная задача с прогрессом + очередь ожидающих
   // (удаляемых) + история сессии с отчётами. Очередью владеет App.svelte.
   import { invoke } from "@tauri-apps/api/core";
+  import { pct } from "./util.js";
 
   let { job, queue = [], history = [], onremove, desktop = true } = $props();
 
@@ -9,8 +10,6 @@
   // обратные слэши выглядели чужеродно (путь там POSIX-овый).
   const joinPath = (root, rel) =>
     desktop ? `${root}\\${rel.replaceAll("/", "\\")}` : `${root}/${rel}`;
-
-  const pct = (done, total) => (total ? Math.round((100 * done) / total) : 0);
 </script>
 
 <section class="downloads">
@@ -40,7 +39,9 @@
         </div>
       </div>
       <!-- Отмена активной не рвёт очередь — следующая стартует сама (AC Ф5). -->
-      <button onclick={() => invoke("cancel_download")}>✖ Отменить текущую</button>
+      <button onclick={() => invoke("cancel_download").catch((e) => alert(`Отмена не прошла: ${e}`))}>
+        ✖ Отменить текущую
+      </button>
     </div>
   {/if}
 

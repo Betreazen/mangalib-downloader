@@ -4,6 +4,7 @@
   // поиск по названию -> карточка -> скачивание.
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
+  import { fmtTime } from "./util.js";
 
   let { onfind } = $props(); // onfind(title) -> экран Поиска с запросом
 
@@ -38,9 +39,6 @@
 
   function fmtVotes(v) {
     return v >= 1000 ? `${(v / 1000).toFixed(v >= 100_000 ? 0 : 1)}k` : String(v);
-  }
-  function fmtTime(ts) {
-    return ts ? new Date(ts * 1000).toLocaleString() : "—";
   }
 </script>
 

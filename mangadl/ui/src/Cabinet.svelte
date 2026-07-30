@@ -2,7 +2,8 @@
   // Кабинет (Ф3): «читаю сейчас» с прогрессом и «Продолжить», бейджи новых
   // глав от трекера, закладки по всем тайтлам, статистика, экспорт/импорт.
   // Данные строго локальные: library_list + state_get + tracker_status.
-  import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+  import { invoke } from "@tauri-apps/api/core";
+  import { cover, fmtTime } from "./util.js";
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
 
@@ -140,12 +141,6 @@
     pendingPlan = null;
   }
 
-  function cover(t) {
-    if (t.cover_url) return t.cover_url;
-    if (t.cover_page) return convertFileSrc(t.cover_page);
-    return "";
-  }
-
   // Бейдж «+N» — докачанные трекером главы последней проверки.
   const badges = $derived(
     Object.fromEntries(
@@ -187,16 +182,13 @@
     tracked: (rows ?? []).filter((r) => r.state.tracked?.value).length,
   });
 
-  function fmtTime(ts) {
-    return ts ? new Date(ts * 1000).toLocaleString() : "ещё не было";
-  }
 </script>
 
 <section class="cabinet">
   <header>
     <h2>Кабинет</h2>
     <span class="muted">
-      проверка новых глав: {status?.running || checking ? "идёт…" : fmtTime(status?.last_run)}
+      проверка новых глав: {status?.running || checking ? "идёт…" : fmtTime(status?.last_run, "ещё не было")}
     </span>
     <button onclick={checkNow} disabled={checking || status?.running}>🔄 Проверить сейчас</button>
     <!-- Файловый экспорт/импорт живёт только на ПК: на Android диалог отдаёт

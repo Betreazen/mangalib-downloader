@@ -26,6 +26,12 @@ pub(crate) fn is_zip(b: &[u8]) -> bool {
 
 /// Сколько раз перекачать страницу/архив при обрыве тела/усечении.
 const BODY_RETRIES: usize = 3;
+/// Потолок тела ответа (страница или comx-архив главы): больше гигабайта —
+/// не контент, а неадекват сервера; не буферизуем такое в память.
+const MAX_BODY_BYTES: u64 = 1024 * 1024 * 1024;
+/// Потолок одной распакованной записи архива — защита от zip-бомбы:
+/// «страница» манги в сотни МиБ — не страница.
+const MAX_ZIP_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
 
 /// Скачать полное тело (страница ИЛИ comx-архив) с проверкой полноты по
 /// Content-Length и повторами при обрыве. CDN comx троттлит большие архивы и
@@ -52,6 +58,14 @@ async fn fetch_full_bytes(
         )
         .await?;
         let expected = resp.content_length();
+        // ponytail: лимит по Content-Length; стриминговый счётчик — если
+        // встретится сервер, врущий заголовком.
+        if expected.is_some_and(|e| e > MAX_BODY_BYTES) {
+            return Err(SourceError::Http(
+                url.into(),
+                format!("тело больше лимита {MAX_BODY_BYTES} байт"),
+            ));
+        }
         match resp.bytes().await {
             Ok(data) if expected.is_none_or(|exp| data.len() as u64 >= exp) => {
                 return Ok(data.to_vec())
@@ -103,6 +117,11 @@ pub(crate) fn unzip_images(data: &[u8]) -> Result<Vec<Vec<u8>>, SourceError> {
         let mut f = zip
             .by_name(n)
             .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))?;
+        if f.size() > MAX_ZIP_ENTRY_BYTES {
+            return Err(SourceError::Io(std::io::Error::other(format!(
+                "запись архива «{n}» больше лимита {MAX_ZIP_ENTRY_BYTES} байт (zip-бомба?)"
+            ))));
+        }
         let mut buf = Vec::new();
         f.read_to_end(&mut buf)?;
         out.push(buf);
@@ -138,10 +157,14 @@ async fn canonical_page(index: u32, img: Vec<u8>) -> Result<(String, Vec<u8>), S
     if ext == "jpg" {
         return Ok((format!("{index:03}.jpg"), img));
     }
-    let bytes = img.clone();
-    let jpeg = tokio::task::spawn_blocking(move || to_jpeg(&bytes, config::CONVERT_QUALITY))
-        .await
-        .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))?;
+    // Буфер уходит в замыкание и возвращается обратно — без клона мегабайтов
+    // на каждую не-JPEG страницу.
+    let (jpeg, img) = tokio::task::spawn_blocking(move || {
+        let jpeg = to_jpeg(&img, config::CONVERT_QUALITY);
+        (jpeg, img)
+    })
+    .await
+    .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))?;
     match jpeg {
         // Проверка канона перед записью: непустой буфер с JPEG-заголовком.
         Ok(jpg) if !jpg.is_empty() && detect_ext(&jpg) == "jpg" => {
