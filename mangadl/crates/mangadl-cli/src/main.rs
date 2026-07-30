@@ -70,7 +70,10 @@ async fn cmd_search(query: &str, source_ids: Option<&[String]>) {
     let Some(top) = resolve_best(&agg, query, source_ids).await else {
         return;
     };
-    let best_ptr = top.best() as *const _;
+    let Some(best) = top.best() else {
+        return; // resolve_best не отдаёт пустую группу, но не паникуем
+    };
+    let best_ptr = best as *const _;
     for m in top.sorted_matches() {
         let mark = if std::ptr::eq(m, best_ptr) {
             "⭐"
@@ -88,7 +91,6 @@ async fn cmd_search(query: &str, source_ids: Option<&[String]>) {
             m.result.url
         );
     }
-    let best = top.best();
     println!(
         "\n➡  Актуальнее всего: {} — {} глав.",
         best.source_id(),

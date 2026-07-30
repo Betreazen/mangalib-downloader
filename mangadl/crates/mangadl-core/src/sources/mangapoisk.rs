@@ -21,6 +21,9 @@ pub const NAME: &str = "MangaPoisk";
 // мигрирует (.ru/.io/.net/.live/.me) — держим одной константой.
 pub const BASE_URL: &str = "https://mangapoisk.me";
 pub const NOTES: &str = "Laravel+Inertia; JSON в data-page. Пагинация глав per_page=50.";
+/// Страховка от бесконечной пагинации при кривом `last_page` с сервера
+/// (см. webtoons::MAX_LIST_PAGES). 300×50 = 15к глав — с запасом.
+const MAX_CHAPTER_PAGES: u64 = 300;
 
 fn selector(css: &str) -> Selector {
     Selector::parse(css).expect("валидный CSS-селектор")
@@ -214,6 +217,15 @@ impl MangaSource for MangaPoiskSource {
             let (chunk, last_page) = parse_chapters_page(&decode_data_page(&raw)?);
             out.extend(chunk);
             if page >= last_page {
+                break;
+            }
+            // last_page приходит с сервера — не даём кривому значению
+            // (или зацикленной отдаче) гонять нас бесконечно (см. webtoons).
+            if page >= MAX_CHAPTER_PAGES {
+                tracing::warn!(
+                    manga_id,
+                    "пагинация глав упёрлась в потолок — список может быть неполным"
+                );
                 break;
             }
             page += 1;

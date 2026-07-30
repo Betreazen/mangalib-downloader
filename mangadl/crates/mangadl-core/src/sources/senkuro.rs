@@ -104,10 +104,11 @@ pub fn parse_search(raw: &str, limit: usize) -> Result<Vec<SearchResult>, Source
             .unwrap_or_default();
         let (title, alts) = pick_title(&titles);
         let slug = m.get("slug").and_then(Value::as_str).unwrap_or_default();
-        let manga_id = m
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| SourceError::Parse(NAME.into(), "в манге нет id".into()))?;
+        // Грязная запись без id пропускается, а не роняет всю выдачу.
+        let Some(manga_id) = m.get("id").and_then(Value::as_str) else {
+            tracing::debug!("senkuro: манга без id пропущена");
+            continue;
+        };
         out.push(SearchResult {
             source_id: ID.into(),
             manga_id: manga_id.into(),
@@ -127,27 +128,28 @@ pub fn parse_chapters(raw: &str) -> Result<Vec<ChapterInfo>, SourceError> {
         .as_array()
         .cloned()
         .unwrap_or_default();
-    chapters
-        .iter()
-        .map(|c| {
-            let id = c
-                .get("id")
+    let mut out = Vec::new();
+    for c in &chapters {
+        // Битая глава пропускается, а не сносит весь список: иначе агрегатор
+        // посчитает «0 глав» и сайт проиграет выбор best.
+        let Some(id) = c.get("id").and_then(Value::as_str) else {
+            tracing::debug!("senkuro: глава без id пропущена");
+            continue;
+        };
+        out.push(ChapterInfo {
+            chapter_id: id.into(),
+            volume: py_str_or_empty(c.get("volume")),
+            number: py_str_or_empty(c.get("number")),
+            name: c
+                .get("name")
                 .and_then(Value::as_str)
-                .ok_or_else(|| SourceError::Parse(NAME.into(), "в главе нет id".into()))?;
-            Ok(ChapterInfo {
-                chapter_id: id.into(),
-                volume: py_str_or_empty(c.get("volume")),
-                number: py_str_or_empty(c.get("number")),
-                name: c
-                    .get("name")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string(),
-                ..Default::default()
-            })
-        })
-        .collect()
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
+            ..Default::default()
+        });
+    }
+    Ok(out)
 }
 
 /// Разбор ответа mangaTachiyomiChapterPages. Нумерация с 1; страницы без url
@@ -353,5 +355,18 @@ mod tests {
         let raw = r#"{"errors":[{"message":"boom"}]}"#;
         let err = parse_search(raw, 5).expect_err("ошибка GraphQL");
         assert!(err.to_string().contains("boom"));
+    }
+
+    #[test]
+    fn chapters_skip_record_without_id_keep_rest() {
+        // Одна грязная запись не сносит весь список (иначе агрегатор
+        // видел бы «0 глав» и сайт проигрывал выбор best).
+        let raw = r#"{"data":{"mangaTachiyomiChapters":{"chapters":[
+            {"number":"1"},
+            {"id":"ok","volume":"1","number":"2","name":"x"}
+        ]}}}"#;
+        let out = parse_chapters(raw).expect("список разбирается");
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].chapter_id, "ok");
     }
 }

@@ -74,10 +74,11 @@ pub fn parse_search(raw: &str, limit: usize) -> Result<Vec<SearchResult>, Source
     let books = v.as_array().cloned().unwrap_or_default();
     let mut out = Vec::new();
     for b in books.iter().take(limit) {
-        let slug = b
-            .get("slug")
-            .and_then(Value::as_str)
-            .ok_or_else(|| SourceError::Parse(NAME.into(), "у книги нет slug".into()))?;
+        // Грязная запись без slug пропускается, а не роняет всю выдачу.
+        let Some(slug) = b.get("slug").and_then(Value::as_str) else {
+            tracing::debug!("inkstory: книга без slug пропущена");
+            continue;
+        };
         let (title, alts) = book_name(b);
         out.push(SearchResult {
             source_id: ID.into(),
@@ -123,41 +124,41 @@ pub fn parse_chapters(
     team_by_branch: &[(String, String)],
 ) -> Result<Vec<ChapterInfo>, SourceError> {
     let v = parse_json(raw)?;
-    v.as_array()
-        .into_iter()
-        .flatten()
-        .map(|c| {
-            let id = c
-                .get("id")
-                .and_then(Value::as_str)
-                .ok_or_else(|| SourceError::Parse(NAME.into(), "в главе нет id".into()))?;
-            // volume: str(int(volume)) — целая часть; null -> "".
-            let volume = match c.get("volume") {
-                None | Some(Value::Null) => String::new(),
-                other => {
-                    let n = num(other);
-                    n.split('.').next().unwrap_or("").to_string()
-                }
-            };
-            let branch_id = c.get("branchId").and_then(Value::as_str);
-            let team = branch_id
-                .and_then(|bid| {
-                    team_by_branch
-                        .iter()
-                        .find(|(id, _)| id == bid)
-                        .map(|(_, t)| t.clone())
-                })
-                .unwrap_or_default();
-            Ok(ChapterInfo {
-                chapter_id: id.into(),
-                volume,
-                number: num(c.get("number")),
-                name: str_or_empty(c.get("name")).trim().to_string(),
-                team,
-                branch_id: branch_id.map(str::to_string),
+    let mut out = Vec::new();
+    for c in v.as_array().into_iter().flatten() {
+        // Битая глава пропускается, а не сносит весь список: иначе агрегатор
+        // посчитает «0 глав» и сайт проиграет выбор best.
+        let Some(id) = c.get("id").and_then(Value::as_str) else {
+            tracing::debug!("inkstory: глава без id пропущена");
+            continue;
+        };
+        // volume: str(int(volume)) — целая часть; null -> "".
+        let volume = match c.get("volume") {
+            None | Some(Value::Null) => String::new(),
+            other => {
+                let n = num(other);
+                n.split('.').next().unwrap_or("").to_string()
+            }
+        };
+        let branch_id = c.get("branchId").and_then(Value::as_str);
+        let team = branch_id
+            .and_then(|bid| {
+                team_by_branch
+                    .iter()
+                    .find(|(id, _)| id == bid)
+                    .map(|(_, t)| t.clone())
             })
-        })
-        .collect()
+            .unwrap_or_default();
+        out.push(ChapterInfo {
+            chapter_id: id.into(),
+            volume,
+            number: num(c.get("number")),
+            name: str_or_empty(c.get("name")).trim().to_string(),
+            team,
+            branch_id: branch_id.map(str::to_string),
+        });
+    }
+    Ok(out)
 }
 
 /// Деобфускация URL картинки: inkstory подменяет версия-ниббл UUID имени файла
@@ -304,6 +305,15 @@ mod tests {
         assert_eq!(num(Some(&json!(12.5))), "12.5");
         assert_eq!(num(Some(&Value::Null)), "");
         assert_eq!(num(None), "");
+    }
+
+    #[test]
+    fn chapters_skip_record_without_id_keep_rest() {
+        // Одна грязная запись не сносит весь список глав.
+        let raw = r#"[{"number":1},{"id":"ok","number":2,"branchId":"b"}]"#;
+        let out = parse_chapters(raw, &[]).expect("список разбирается");
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].chapter_id, "ok");
     }
 
     #[test]

@@ -47,15 +47,16 @@ pub struct AggregatedTitle {
 
 impl AggregatedTitle {
     /// Источник с наибольшим числом глав — для скачивания.
-    /// При равенстве берём первый (как Python `max`).
-    pub fn best(&self) -> &SourceMatch {
-        let mut best = &self.matches[0];
-        for m in &self.matches[1..] {
+    /// При равенстве берём первый (как Python `max`). None — только на пустой
+    /// группе (структура Deserialize, `matches: []` может прийти извне по IPC).
+    pub fn best(&self) -> Option<&SourceMatch> {
+        self.matches.iter().reduce(|best, m| {
             if m.chapters_count.unwrap_or(0) > best.chapters_count.unwrap_or(0) {
-                best = m;
+                m
+            } else {
+                best
             }
-        }
-        best
+        })
     }
 
     pub fn total_chapters(&self) -> u32 {
@@ -342,7 +343,7 @@ mod tests {
                 m("c", "Berserk", Some(200)),
             ],
         };
-        assert_eq!(g.best().source_id(), "b");
+        assert_eq!(g.best().expect("непустая группа").source_id(), "b");
         assert_eq!(g.total_chapters(), 380);
         let sorted: Vec<Option<u32>> = g
             .sorted_matches()
@@ -358,7 +359,17 @@ mod tests {
             key_title: "X".into(),
             matches: vec![m("a", "X", None), m("b", "X", Some(5))],
         };
-        assert_eq!(g.best().source_id(), "b");
+        assert_eq!(g.best().expect("непустая группа").source_id(), "b");
+    }
+
+    #[test]
+    fn best_on_empty_group_is_none_not_panic() {
+        // matches: [] может прийти извне по IPC (структура Deserialize).
+        let g = AggregatedTitle {
+            key_title: "X".into(),
+            matches: vec![],
+        };
+        assert!(g.best().is_none());
     }
 
     #[test]

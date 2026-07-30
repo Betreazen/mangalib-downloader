@@ -40,9 +40,13 @@ fn selector(css: &str) -> Selector {
 }
 
 /// Число после метки («Том 72», «Глава 700.5») — аналог `Том\s*([\d.]+)`.
+/// Ищем и режем ОДНУ и ту же lowercase-копию: to_lowercase() меняет длину
+/// в байтах («İ» → «i̇»), офсет из копии на оригинале — паника на срезе.
 fn grab_num(text: &str, label: &str) -> Option<String> {
-    let pos = text.to_lowercase().find(&label.to_lowercase())?;
-    let rest = text[pos + label.len()..].trim_start();
+    let hay = text.to_lowercase();
+    let needle = label.to_lowercase();
+    let pos = hay.find(&needle)?;
+    let rest = hay[pos + needle.len()..].trim_start();
     let num: String = rest
         .chars()
         .take_while(|c| c.is_ascii_digit() || *c == '.')
@@ -274,6 +278,16 @@ mod tests {
             (chapters[1].volume.as_str(), chapters[1].number.as_str()),
             ("72", "700")
         );
+    }
+
+    #[test]
+    fn grab_num_survives_length_changing_lowercase() {
+        // «İ» (U+0130) при to_lowercase() растёт с 2 до 3 байт: старый код
+        // резал оригинал офсетом из копии — паника на не-границе UTF-8.
+        assert_eq!(grab_num("İГлаваГлава5", "Глава"), None); // не паникует
+        assert_eq!(grab_num("Том 72", "Том"), Some("72".into()));
+        assert_eq!(grab_num("ГЛАВА 700.5", "Глава"), Some("700.5".into()));
+        assert_eq!(grab_num("без числа", "Глава"), None);
     }
 
     #[test]

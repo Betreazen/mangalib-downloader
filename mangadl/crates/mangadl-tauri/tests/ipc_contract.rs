@@ -163,7 +163,10 @@ fn aggregated_title_roundtrips_through_frontend() {
     let back: AggregatedTitle = serde_json::from_value(v).expect("разбор обратно");
     assert_eq!(back.key_title, "Берсерк");
     assert_eq!(back.matches[0].chapters_count, Some(50));
-    assert_eq!(back.best().result.manga_id, "berserk");
+    assert_eq!(
+        back.best().expect("непустая группа").result.manga_id,
+        "berserk"
+    );
 }
 
 #[test]

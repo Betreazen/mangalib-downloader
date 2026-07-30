@@ -24,6 +24,9 @@ pub const BASE_URL: &str = "https://remanga.org";
 
 /// Размер страницы списка глав (count=100 в Python).
 pub const CHAPTERS_PAGE_SIZE: usize = 100;
+/// Страховка от бесконечной пагинации, если сервер игнорирует `page`
+/// (см. webtoons::MAX_LIST_PAGES). 300×100 = 30к глав на ветку — с запасом.
+const MAX_CHAPTER_PAGES: u32 = 300;
 
 /// Размер страницы каталога (count>30 API отклоняет).
 pub const CATALOG_PAGE_SIZE: usize = 30;
@@ -300,7 +303,7 @@ impl MangaSource for ReMangaSource {
         let mut out = Vec::new();
         for (bid, team) in parse_branches(&raw)? {
             let mut page: u32 = 1;
-            loop {
+            while page <= MAX_CHAPTER_PAGES {
                 let q = vec![
                     ("branch_id".to_string(), bid.to_string()),
                     ("count".to_string(), CHAPTERS_PAGE_SIZE.to_string()),
@@ -316,6 +319,9 @@ impl MangaSource for ReMangaSource {
                     break;
                 }
                 page += 1;
+            }
+            if page > MAX_CHAPTER_PAGES {
+                tracing::warn!(branch = %bid, "пагинация глав упёрлась в потолок — список может быть неполным");
             }
         }
         Ok(out)

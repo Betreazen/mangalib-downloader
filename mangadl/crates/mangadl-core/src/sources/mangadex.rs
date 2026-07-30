@@ -25,6 +25,9 @@ const MANGADEX_UA: &str = "mangadl/0.1 (multi-source manga downloader)";
 
 /// Размер страницы фида глав (limit=500 в Python).
 pub const FEED_PAGE_SIZE: usize = 500;
+/// Страховка от бесконечной пагинации, если сервер игнорирует offset
+/// (см. webtoons::MAX_LIST_PAGES). 100×500 = 50к глав — хватит любому фиду.
+const MAX_FEED_PAGES: usize = 100;
 
 fn parse_json(raw: &str) -> Result<Value, SourceError> {
     serde_json::from_str(raw).map_err(|e| SourceError::Parse(NAME.into(), e.to_string()))
@@ -42,10 +45,12 @@ pub fn parse_search(raw: &str, limit: usize) -> Result<Vec<SearchResult>, Source
         .unwrap_or_default();
     let mut out = Vec::new();
     for m in items.iter().take(limit) {
-        let id = m
-            .get("id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| SourceError::Parse(NAME.into(), "в манге нет id".into()))?;
+        // Грязная запись без id пропускается, а не роняет всю выдачу
+        // (иначе агрегатор посчитает «0 глав» и сайт проиграет выбор best).
+        let Some(id) = m.get("id").and_then(Value::as_str) else {
+            tracing::debug!("mangadex: манга без id пропущена");
+            continue;
+        };
         let attr = m.get("attributes").cloned().unwrap_or_default();
         let titles = attr.get("title").and_then(Value::as_object);
         let main = titles
@@ -89,46 +94,47 @@ pub fn parse_feed(raw: &str) -> Result<Vec<ChapterInfo>, SourceError> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    items
-        .iter()
-        .map(|c| {
-            let id = c
-                .get("id")
-                .and_then(Value::as_str)
-                .ok_or_else(|| SourceError::Parse(NAME.into(), "в главе нет id".into()))?;
-            let attr = c.get("attributes").cloned().unwrap_or_default();
-            // Команда перевода (scanlation_group) — это и есть «перевод» в UI.
-            // branch_id = id группы (стабильный ключ переключения), team = её имя.
-            // На MangaDex ветка перевода = команда, а НЕ язык: язык как branch
-            // сваливал бы все команды в одну «ветку» с дублями номеров глав.
-            let group = c
-                .get("relationships")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .find(|rel| rel.get("type").and_then(Value::as_str) == Some("scanlation_group"));
-            let team = group
-                .map(|rel| str_or_empty(rel.get("attributes").unwrap_or(&Value::Null).get("name")))
-                .unwrap_or_default();
-            let branch_id = group
-                .and_then(|rel| rel.get("id").and_then(Value::as_str))
-                .map(str::to_string)
-                // Без группы разводим ветки по языку — чтобы не слиплись в одну.
-                .or_else(|| {
-                    attr.get("translatedLanguage")
-                        .and_then(Value::as_str)
-                        .map(str::to_string)
-                });
-            Ok(ChapterInfo {
-                chapter_id: id.into(),
-                volume: py_str_or_empty(attr.get("volume")),
-                number: py_str_or_empty(attr.get("chapter")),
-                name: str_or_empty(attr.get("title")).trim().to_string(),
-                team,
-                branch_id,
-            })
-        })
-        .collect()
+    let mut out = Vec::new();
+    for c in &items {
+        // Битая глава пропускается, а не сносит весь фид: parse_feed зовётся
+        // постранично, ошибка на странице N выбрасывала бы и страницы 1..N-1.
+        let Some(id) = c.get("id").and_then(Value::as_str) else {
+            tracing::debug!("mangadex: глава без id пропущена");
+            continue;
+        };
+        let attr = c.get("attributes").cloned().unwrap_or_default();
+        // Команда перевода (scanlation_group) — это и есть «перевод» в UI.
+        // branch_id = id группы (стабильный ключ переключения), team = её имя.
+        // На MangaDex ветка перевода = команда, а НЕ язык: язык как branch
+        // сваливал бы все команды в одну «ветку» с дублями номеров глав.
+        let group = c
+            .get("relationships")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .find(|rel| rel.get("type").and_then(Value::as_str) == Some("scanlation_group"));
+        let team = group
+            .map(|rel| str_or_empty(rel.get("attributes").unwrap_or(&Value::Null).get("name")))
+            .unwrap_or_default();
+        let branch_id = group
+            .and_then(|rel| rel.get("id").and_then(Value::as_str))
+            .map(str::to_string)
+            // Без группы разводим ветки по языку — чтобы не слиплись в одну.
+            .or_else(|| {
+                attr.get("translatedLanguage")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            });
+        out.push(ChapterInfo {
+            chapter_id: id.into(),
+            volume: py_str_or_empty(attr.get("volume")),
+            number: py_str_or_empty(attr.get("chapter")),
+            name: str_or_empty(attr.get("title")).trim().to_string(),
+            team,
+            branch_id,
+        });
+    }
+    Ok(out)
 }
 
 /// Разбор /at-home/server/{id} -> абсолютные URL страниц.
@@ -220,7 +226,7 @@ impl MangaSource for MangaDexSource {
     async fn get_chapters(&self, manga_id: &str) -> Result<Vec<ChapterInfo>, SourceError> {
         let mut out = Vec::new();
         let mut offset: usize = 0;
-        loop {
+        for _ in 0..MAX_FEED_PAGES {
             let q = vec![
                 ("limit".to_string(), FEED_PAGE_SIZE.to_string()),
                 ("offset".to_string(), offset.to_string()),
@@ -236,10 +242,14 @@ impl MangaSource for MangaDexSource {
             let n = chunk.len();
             out.extend(chunk);
             if n < FEED_PAGE_SIZE {
-                break;
+                return Ok(out);
             }
             offset += FEED_PAGE_SIZE;
         }
+        tracing::warn!(
+            manga_id,
+            "фид упёрся в потолок страниц — список глав может быть неполным"
+        );
         Ok(out)
     }
 
@@ -252,5 +262,24 @@ impl MangaSource for MangaDexSource {
             .get_text(&format!("{API}/at-home/server/{}", chapter.chapter_id), &[])
             .await?;
         parse_at_home(&raw)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn feed_skips_chapter_without_id_keeps_rest() {
+        // parse_feed зовётся постранично: ошибка на одной записи раньше
+        // выбрасывала и все уже разобранные страницы фида.
+        let raw = r#"{"data":[
+            {"attributes":{"chapter":"1"}},
+            {"id":"ok","attributes":{"volume":"1","chapter":"2","title":"x"}}
+        ]}"#;
+        let out = parse_feed(raw).expect("фид разбирается");
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].chapter_id, "ok");
+        assert_eq!(out[0].number, "2");
     }
 }

@@ -46,6 +46,9 @@ pub const NOTES: &str =
 
 /// Размер страницы списка глав (как count=100 у remanga — меньше запросов).
 pub const CHAPTERS_PAGE_SIZE: usize = 100;
+/// Страховка от бесконечной пагинации, если сервер игнорирует `page`
+/// (см. webtoons::MAX_LIST_PAGES).
+const MAX_CHAPTER_PAGES: u32 = 300;
 
 fn parse_json(raw: &str) -> Result<Value, SourceError> {
     serde_json::from_str(raw).map_err(|e| SourceError::Parse(NAME.into(), e.to_string()))
@@ -324,7 +327,7 @@ impl MangaSource for NewMangaSource {
             // v3 chapters/all выглядит удобнее (один запрос), но отдаёт
             // устаревший набор: перезалитые главы там под старыми мёртвыми id.
             let mut page: u32 = 1;
-            loop {
+            while page <= MAX_CHAPTER_PAGES {
                 let q = vec![
                     ("page".to_string(), page.to_string()),
                     ("size".to_string(), CHAPTERS_PAGE_SIZE.to_string()),
@@ -340,6 +343,9 @@ impl MangaSource for NewMangaSource {
                     break;
                 }
                 page += 1;
+            }
+            if page > MAX_CHAPTER_PAGES {
+                tracing::warn!(branch = %bid, "пагинация глав упёрлась в потолок — список может быть неполным");
             }
         }
         Ok(out)
