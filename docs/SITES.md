@@ -1,66 +1,78 @@
-# SITES.md — разведка источников
+# SITES.md — справочник источников
 
-Результаты изучения 20 сайтов из ТЗ (2026-07-18, из сети с корп-прокси —
-часть недоступностей может быть локальной, помечено).
+Актуальное состояние реестра (`mangadl-core/src/registry.rs`) — 14 источников,
+все реализованы, заглушек нет. Статус `verified` = живой полный pipeline
+подтверждён из CLI; `unverified` = адаптер рабочий, но live-путь ограничен
+(сеть/логин/мост) — см. заметки.
 
-Статусы: **verified** — адаптер написан и проверен живым запросом;
-**unverified** — адаптер написан по спецификации, но из этой сети не
-подтверждён; **stub** — разведан, адаптер ещё не написан.
+| Сайт | id | Тип API | Статус | Авторизация | Особенности |
+| --- | --- | --- | --- | --- | --- |
+| MangaLib | `mangalib` | JSON `api.cdnlibs.org` (site_id=1) | verified | токен для 18+/лицензий | Referer + probe живого CDN |
+| YaoiLib | `yaoilib` | тот же API, site_id=2 | verified | токен для 18+ | — |
+| HentaiLib | `hentailib` | тот же API, site_id=4 | verified | токен обязателен (18+) | — |
+| ReManga | `remanga` | JSON `api.remanga.org` | verified | токен для платных | ветки = издатели; развороты флаттенятся; Referer |
+| Senkuro | `senkuro` | GraphQL `api.senkuro.com` | verified | — | Tachiyomi-срез; главы одним списком |
+| InkStory / manga.ovh | `inkstory` | JSON `api.inkstory.net` v2 | verified | — | CDN-обфускация URL картинок (см. ниже) |
+| MangaHub.ru | `mangahub` | HTML-скрапинг | verified | — | главы рендерит JS → **headless-мост (GUI)** |
+| MangaDex | `mangadex` | REST v5 `api.mangadex.org` | unverified | — | нужен НЕ-браузерный UA; ветка = команда; офиц. главы недоступны (лицензия); гео-блок из части сетей |
+| ReadManga / MintManga | `readmanga` | GroupLE HTML | unverified | **Cookie обязателен** (DDoS-Guard) | домен ротируется, актуален `.ru` |
+| MangaBuff | `mangabuff` | HTML-скрапинг | unverified | — | всё в серверном HTML; CDN-slug ≠ site-slug |
+| NewManga | `newmanga` | JSON same-origin `/api/v2`+`/api/v3` | unverified | Basic «логин:пароль» (платные) | поиск → **headless-мост (GUI)**; вне «поиска по всем» |
+| MangaPoisk | `mangapoisk` | Laravel+Inertia (JSON в `data-page`) | unverified | — | HTML-unescape `data-page`; главы per_page=50 |
+| Com-x.life | `comx` | DLE HTML | unverified | **логин обязателен** (Cookie) | глава = **ZIP-архив** (распаковка в download.rs); CDN троттлит бандлы 20+ МБ |
+| WEBTOON | `webtoons` | HTML-скрапинг (локаль en) | unverified | — | картинки в `data-url`, **обязателен Referer** |
 
-## Работают (адаптеры готовы)
+Живая скачка валидной картинки подтверждена на 11/14; comx качает под логином;
+mangahub/newmanga — через мост в GUI. Пометка `unverified` у рабочих сайтов
+сознательная: их live-путь не проходит из чистого CLI (мост/логин/гео), и
+`verified` давал бы ложные регрессы в `doctor`.
 
-| Сайт | id | Тип API | Ключевые эндпоинты | Статус |
-|------|----|---------|--------------------|--------|
-| MangaLib | `mangalib` | JSON | `api.cdnlibs.org/api` `site_id=1` | verified |
-| YaoiLib/SlashLib | `yaoilib` | JSON | тот же API, `site_id=2` | verified |
-| RanobeLib | `ranobelib` | JSON | `site_id=3` (ранобэ, без картинок) | verified* |
-| HentaiLib | `hentailib` | JSON | `site_id=4` (нужен токен) | verified |
-| AnimeLib | `animelib` | JSON | `site_id=5` (аниме, без манги) | verified* |
-| ReManga | `remanga` | JSON | `api.remanga.org/api`: `search/`, `titles/{dir}/`, `titles/chapters/` | verified |
-| Senkuro | `senkuro` | GraphQL | `api.senkuro.com/graphql`: `mangaTachiyomiSearch/Chapters/ChapterPages` | verified |
-| InkStory / manga.ovh | `inkstory` | JSON | `api.inkstory.net/v2`: `books`, `branches`, `chapters` (общий на оба домена) | verified |
-| MangaHub.ru | `mangahub` | HTML | `/suggestions`, `/title/<slug>/chapters`, `/read/<id>` | verified |
-| MangaDex | `mangadex` | JSON REST v5 | `api.mangadex.org`: `manga`, `manga/{id}/feed`, `at-home/server/{ch}` | unverified¹ |
+## Детали, которые легко забыть
 
-\* `can_download=False`: ранобэ — текст, аниме — видео; выдаём только метаданные.
-¹ Из этой сети `api.mangadex.org` отдаёт HTML-заглушку (гео/прокси). Логика по офиц. API.
+- ***Lib-семейство**: один хост `api.cdnlibs.org`, разница — `site_id` и домен
+  читалки. `img2.imglib.info` мёртв — рабочий CDN выбирается probe'ом из
+  `imageServers`, картинкам нужен Referer.
+- **inkstory**: «шифрование» CDN — не шифр, а обфускация URL: у UUID страницы
+  подменена версия-ниббл (`s` → `4`), `deobfuscate_image_url` восстанавливает.
+- **mangahub**: поиск `/suggestions` и страницы `/read/{id}` — обычный HTML;
+  только список глав — SPA (мост). Плашка «главы удалены правообладателем»
+  распознаётся и даёт внятную ошибку.
+- **newmanga**: главы тянуть v2 постранично (`/api/v3/chapters/all` —
+  устаревший набор без перезалитых глав!); страницы `GET
+  /api/v3/chapters/{id}/pages` + `/storage/origin_proxy/…` обычным reqwest;
+  JWT у сайта нет вовсе — авторизация только Basic.
+- **mangapoisk**: канонический хост `mangapoisk.me` (`.live` 301-редиректит);
+  нужен явный `Accept`-заголовок.
+- **readmanga**: сессионный Cookie ловится окном логина; из-под VPN может не
+  резолвиться DNS (у сайта анти-VPN на уровне DNS).
+- **comx**: `/engine/ajax/…/chapters/download` → `{data:"//…zip"}`; Cloudflare
+  `cf_clearance` + сессия — только с залогиненным Cookie.
+- **mangadex**: WAF режет браузероподобный спуф-UA → 400; шлём свой честный UA.
+  Главы с `externalUrl` и `pages: 0` — официальные (лицензия), качаются только
+  фанатские. В топ-100 (Ф4) НЕ участвует — гео-блок из части сетей делает
+  каталог ненадёжным (решение ТЗ №11: mangadex опционален, зафиксирован пропуск).
+- **топ-100 (catalog_top)**: живой регресс — шаг `catalog` в per-site прогоне
+  (`test-source`/`test-all`/QA-панель): у трёх сайтов ниже обязан быть зелёным,
+  у остальных — «каталога нет» без сети. Детали: mangalib — `/api/manga?sort_by=views` (rate_avg
+  отдаёт малоголосные «десятки»), 60/стр; remanga —
+  `search/catalog/?ordering=-rating`, максимум 30/стр; senkuro — GraphQL
+  `mangas(orderBy:{field:SCORE})`, интроспекция закрыта, поля подобраны по
+  ошибкам-подсказкам, числа голосов у API нет (votes=0, не взвешивается).
 
-### Важные детали адаптеров
+## Выброшенные источники (были в ТЗ/разведке — в реестре их нет)
 
-- **Семейство *Lib**: единый хост `api.cdnlibs.org`, разница только в `site_id`
-  и домене читалки. `MangaLibClient` параметризован `api_base`/`site_id`.
-- **ReManga**: тайтл различает ветки перевода по издателю (`branches[].publishers`).
-  Число глав — `count_chapters`. `pages` бывает вложенным (развороты) — расплющиваем.
-- **Senkuro**: Tachiyomi-срез GraphQL отдаёт главы единым списком (без веток).
-  Заголовки тайтла — по языкам (`RU/EN/JA`).
-- **InkStory/manga.ovh**: один API. `book.name` — объект `{ru,en,original}`.
-  Ветка = издатель. Страницы: `chapters/{id}.pages[].image` (абсолютный URL).
-- **MangaHub**: JSON API нет — регэксп-скрапинг. Хрупко к смене вёрстки.
+| Сайт | Причина |
+| --- | --- |
+| Shikimori | база метаданных, сканы не хостит (meta-only — не загрузчик) |
+| RanobeLib | ранобэ = текст, не страницы-картинки |
+| AnimeLib | аниме = видео |
+| Desu.me | домен мёртв (502) на момент разведки |
+| MANGA Plus | protobuf API + XOR-шифрование картинок + IP/гео-бан — не вписывается в модель |
 
-## Только метаданные
+## Токены и мастер-аккаунты
 
-| Сайт | id | Заметка |
-|------|----|---------|
-| Shikimori | `shikimori` | Каталог с рейтингами и числом глав; сканы не хостит. Нужен осмысленный User-Agent. |
-
-## Заглушки (разведаны, адаптер не написан)
-
-| Сайт | id | Что выяснено | Что нужно для адаптера |
-|------|----|--------------|------------------------|
-| ReadManga/MintManga | `readmanga` | Движок GroupLE; `/search/suggestion` отдаёт 404 | Разбор HTML каталога/reader |
-| MangaBuff | `mangabuff` | `/search?q=`; карточки подгружаются JS | HTML-скрапинг + возможно XHR |
-| NewManga (Zenmanga) | `newmanga` | Хосты `api/neo.newmanga.org` недоступны (502 из этой сети) | Проверить на своей сети |
-| Desu.me | `desu` | Домен недоступен (502); известен JSON API `/manga/api/` | Проверить домен + разбор |
-| MangaPoisk | `mangapoisk` | Недоступен (502 из этой сети) | Проверить на своей сети |
-| Com-x.life | `comx` | DLE-движок, антибот-редирект `_c?t=...` | Обход cookie-челленджа |
-| MANGA Plus | `mangaplus` | Protobuf API; IP/аккаунт этой сети забанен | Свой IP + разбор protobuf |
-| WEBTOON | `webtoons` | HTML-скрапинг доступен; картинкам нужен `Referer` webtoons | Парсер списка/вьюера |
-
-## Про токены и мастер-аккаунты
-
-Dev-инструмент `token_window.py` перехватывает `Authorization: Bearer …` из
-запросов сайта к своему API (плюс запасной путь — чтение `localStorage`).
-Так же был получен токен MangaLib.
+Dev-путь: окно логина в приложении (захват JWT/cookie из webview) или ручная
+вставка Bearer; всё в `~/.mangalib_downloader/tokens.json` (не в репозитории).
 
 **Прод-подход (предпочтительный):** один мастер-аккаунт на сайт, его токен
 подставляется для всех пользователей — не заставляем каждого регистрироваться.

@@ -11,4 +11,4 @@ pub const MAX_RETRIES: u32 = 4; // попыток на один запрос
 pub const RETRY_BACKOFF: f64 = 1.6; // множитель экспоненциальной паузы
 pub const RETRY_STATUS: [u16; 5] = [429, 500, 502, 503, 504]; // что повторяем
 pub const MAX_RETRY_AFTER: f64 = 120.0; // потолок ожидания по Retry-After, сек
-pub const CONVERT_QUALITY: u8 = 92; // качество JPEG при конвертации
+pub const CONVERT_QUALITY: u8 = 95; // качество канонического JPEG (решение ТЗ v2 №2)

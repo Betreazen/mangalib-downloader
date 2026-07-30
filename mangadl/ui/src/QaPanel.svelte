@@ -1,7 +1,7 @@
 <script>
-  // Per-site QA-панель (TESTING §1): switcher источника, точечные шаги
+  // Per-site QA-панель: switcher источника, точечные шаги
   // pipeline, тайминги, превью первой страницы, «Save as fixture», вкладка
-  // «Здоровье источников» (doctor, TESTING §2).
+  // «Здоровье источников» (doctor).
   import { invoke } from "@tauri-apps/api/core";
 
   let { sources = [], onclose } = $props();

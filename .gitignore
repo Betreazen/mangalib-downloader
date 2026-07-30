@@ -1,20 +1,7 @@
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-env/
-build/
-dist/
-*.egg-info/
-*.spec
-
 # Загрузки и тестовые артефакты
 downloads/
 test_downloads/
 test_*/
-_test*.py
-_explore.py
 *.cbz
 *.log
 

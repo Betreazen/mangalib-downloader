@@ -5,32 +5,38 @@
 //! страницы: /read/<id> (картинки в data-src).
 //!
 //! Скрапинг хрупкий по своей природе: при смене вёрстки селекторы могут
-//! перестать ловить. Известное (2026-07-18): сайт увёл список глав в JS —
-//! и Python-эталон, и порт отдают 0 глав; требуется новый подход (бэклог).
+//! перестать ловить. Известное (2026-07-18): сайт увёл список глав в
+//! лениво-подгружаемый webpack-компонент — серверный HTML пуст, JSON-эндпоинта
+//! нет. Список глав добываем через headless-мост (docs/ARCHITECTURE.md, «Headless-мост»):
+//! webview рендерит страницу, готовый HTML разбирает прежний `parse_chapters`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use scraper::{Html, Selector};
 
+use crate::bridge::{self, headless_required, BridgeRequest, HeadlessBridge};
 use crate::config;
 use crate::error::SourceError;
 use crate::http;
 use crate::source::{ChapterInfo, MangaSource, PageInfo, SearchResult};
 
-use super::base_client;
+use super::{base_client, referer_headers};
 
 pub const ID: &str = "mangahub";
 pub const NAME: &str = "MangaHub.ru";
 pub const BASE_URL: &str = "https://mangahub.ru";
-pub const NOTES: &str = "HTML-скрапинг (нет JSON API); хрупко к смене вёрстки.";
+pub const NOTES: &str = "HTML-скрапинг; список глав рендерит JS — через headless-мост (GUI).";
+
+/// Список глав отрисован, когда появились ссылки на читалку (риск:
+/// селектор в константе, чтобы чинить смену вёрстки в одном месте).
+const CHAPTERS_READY_SELECTOR: &str = r#"a[href^="/read/"]"#;
+/// Рендер SPA + догрузка webpack-чанков — даём браузеру до 25 секунд.
+const BRIDGE_TIMEOUT_MS: u64 = 25_000;
 
 fn selector(css: &str) -> Selector {
     Selector::parse(css).expect("валидный CSS-селектор")
-}
-
-fn referer_headers() -> HashMap<String, String> {
-    HashMap::from([("Referer".to_string(), format!("{BASE_URL}/"))])
 }
 
 /// Число после метки («Том 72», «Глава 700.5») — аналог `Том\s*([\d.]+)`.
@@ -126,7 +132,7 @@ pub fn parse_pages(html: &str) -> Vec<PageInfo> {
         out.push(PageInfo {
             index: out.len() as u32 + 1,
             url: format!("https:{src}"),
-            headers: referer_headers(),
+            headers: referer_headers(BASE_URL),
         });
     }
     out
@@ -135,6 +141,7 @@ pub fn parse_pages(html: &str) -> Vec<PageInfo> {
 pub struct MangaHubSource {
     client: reqwest::Client,
     policy: http::RetryPolicy,
+    bridge: Option<Arc<dyn HeadlessBridge>>,
 }
 
 impl MangaHubSource {
@@ -142,7 +149,14 @@ impl MangaHubSource {
         Self {
             client: base_client(config::USER_AGENT, token.as_deref()),
             policy: http::RetryPolicy::default(),
+            bridge: bridge::global(),
         }
+    }
+
+    /// Подменить мост (тесты; GUI ставит общий через `bridge::set_global`).
+    pub fn with_bridge(mut self, bridge: Option<Arc<dyn HeadlessBridge>>) -> Self {
+        self.bridge = bridge;
+        self
     }
 
     async fn get_text(&self, url: &str, query: &[(String, String)]) -> Result<String, SourceError> {
@@ -185,10 +199,45 @@ impl MangaSource for MangaHubSource {
     }
 
     async fn get_chapters(&self, manga_id: &str) -> Result<Vec<ChapterInfo>, SourceError> {
-        let raw = self
-            .get_text(&format!("{BASE_URL}/title/{manga_id}/chapters"), &[])
+        let url = format!("{BASE_URL}/title/{manga_id}/chapters");
+        // Сначала обычный HTTP: до 2026-07 сервер отдавал готовый список — если
+        // сайт вернёт SSR, мост (и GUI) снова не нужны, в т.ч. в CLI.
+        let raw = self.get_text(&url, &[]).await?;
+        let plain = parse_chapters(&raw);
+        if !plain.is_empty() {
+            return Ok(plain);
+        }
+        let Some(bridge) = &self.bridge else {
+            return Err(headless_required(
+                NAME,
+                "список глав рендерит браузерный JS",
+            ));
+        };
+        let html = bridge
+            .run(BridgeRequest {
+                url: url.clone(),
+                wait_selector: Some(CHAPTERS_READY_SELECTOR.into()),
+                fetch: None,
+                timeout_ms: BRIDGE_TIMEOUT_MS,
+            })
             .await?;
-        Ok(parse_chapters(&raw))
+        crate::record::tap(&format!("{url}#bridge"), &html);
+        let out = parse_chapters(&html);
+        if out.is_empty() {
+            // Лицензионный тайтл: сайт рендерит плашку вместо списка (live 2026-07-20).
+            if html.contains("по требованию правообладателя") {
+                return Err(SourceError::Parse(
+                    NAME.into(),
+                    "главы удалены по требованию правообладателя (лицензия)".into(),
+                ));
+            }
+            // Пустой результат — явная ошибка, не тихий 0.
+            return Err(SourceError::Parse(
+                NAME.into(),
+                "мост вернул страницу без ссылок /read/ — вёрстка сменилась?".into(),
+            ));
+        }
+        Ok(out)
     }
 
     async fn get_pages(

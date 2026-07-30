@@ -1,4 +1,4 @@
-# Nightly-прогон живой сети (TESTING §CI): test-source матрицей по сайтам +
+# Nightly-прогон живой сети: test-source матрицей по сайтам +
 # doctor. Падение сайта — сигнал/issue, НЕ блок PR (для этого офлайн-гейт в ci.yml).
 name: Nightly live
 
@@ -9,6 +9,10 @@ on:
 
 jobs:
   # Один сайт = один job: зелёный/красный виден по каждому отдельно.
+  # В матрице только источники, чей полный pipeline проходит из headless-CLI.
+  # Вне матрицы: mangahub/newmanga (нужен headless-мост GUI), comx/readmanga
+  # (нужен логин/Cookie), mangadex (гео-блок из CI-сетей) — их поиск
+  # покрывает job `doctor`.
   test-source:
     runs-on: ubuntu-latest
     strategy:
@@ -19,12 +23,11 @@ jobs:
           - { id: remanga, query: "берсерк" }
           - { id: senkuro, query: "берсерк" }
           - { id: inkstory, query: "берсерк" }
-          - { id: mangahub, query: "берсерк" }
           - { id: yaoilib, query: "наруто" }
           - { id: hentailib, query: "наруто" }
-          - { id: shikimori, query: "берсерк" }
-          - { id: ranobelib, query: "наруто" }
-          - { id: animelib, query: "берсерк" }
+          - { id: mangabuff, query: "берсерк" }
+          - { id: mangapoisk, query: "берсерк" }
+          - { id: webtoons, query: "unordinary" }
     defaults:
       run:
         working-directory: mangadl

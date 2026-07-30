@@ -1,4 +1,4 @@
-//! IPC-контракт тесты (TESTING §6): форма JSON между фронтом и ядром.
+//! IPC-контракт тесты: форма JSON между фронтом и ядром.
 //! Ломающееся переименование поля здесь краснеет раньше, чем разъедутся
 //! Svelte-панель и Rust-команды.
 
@@ -127,7 +127,7 @@ fn bootstrap_shape_matches_frontend() {
     }
 }
 
-// ---------- Фаза 4: контракт основного UI ----------
+// ---------- Контракт основного UI ----------
 
 fn sample_title() -> AggregatedTitle {
     AggregatedTitle {
@@ -252,16 +252,68 @@ fn download_report_and_job_opts_match_frontend() {
     ] {
         assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
     }
-    // Опции: фронт шлёт snake_case; пропуски -> дефолты как в service.py.
+    // Опции: фронт шлёт snake_case; пропуски -> дефолты v2 (CBZ выкл);
+    // старое поле convert игнорируется без ошибки разбора.
     let opts: mangadl_core::service::JobOpts =
-        serde_json::from_str(r#"{"make_cbz_files":false}"#).expect("разбор");
-    assert!(!opts.make_cbz_files && opts.convert && opts.skip_existing);
+        serde_json::from_str(r#"{"convert":true}"#).expect("разбор");
+    assert!(!opts.make_cbz_files && opts.skip_existing);
+    let opts: mangadl_core::service::JobOpts =
+        serde_json::from_str(r#"{"make_cbz_files":true}"#).expect("разбор");
+    assert!(opts.make_cbz_files);
+}
+
+// ---------- Контракт библиотеки/читалки (Ф2) ----------
+
+#[test]
+fn library_title_shape_matches_frontend() {
+    // Library.svelte читает meta/state/chapters; Reader — key/dir/pages.
+    let detail = mangadl_tauri_lib::commands::LibraryTitleDetail {
+        meta: Some(mangadl_core::MangaMeta::new("Берсерк")),
+        state: mangadl_core::TitleState::default(),
+        chapters: vec![],
+    };
+    let v = serde_json::to_value(&detail).expect("сериализуется");
+    for k in ["meta", "state", "chapters"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    // state: формы, которые читает фронт (read/bookmarks/progress/reader).
+    for k in ["tracked", "progress", "read", "bookmarks", "reader"] {
+        assert!(keys(&v["state"]).iter().any(|x| x == k), "нет поля {k}");
+    }
+}
+
+#[test]
+fn reader_pages_shape_matches_frontend() {
+    let resp = mangadl_tauri_lib::commands::ReaderPages {
+        pages: vec!["C:/x/Library/T/Глава 1/001.jpg".into()],
+        webtoon: true,
+    };
+    let v = serde_json::to_value(&resp).expect("сериализуется");
+    for k in ["pages", "webtoon"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+}
+
+#[test]
+fn state_patch_accepts_partial_frontend_payload() {
+    // Фронт шлёт частичный патч (только изменённое поле) — остальное дефолты.
+    let patch: mangadl_core::TitleState =
+        serde_json::from_str(r#"{"progress":{"chapter":"1-5","page":12,"updated_at":100}}"#)
+            .expect("разбор частичного патча");
+    assert_eq!(patch.progress.as_ref().unwrap().page, 12);
+    assert!(patch.read.is_empty() && patch.bookmarks.is_empty());
+    // Патч читалки с режимом (запоминание ручного выбора).
+    let patch: mangadl_core::TitleState = serde_json::from_str(
+        r#"{"reader":{"rtl":true,"mirror":false,"mode":"scroll","updated_at":100}}"#,
+    )
+    .expect("разбор reader-патча");
+    assert_eq!(patch.reader.unwrap().mode, "scroll");
 }
 
 #[cfg(feature = "devtools")]
 #[test]
 fn login_urls_reference_known_sources() {
-    // Фаза 6: каждый источник с окном логина должен быть в реестре, а URL —
+    // Каждый источник с окном логина должен быть в реестре, а URL —
     // https (порт LOGIN_URLS из token_window.py; фронт зовёт open_login по id).
     let ids: std::collections::HashSet<&str> = mangadl_core::registry::source_meta()
         .into_iter()
@@ -303,5 +355,125 @@ fn record_response_shape_matches_panel() {
     let v = serde_json::to_value(&resp).expect("сериализуется");
     for k in ["report", "saved", "error"] {
         assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+}
+
+#[test]
+fn tracker_and_export_shapes_match_cabinet() {
+    // Кабинет читает ровно эти поля (Cabinet.svelte).
+    let status = mangadl_tauri_lib::commands::TrackerStatus {
+        running: false,
+        last_run: Some(1),
+        reports: vec![mangadl_core::tracker::TrackReport {
+            dir: "Тайтл".into(),
+            title: "Тайтл".into(),
+            new_chapters: 2,
+            downloaded: 1,
+            errors: vec!["bad: сайт лежит".into()],
+        }],
+    };
+    let v = serde_json::to_value(&status).expect("сериализуется");
+    for k in ["running", "last_run", "reports"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    for k in ["dir", "title", "new_chapters", "downloaded", "errors"] {
+        assert!(
+            keys(&v["reports"][0]).iter().any(|x| x == k),
+            "нет поля {k}"
+        );
+    }
+
+    // Файл экспорта: формат из ТЗ («Экспорт состояния»).
+    let file = mangadl_core::library::ExportFile {
+        version: 1,
+        exported_at: 1,
+        titles: vec![mangadl_core::library::ExportEntry {
+            manga: mangadl_core::MangaMeta::new("Тайтл"),
+            state: mangadl_core::TitleState::default(),
+        }],
+    };
+    let v = serde_json::to_value(&file).expect("сериализуется");
+    for k in ["version", "exported_at", "titles"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    for k in ["manga", "state"] {
+        assert!(keys(&v["titles"][0]).iter().any(|x| x == k), "нет поля {k}");
+    }
+
+    // Отчёт импорта — фронт показывает merged/created/errors.
+    let report = mangadl_core::library::ImportReport::default();
+    let v = serde_json::to_value(&report).expect("сериализуется");
+    for k in ["merged", "created", "errors"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+}
+
+#[test]
+fn top_cache_shape_matches_top100_page() {
+    // Страница «Топ-100» читает ровно эти поля (Top100.svelte).
+    let cache = mangadl_tauri_lib::commands::TopCache {
+        version: 1,
+        updated_at: 1,
+        entries: vec![mangadl_core::top::TopEntry {
+            title: "Берсерк".into(),
+            norm_title: "берсерк".into(),
+            cover: "https://c/1.jpg".into(),
+            score: 9.1,
+            votes: 4000,
+            sites: std::collections::BTreeMap::from([(
+                "mangalib".into(),
+                mangadl_core::top::SiteScore {
+                    rating10: 9.5,
+                    votes: 4000,
+                    url: "https://mangalib.me/ru/manga/berserk".into(),
+                },
+            )]),
+        }],
+        errors: vec![],
+    };
+    let v = serde_json::to_value(&cache).expect("сериализуется");
+    for k in ["version", "updated_at", "entries", "errors"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    for k in ["title", "cover", "score", "votes", "sites"] {
+        assert!(
+            keys(&v["entries"][0]).iter().any(|x| x == k),
+            "нет поля {k}"
+        );
+    }
+    for k in ["rating10", "votes", "url"] {
+        assert!(
+            keys(&v["entries"][0]["sites"]["mangalib"])
+                .iter()
+                .any(|x| x == k),
+            "нет поля {k}"
+        );
+    }
+    // Кэш круговой: то, что записали, прочитается top_get.
+    let raw = serde_json::to_vec(&cache).unwrap();
+    let back: mangadl_tauri_lib::commands::TopCache = serde_json::from_slice(&raw).unwrap();
+    assert_eq!(back.entries.len(), 1);
+}
+
+#[test]
+fn restore_plan_shape_matches_cabinet() {
+    // Кабинет кладёт jobs в очередь как задачи download_chapters —
+    // эти поля должны совпадать с аргументами команды.
+    let plan = mangadl_tauri_lib::commands::RestorePlan {
+        jobs: vec![mangadl_core::tracker::RestoreJob {
+            source_id: "remanga".into(),
+            manga_id: "solo-leveling_".into(),
+            title: "Поднятие уровня в одиночку".into(),
+            cover_url: "https://c/1.jpg".into(),
+            chapters: vec![mangadl_core::ChapterInfo::default()],
+        }],
+        errors: vec!["bad: сайт лежит".into()],
+    };
+    let v = serde_json::to_value(&plan).expect("сериализуется");
+    for k in ["jobs", "errors"] {
+        assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
+    }
+    for k in ["source_id", "manga_id", "title", "cover_url", "chapters"] {
+        assert!(keys(&v["jobs"][0]).iter().any(|x| x == k), "нет поля {k}");
     }
 }

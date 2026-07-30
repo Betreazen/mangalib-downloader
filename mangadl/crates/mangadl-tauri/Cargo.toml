@@ -20,18 +20,27 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 # devtools: IPC-команды QA-панели (dev_run_site_test/dev_record/dev_doctor).
 # В релизной сборке собирать с --no-default-features — панели не будет (TESTING §1).
-default = ["devtools"]
+# avif: AVIF→JPEG на desktop (нужна dav1d — docs/AVIF-BUILD.md; env-обвязка
+# в .cargo/config.toml). Android собирается с --no-default-features → без avif
+# (fallback-оригинал, читалка показывает).
+default = ["devtools", "avif"]
 devtools = []
+avif = ["mangadl-core/avif"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+async-trait = "0.1.89"
+base64 = "0.22"
 directories = "6.0.0"
 mangadl-core = { path = "../mangadl-core" }
+# oneshot/timeout для headless-моста (tauri и так тянет tokio).
+tokio = { version = "1.53.0", features = ["sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tauri = { version = "2", features = [] }
+# protocol-asset: страницы читалки грузятся через convertFileSrc (Ф2).
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

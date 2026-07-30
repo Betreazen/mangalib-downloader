@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::config;
 use crate::error::SourceError;
 use crate::http;
-use crate::source::{ChapterInfo, MangaSource, PageInfo, SearchResult};
+use crate::source::{CatalogEntry, ChapterInfo, MangaSource, PageInfo, SearchResult};
 
 use super::{base_client, py_str, str_or_empty};
 
@@ -24,6 +24,9 @@ pub const BASE_URL: &str = "https://remanga.org";
 
 /// Размер страницы списка глав (count=100 в Python).
 pub const CHAPTERS_PAGE_SIZE: usize = 100;
+
+/// Размер страницы каталога (count>30 API отклоняет).
+pub const CATALOG_PAGE_SIZE: usize = 30;
 
 fn parse_json(raw: &str) -> Result<Value, SourceError> {
     serde_json::from_str(raw).map_err(|e| SourceError::Parse(NAME.into(), e.to_string()))
@@ -74,6 +77,60 @@ pub fn parse_search(raw: &str, limit: usize) -> Result<Vec<SearchResult>, Source
                 .and_then(Value::as_u64)
                 .map(|c| c as u32),
             ..Default::default()
+        });
+    }
+    Ok(out)
+}
+
+/// Разбор страницы каталога search/catalog/?ordering=-rating (их взвешенный
+/// топ) -> записи для сводного топа. avg_rating — шкала 10, total_votes.
+pub fn parse_catalog(raw: &str) -> Result<Vec<CatalogEntry>, SourceError> {
+    let v = parse_json(raw)?;
+    let items = v
+        .get("content")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for it in &items {
+        let dir = str_or_empty(it.get("dir"));
+        if dir.is_empty() {
+            continue;
+        }
+        let secondary = str_or_empty(it.get("secondary_name"));
+        let title = [
+            str_or_empty(it.get("main_name")),
+            str_or_empty(it.get("rus_name")),
+            secondary.clone(),
+        ]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or_else(|| dir.clone());
+        let alt_titles: Vec<String> = [secondary, str_or_empty(it.get("en_name"))]
+            .into_iter()
+            .filter(|s| !s.is_empty() && *s != title)
+            .collect();
+        let cover = match it.get("cover") {
+            // Топу хватает превью среднего размера.
+            Some(Value::Object(c)) => [c.get("mid"), c.get("high"), c.get("low")]
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .find(|s| !s.is_empty())
+                .map(|p| format!("{IMG_CDN}{p}"))
+                .unwrap_or_default(),
+            _ => String::new(),
+        };
+        out.push(CatalogEntry {
+            source_id: ID.into(),
+            manga_id: dir.clone(),
+            title,
+            alt_titles,
+            cover,
+            url: format!("{BASE_URL}/manga/{dir}"),
+            rating: it.get("avg_rating").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+            rating_scale: 10.0,
+            votes: it.get("total_votes").and_then(Value::as_u64).unwrap_or(0) as u32,
         });
     }
     Ok(out)
@@ -152,7 +209,7 @@ pub fn parse_pages(raw: &str) -> Result<Vec<PageInfo>, SourceError> {
             _ => {}
         }
     }
-    Ok(flat
+    let pages: Vec<PageInfo> = flat
         .iter()
         .enumerate()
         .filter_map(|(i, p)| {
@@ -166,7 +223,21 @@ pub fn parse_pages(raw: &str) -> Result<Vec<PageInfo>, SourceError> {
                 headers: HashMap::from([("Referer".to_string(), format!("{BASE_URL}/"))]),
             })
         })
-        .collect())
+        .collect();
+    if !pages.is_empty() {
+        return Ok(pages);
+    }
+    // Пусто — выясняем причину (паритет с MangaLib): платная (ранний доступ) /
+    // ещё не опубликована, чтобы пайплайн посчитал chapters_locked/unreleased,
+    // а не «скачано 0 страниц».
+    let flag = |k: &str| content.get(k).and_then(Value::as_bool);
+    if flag("is_paid") == Some(true) && flag("is_bought") != Some(true) {
+        return Err(SourceError::Locked(NAME.into()));
+    }
+    if flag("is_published") == Some(false) {
+        return Err(SourceError::Unreleased(NAME.into()));
+    }
+    Ok(pages)
 }
 
 pub struct ReMangaSource {
@@ -263,6 +334,28 @@ impl MangaSource for ReMangaSource {
             .await?;
         parse_pages(&raw)
     }
+
+    async fn catalog_top(&self, limit: usize) -> Result<Vec<CatalogEntry>, SourceError> {
+        let mut out = Vec::new();
+        let mut page: u32 = 1;
+        while out.len() < limit {
+            let q = vec![
+                ("ordering".to_string(), "-rating".to_string()),
+                ("count".to_string(), CATALOG_PAGE_SIZE.to_string()),
+                ("page".to_string(), page.to_string()),
+            ];
+            let raw = self.get_text(&format!("{API}/search/catalog/"), &q).await?;
+            let chunk = parse_catalog(&raw)?;
+            let n = chunk.len();
+            out.extend(chunk);
+            if n < CATALOG_PAGE_SIZE {
+                break;
+            }
+            page += 1;
+        }
+        out.truncate(limit);
+        Ok(out)
+    }
 }
 
 #[cfg(test)]
@@ -289,5 +382,25 @@ mod tests {
         let pages = parse_pages(raw).expect("разобрано");
         assert_eq!(pages.len(), 2);
         assert_eq!((pages[0].index, pages[1].index), (1, 3));
+    }
+
+    #[test]
+    fn paid_unbought_chapter_is_locked() {
+        // Ранний доступ: страниц нет, is_paid=true, не куплена.
+        let raw =
+            r#"{"content":{"pages":[],"is_paid":true,"is_bought":false,"is_published":true}}"#;
+        assert!(matches!(parse_pages(raw), Err(SourceError::Locked(_))));
+    }
+
+    #[test]
+    fn paid_but_bought_returns_pages_not_locked() {
+        let raw = r#"{"content":{"pages":[{"link":"a.jpg"}],"is_paid":true,"is_bought":true}}"#;
+        assert_eq!(parse_pages(raw).expect("куплена").len(), 1);
+    }
+
+    #[test]
+    fn unpublished_chapter_is_unreleased() {
+        let raw = r#"{"content":{"pages":[],"is_paid":false,"is_published":false}}"#;
+        assert!(matches!(parse_pages(raw), Err(SourceError::Unreleased(_))));
     }
 }

@@ -1,4 +1,4 @@
-//! Семейство *Lib (MangaLib/YaoiLib/HentaiLib/RanobeLib/AnimeLib) — порт
+//! Семейство *Lib (MangaLib/YaoiLib/HentaiLib) — порт
 //! `mangalib_dl/sources/liblib.py` + нужного среза `api.py`/`models.py`.
 //! Один API-хост `api.cdnlibs.org`, различие — site_id и домен читалки.
 //! Чистые `parse_*` принимают сырой текст ответа — тестируются на фикстурах.
@@ -12,7 +12,7 @@ use tokio::sync::OnceCell;
 use crate::config;
 use crate::error::SourceError;
 use crate::http;
-use crate::source::{ChapterInfo, MangaSource, PageInfo, SearchResult};
+use crate::source::{CatalogEntry, ChapterInfo, MangaSource, PageInfo, SearchResult};
 
 /// Единый API для всего семейства.
 pub const LIB_API_BASE: &str = "https://api.cdnlibs.org/api";
@@ -55,15 +55,6 @@ pub static YAOILIB: LibSite = LibSite {
     notes: "",
 };
 
-pub static RANOBELIB: LibSite = LibSite {
-    id: "ranobelib",
-    name: "RanobeLib",
-    base_url: "https://ranobelib.me",
-    site_id: 3,
-    can_download: false,
-    notes: "Ранобэ: главы текстовые, скачивание страниц-картинок неприменимо.",
-};
-
 pub static HENTAILIB: LibSite = LibSite {
     id: "hentailib",
     name: "HentaiLib",
@@ -71,15 +62,6 @@ pub static HENTAILIB: LibSite = LibSite {
     site_id: 4,
     can_download: true,
     notes: "18+: почти всё требует токен авторизации.",
-};
-
-pub static ANIMELIB: LibSite = LibSite {
-    id: "animelib",
-    name: "AnimeLib",
-    base_url: "https://anilib.me",
-    site_id: 5,
-    can_download: false,
-    notes: "Аниме (видео), не манга — только метаданные/поиск.",
 };
 
 use super::{py_str, str_or_empty};
@@ -177,6 +159,87 @@ pub fn parse_search(
         });
     }
     Ok(out)
+}
+
+/// Размер страницы каталога *Lib (per_page в meta).
+pub const CATALOG_PAGE_SIZE: usize = 60;
+
+/// Разбор страницы каталога (sort_by=views: популярные — кандидаты топа;
+/// sort_by=rate_avg отдаёт малоголосные «десятки») → записи + has_next_page.
+pub fn parse_catalog(raw: &str, site: &LibSite) -> Result<(Vec<CatalogEntry>, bool), SourceError> {
+    let v: Value = serde_json::from_str(raw)
+        .map_err(|e| SourceError::Parse(site.name.into(), e.to_string()))?;
+    let Some(items) = v.get("data").and_then(Value::as_array) else {
+        return Err(SourceError::Parse(
+            site.name.into(),
+            "Неожиданный ответ каталога".into(),
+        ));
+    };
+    let mut out = Vec::new();
+    for it in items {
+        let slug = [
+            str_or_empty(it.get("slug_url")),
+            str_or_empty(it.get("slug")),
+        ]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or_else(|| py_str(it.get("id")));
+        if slug.is_empty() {
+            continue;
+        }
+        let title = [
+            str_or_empty(it.get("rus_name")),
+            str_or_empty(it.get("name")),
+        ]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or_else(|| slug.clone());
+        let alt_titles: Vec<String> = [
+            str_or_empty(it.get("name")),
+            str_or_empty(it.get("eng_name")),
+        ]
+        .into_iter()
+        .filter(|s| !s.is_empty() && *s != title)
+        .collect();
+        let cover = match it.get("cover") {
+            // Топу хватает превью — thumbnail предпочтительнее default.
+            Some(Value::Object(c)) => [c.get("thumbnail"), c.get("default")]
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .find(|s| !s.is_empty())
+                .unwrap_or_default()
+                .to_string(),
+            _ => String::new(),
+        };
+        let rating = it.get("rating");
+        let average: f32 = rating
+            .and_then(|r| r.get("average"))
+            .map(|a| py_str(Some(a)))
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0.0);
+        let votes = rating
+            .and_then(|r| r.get("votes"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0) as u32;
+        out.push(CatalogEntry {
+            source_id: site.id.into(),
+            manga_id: slug.clone(),
+            title,
+            alt_titles,
+            cover,
+            url: format!("{}/ru/manga/{slug}", site.base_url),
+            rating: average,
+            rating_scale: 10.0,
+            votes,
+        });
+    }
+    let has_next = v
+        .get("meta")
+        .and_then(|m| m.get("has_next_page"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    Ok((out, has_next))
 }
 
 /// Метка команды ветки — порт `Branch.team_label`.
@@ -338,6 +401,7 @@ pub struct LibSource {
     limiter: http::Limiter,
     policy: http::RetryPolicy,
     image_servers: OnceCell<Vec<String>>,
+    working_server: OnceCell<String>,
 }
 
 impl LibSource {
@@ -372,7 +436,40 @@ impl LibSource {
             limiter: http::rate_limiter(config::API_RATE_RPS),
             policy: http::RetryPolicy::default(),
             image_servers: OnceCell::new(),
+            working_server: OnceCell::new(),
         }
+    }
+
+    /// Рабочий CDN-сервер (кэшируется на время жизни источника). «main» из
+    /// /constants бывает мёртв (img2.imglib.info -> 404 при живых картинках на
+    /// img3.cdnlibs.org), поэтому пробуем серверы по образцу пути первой страницы
+    /// (Range: 0-0) и берём первый отвечающий 2xx; иначе — первый по списку.
+    async fn working_server(&self, sample_path: &str) -> String {
+        self.working_server
+            .get_or_init(|| async {
+                let servers = self.image_servers().await;
+                let default = servers.first().cloned().unwrap_or_default();
+                if sample_path.is_empty() || servers.len() < 2 {
+                    return default;
+                }
+                for s in servers {
+                    let url = build_image_url(s, sample_path);
+                    let ok = self
+                        .client
+                        .get(&url)
+                        .header(reqwest::header::RANGE, "bytes=0-0")
+                        .send()
+                        .await
+                        .map(|r| r.status().is_success())
+                        .unwrap_or(false);
+                    if ok {
+                        return s.clone();
+                    }
+                }
+                default
+            })
+            .await
+            .clone()
     }
 
     async fn get_text(&self, url: &str, query: &[(String, String)]) -> Result<String, SourceError> {
@@ -473,16 +570,48 @@ impl MangaSource for LibSource {
             .get_text(&format!("{LIB_API_BASE}/manga/{manga_id}/chapter"), &q)
             .await?;
         let pages = parse_chapter_pages(&raw, self.site)?;
-        let servers = self.image_servers().await;
-        let server = servers.first().map(String::as_str).unwrap_or("");
+        let sample = pages
+            .first()
+            .map(|p| p.url_path.clone())
+            .unwrap_or_default();
+        let server = self.working_server(&sample).await;
+        // CDN картинок *Lib отдаёт 403 без Referer на домен-читалку (хотлинк-защита).
+        let headers = super::referer_headers(self.site.base_url);
         Ok(pages
             .into_iter()
             .map(|p| PageInfo {
                 index: p.index,
-                url: build_image_url(server, &p.url_path),
-                ..Default::default()
+                url: build_image_url(&server, &p.url_path),
+                headers: headers.clone(),
             })
             .collect())
+    }
+
+    async fn catalog_top(&self, limit: usize) -> Result<Vec<CatalogEntry>, SourceError> {
+        let mut out = Vec::new();
+        let mut page = 1u32;
+        while out.len() < limit {
+            let q: Vec<(String, String)> = vec![
+                ("site_id[]".into(), self.site.site_id.to_string()),
+                ("page".into(), page.to_string()),
+                ("sort_by".into(), "views".into()),
+                ("sort_type".into(), "desc".into()),
+                ("fields[]".into(), "rate_avg".into()),
+                ("fields[]".into(), "rate".into()),
+            ];
+            let raw = self.get_text(&format!("{LIB_API_BASE}/manga"), &q).await?;
+            let (chunk, has_next) = parse_catalog(&raw, self.site)?;
+            if chunk.is_empty() {
+                break;
+            }
+            out.extend(chunk);
+            if !has_next {
+                break;
+            }
+            page += 1;
+        }
+        out.truncate(limit);
+        Ok(out)
     }
 }
 

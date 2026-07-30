@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use crate::config;
 use crate::error::SourceError;
-use crate::source::{ChapterInfo, MangaSource, PageInfo, SearchResult};
+use crate::source::{CatalogEntry, ChapterInfo, MangaSource, PageInfo, SearchResult};
 
 const GQL: &str = "https://api.senkuro.com/graphql";
 
@@ -19,6 +19,12 @@ const CHAPTERS_Q: &str =
     "query($m:ID!){mangaTachiyomiChapters(mangaId:$m){chapters{id name number volume}}}";
 const PAGES_Q: &str =
     "query($m:ID!,$c:ID!){mangaTachiyomiChapterPages(mangaId:$m,chapterId:$c){pages{url}}}";
+// Каталог по рейтингу (главная схема, не Tachiyomi-срез); интроспекция у API
+// закрыта, поля подобраны по ошибкам-подсказкам. Голосов схема не отдаёт.
+const CATALOG_Q: &str = "query($n:Int!,$c:String){mangas(first:$n,after:$c,orderBy:{field:SCORE,direction:DESC}){pageInfo{hasNextPage endCursor}edges{node{id slug score titles{lang content}cover{original{url}}}}}}";
+
+/// Размер страницы каталога (first в CATALOG_Q).
+pub const CATALOG_PAGE_SIZE: usize = 50;
 
 pub const ID: &str = "senkuro";
 pub const NAME: &str = "Senkuro";
@@ -169,6 +175,47 @@ pub fn parse_pages(raw: &str) -> Result<Vec<PageInfo>, SourceError> {
         .collect())
 }
 
+/// Разбор страницы каталога mangas(orderBy:SCORE) -> (записи, курсор
+/// следующей страницы). score — шкала 10; голосов API не отдаёт (votes=0,
+/// оценка показывается в топе, но не взвешивается).
+pub fn parse_catalog(raw: &str) -> Result<(Vec<CatalogEntry>, Option<String>), SourceError> {
+    let data = gql_data(raw)?;
+    let conn = &data["mangas"];
+    let edges = conn["edges"].as_array().cloned().unwrap_or_default();
+    let mut out = Vec::new();
+    for e in &edges {
+        let node = &e["node"];
+        let Some(id) = node.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let slug = node.get("slug").and_then(Value::as_str).unwrap_or_default();
+        let titles = node
+            .get("titles")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        let (title, alts) = pick_title(&titles);
+        out.push(CatalogEntry {
+            source_id: ID.into(),
+            manga_id: id.into(),
+            title: if title.is_empty() { slug.into() } else { title },
+            alt_titles: alts,
+            cover: node["cover"]["original"]["url"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string(),
+            url: format!("{BASE_URL}/manga/{slug}"),
+            rating: node.get("score").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+            rating_scale: 10.0,
+            votes: 0,
+        });
+    }
+    let next = (conn["pageInfo"]["hasNextPage"].as_bool() == Some(true))
+        .then(|| conn["pageInfo"]["endCursor"].as_str().map(str::to_string))
+        .flatten();
+    Ok((out, next))
+}
+
 pub struct SenkuroSource {
     client: reqwest::Client,
 }
@@ -260,6 +307,27 @@ impl MangaSource for SenkuroSource {
             .gql(PAGES_Q, json!({ "m": manga_id, "c": chapter.chapter_id }))
             .await?;
         parse_pages(&raw)
+    }
+
+    async fn catalog_top(&self, limit: usize) -> Result<Vec<CatalogEntry>, SourceError> {
+        let mut out = Vec::new();
+        let mut cursor: Option<String> = None;
+        while out.len() < limit {
+            let raw = self
+                .gql(CATALOG_Q, json!({ "n": CATALOG_PAGE_SIZE, "c": cursor }))
+                .await?;
+            let (chunk, next) = parse_catalog(&raw)?;
+            if chunk.is_empty() {
+                break;
+            }
+            out.extend(chunk);
+            match next {
+                Some(c) => cursor = Some(c),
+                None => break,
+            }
+        }
+        out.truncate(limit);
+        Ok(out)
     }
 }
 

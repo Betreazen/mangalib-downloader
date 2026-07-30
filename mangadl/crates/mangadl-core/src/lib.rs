@@ -1,18 +1,21 @@
-//! mangadl-core — ядро мультисорс-загрузчика (порт `mangalib_dl/sources/`).
-//! Фаза 1: контракт (source, error) + движок (http, convert, package, storage,
-//! download). Фаза 2: реестр + агрегатор + источники senkuro/*Lib + токены.
-//! Фаза 3: остальные адаптеры (remanga/inkstory/mangadex/mangahub/shikimori,
-//! заглушки) + devtools (headless per-site прогон для test-source/doctor).
-//! Фаза 4: service (оркестрация скачки глав для GUI: original/converted/CBZ).
+//! mangadl-core — ядро мультисорс-загрузчика (без Tauri и платформенных API).
+//! Контракт (source, error) + движок (http, convert, package, storage,
+//! download) + реестр/агрегатор + адаптеры сайтов + токены + headless-мост
+//! (bridge) + service (оркестрация скачки: Library/<Тайтл>/<Глава>/NNN.jpg) +
+//! library (manga.json/state.json) + devtools/record (per-site QA-прогоны и
+//! golden-фикстуры). Архитектура — docs/ARCHITECTURE.md.
 
 pub mod aggregator;
+pub mod bridge;
 pub mod config;
 pub mod convert;
 pub mod devtools;
 pub mod download;
 pub mod error;
 pub mod http;
+pub mod library;
 pub mod package;
+pub mod reader;
 pub mod record;
 pub mod registry;
 pub mod service;
@@ -20,8 +23,12 @@ pub mod source;
 pub mod sources;
 pub mod storage;
 pub mod tokens;
+pub mod top;
+pub mod tracker;
 
 pub use aggregator::{normalize_title, AggregatedTitle, Aggregator, SourceMatch};
+pub use bridge::{BridgeRequest, FetchSpec, HeadlessBridge, NoBridge};
 pub use error::SourceError;
+pub use library::{merge_states, Library, MangaMeta, TitleState};
 pub use source::{ChapterInfo, MangaSource, PageInfo, SearchResult, SourceStatus};
 pub use storage::{FsStorage, OutputStorage};

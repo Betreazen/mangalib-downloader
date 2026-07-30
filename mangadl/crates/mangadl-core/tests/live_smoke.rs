@@ -1,4 +1,4 @@
-//! Per-site live-смоук (TESTING §3): полный pipeline каждого verified-источника
+//! Per-site live-смоук: полный pipeline каждого verified-источника
 //! на живой сети. Гоняется ТОЛЬКО при `MANGADL_LIVE=1` — иначе skip, чтобы флап
 //! сайтов не красил обычный `cargo test` и PR-гейт.
 

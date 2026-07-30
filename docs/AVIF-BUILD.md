@@ -1,13 +1,13 @@
-# AVIF-декод в mangadl (итог спайка Фазы 1b)
+# AVIF-декод в mangadl
 
-Дата спайка: 2026-07-18. Статус: **решение зафиксировано (AC-1b выполнен).**
+Дата спайка: 2026-07-18. Статус: **решение зафиксировано.**
 
 ## Итог
 
 | Платформа | Решение |
-|-----------|---------|
+| --- | --- |
 | **Desktop (Windows/Linux)** | AVIF→JPEG работает: фича `avif` крейта `mangadl-core` (`image/avif-native` → dav1d). Тест `avif_converts_to_valid_jpeg` зелёный на Windows со статической dav1d 1.5.1 (MSVC, без asm). |
-| **Android** | **Fallback: хранить оригинал AVIF без конвертации** (Android и читалки его показывают). Конвертация остаётся опцией той же фичи `avif` — если на Фазе 7 соберём dav1d под NDK, включим без изменения кода ядра. |
+| **Android** | **Fallback: хранить оригинал AVIF без конвертации** (Android и читалки его показывают). Конвертация остаётся опцией той же фичи `avif` — если соберём dav1d под NDK, включим без изменения кода ядра. |
 
 Фича `avif` **выключена по умолчанию**: сборка без неё не требует dav1d вообще
 (релизная Android-сборка и обычный `cargo test` ничего не знают про C-либу).
@@ -46,6 +46,11 @@ cargo test -p mangadl-core --features avif
   скорости C-версии более чем достаточно. Захотим asm — поставить nasm и убрать флаг.
 - На Linux проще: `apt install libdav1d-dev` и `cargo test --features avif`
   (так делает CI).
+- **С 2026-07-21 env-переопределения зашиты в `mangadl/.cargo/config.toml`**
+  (`[env] SYSTEM_DEPS_DAV1D_*`) — руками их ставить не нужно; достаточно
+  собранной dav1d в `C:\dav1d-install`. Фича `avif` включена в default
+  `mangadl-tauri` (desktop); Android-сборка идёт с `--no-default-features`
+  и не требует dav1d (fallback-оригинал).
 
 ## Android: почему fallback
 

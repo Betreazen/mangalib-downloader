@@ -1,4 +1,4 @@
-//! Захват Bearer-токена из вебвью логина (Фаза 6, ARCHITECTURE §7, решение D3).
+//! Захват Bearer-токена из вебвью логина (решение D3: webview + чтение хранилища).
 //!
 //! Один путь (D3): открыть страницу логина источника во встроенном вебвью;
 //! инъектированный скрипт опрашивает `localStorage`/`sessionStorage`/cookie на
@@ -13,53 +13,130 @@ use std::sync::Mutex;
 use mangadl_core::tokens;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
-/// Стартовые страницы логина по источникам — порт `LOGIN_URLS` (token_window.py).
+/// Стартовые страницы логина по источникам. Покрывают ВЕСЬ реестр — логин
+/// доступен везде; захват универсален (JWT/cookie-токен, см.
+/// ниже), а для сессионных сайтов диагностика подсказывает нужную куку.
 pub const LOGIN_URLS: &[(&str, &str)] = &[
     ("mangalib", "https://mangalib.me/ru"),
     ("yaoilib", "https://v2.slashlib.me/ru"),
     ("hentailib", "https://hentailib.me/ru"),
-    ("ranobelib", "https://ranobelib.me/ru"),
-    ("animelib", "https://anilib.me/ru"),
     ("remanga", "https://remanga.org/"),
     ("senkuro", "https://senkuro.com/"),
     ("inkstory", "https://inkstory.net/"),
     ("mangahub", "https://mangahub.ru/"),
     ("mangadex", "https://mangadex.org/"),
+    ("readmanga", "https://readmanga.ru/"),
+    ("mangabuff", "https://mangabuff.ru/"),
+    ("newmanga", "https://newmanga.org/"),
+    ("mangapoisk", "https://mangapoisk.live/"),
+    ("comx", "https://com-x.life/"),
+    ("webtoons", "https://www.webtoons.com/"),
+];
+
+/// Источники, чей bearer-токен лежит в **куке** (не JWT в localStorage) — их
+/// `document.cookie`-скрипт не ловит (не `eyJ…`, часто на другом поддомене).
+/// Формат: (id источника, имя куки с токеном, подстрока домена куки). Значение
+/// куки сохраняем как Bearer — адаптеры этих сайтов уже шлют `Authorization`.
+/// Выяснено диагностикой окна логина (`window.cookies()`).
+const COOKIE_TOKEN_SOURCES: &[(&str, &str, &str)] = &[
+    ("remanga", "token", "remanga.org"),
+    ("senkuro", "access_token", "senkuro"),
 ];
 
 /// Метка единственного окна логина (одна активная вкладка на приложение).
 const LOGIN_LABEL: &str = "login";
 
+/// Метка дочернего попапа соцлогина (`window.open` при входе через Google и т.п.).
+const LOGIN_POPUP_LABEL: &str = "login-popup";
+
+/// Чистый desktop-Chrome UA для окна логина. UA по умолчанию у WebView2 несёт
+/// `Edg/…` и webview-маркер — Google блокирует OAuth в таких вебвью
+/// (`disallowed_useragent`). Обычный Chrome-UA — наименее подозрительная личность
+/// для реального входа (порт LOGIN_USER_AGENT из top-video-downloader).
+pub(crate) const LOGIN_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
+     AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
+
 /// Для какого источника сейчас открыт логин. Скрипт-опросчик источник не знает —
 /// он лишь находит токен; принадлежность решаем здесь (окно переиспользуется).
 static CURRENT_SOURCE: Mutex<String> = Mutex::new(String::new());
+
+/// Источники, для которых сессионный cookie-jar уже захвачен в это открытие окна.
+/// Сессии Rails/PHP ротируются каждые ~1.5с — без гарда сохраняли бы на каждый
+/// тик. Сбрасывается в `open_login` (переоткрытие = свежий захват).
+static SESSION_CAPTURED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 /// JS-опросчик хранилища: ищет `eyJ…`-JWT в localStorage/sessionStorage/cookie
 /// и зовёт `token_found`. Источник-агностичный (принадлежность — на стороне Rust).
 const CAPTURE_SCRIPT: &str = r#"
 (function () {
-  var re = /eyJ[A-Za-z0-9._-]{20,}/;
+  // Именно JWT-структура (header.payload.signature — две точки), а не любой
+  // base64 c "eyJ": иначе ловим зашифрованные Laravel-куки (eyJpdiI6…={"iv":…),
+  // которые не токены и ротируются (ложняк mangabuff).
+  var JWT = /eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g;
   function scan() {
     try {
+      var all = [];
       var bags = [window.localStorage, window.sessionStorage];
       for (var i = 0; i < bags.length; i++) {
-        var m = JSON.stringify(Object.assign({}, bags[i])).match(re);
-        if (m) return m[0];
+        var s = JSON.stringify(Object.assign({}, bags[i]));
+        var m;
+        JWT.lastIndex = 0;
+        while ((m = JWT.exec(s))) all.push(m[0]);
       }
-      var c = (document.cookie || "").match(re);
-      if (c) return c[0];
+      JWT.lastIndex = 0;
+      var ck = (document.cookie || "").match(JWT);
+      if (ck) all = all.concat(ck);
+      if (!all.length) return null;
+      // Самый длинный JWT — обычно access-токен. Детерминированно (иначе порядок
+      // в stringify «прыгает» между токенами и токен пересохраняется зря).
+      all.sort(function (a, b) { return b.length - a.length; });
+      return all[0];
     } catch (e) {}
     return null;
   }
+  function keys(bag) { try { return Object.keys(bag); } catch (e) { return []; } }
+  function inventory() {
+    var ck = [];
+    try {
+      ck = (document.cookie || "").split(";")
+        .map(function (s) { return s.split("=")[0].trim(); })
+        .filter(Boolean);
+    } catch (e) {}
+    return { ls: keys(window.localStorage), ss: keys(window.sessionStorage), ck: ck };
+  }
   var sent = "";
+  var diagSent = "";
   setInterval(function () {
     var t = scan();
-    if (!t || t === sent) return;
-    var inv = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
-    if (inv) { sent = t; inv("token_found", { token: "Bearer " + t }); }
+    if (t) {
+      if (t === sent) return;
+      sent = t;
+      // Канал 1: IPC (если у окна есть мост Tauri — не всегда на remote-странице).
+      try {
+        var inv = window.__TAURI__ && window.__TAURI__.core && window.__TAURI__.core.invoke;
+        if (inv) inv("token_found", { token: "Bearer " + t });
+      } catch (e) {}
+      // Канал 2 (надёжный, без IPC/capability): прокинуть токен через document.title,
+      // Rust читает его в on_document_title_changed. Работает и на удалённой странице.
+      try { document.title = "MDLTOKEN:Bearer " + t; } catch (e) {}
+      return;
+    }
+    // eyJ-токена нет — раз на изменение выкладываем инвентарь хранилищ (только
+    // имена ключей/кук, без значений) для диагностики не-JWT сайтов.
+    try {
+      var d = JSON.stringify(inventory());
+      if (d !== diagSent) { diagSent = d; document.title = "MDLDIAG:" + d; }
+    } catch (e) {}
   }, 1500);
 })();
 "#;
+
+/// Префикс, которым скрипт-опросчик помечает `document.title` с пойманным токеном
+/// (канал 2 — без IPC). Совпадает с CAPTURE_SCRIPT.
+const TITLE_TOKEN_PREFIX: &str = "MDLTOKEN:";
+
+/// Префикс диагностики: инвентарь хранилищ окна логина (имена ключей/кук).
+const TITLE_DIAG_PREFIX: &str = "MDLDIAG:";
 
 fn login_url(source_id: &str) -> Option<&'static str> {
     LOGIN_URLS
@@ -80,33 +157,229 @@ pub async fn open_login(app: tauri::AppHandle, source_id: String) -> Result<(), 
     let url =
         login_url(&source_id).ok_or_else(|| format!("нет страницы логина для {source_id}"))?;
     let parsed: tauri::Url = url.parse().map_err(|e| format!("плохой URL логина: {e}"))?;
+    tracing::info!(source = %source_id, url, "открываю окно логина, жду захват токена");
     *CURRENT_SOURCE.lock().expect("mutex не отравлен") = source_id.clone();
+    // Переоткрытие = свежий сессионный захват для этого источника.
+    SESSION_CAPTURED
+        .lock()
+        .expect("mutex не отравлен")
+        .retain(|s| s != &source_id);
 
     // Одна активная вкладка: если окно уже есть — просто ведём его на новый сайт
     // (инъектированный скрипт перезапускается на каждой загрузке страницы).
     if let Some(w) = app.get_webview_window(LOGIN_LABEL) {
+        if let Some(p) = app.get_webview_window(LOGIN_POPUP_LABEL) {
+            let _ = p.close(); // старый OAuth-попап от прошлого сайта не нужен
+        }
         w.navigate(parsed).map_err(|e| e.to_string())?;
         let _ = w.set_focus();
         return Ok(());
     }
+    let app_for_popup = app.clone();
     WebviewWindowBuilder::new(&app, LOGIN_LABEL, WebviewUrl::External(parsed))
         .title(format!("Вход: {source_id} — захват токена (dev)"))
         .inner_size(1100.0, 820.0)
+        .user_agent(LOGIN_USER_AGENT)
         .initialization_script(CAPTURE_SCRIPT)
+        // Канал 2 захвата: скрипт кладёт токен в document.title (без IPC), читаем
+        // здесь. Надёжнее IPC — у remote-страницы моста Tauri может не быть.
+        .on_document_title_changed(|w, title| {
+            if let Some(tok) = title.strip_prefix(TITLE_TOKEN_PREFIX) {
+                tracing::info!("token via document.title: канал 2 сработал");
+                store_captured_token(w.app_handle(), tok);
+                // Не оставляем токен в заголовке окна.
+                let _ = w.set_title("Вход — токен пойман");
+            } else if let Some(diag) = title.strip_prefix(TITLE_DIAG_PREFIX) {
+                // JWT в хранилищах не найден — сайт может держать токен в куке.
+                tracing::debug!(storage = %diag, "JS-хранилища окна логина (нет JWT)");
+                handle_login_cookies(w.app_handle().clone());
+            }
+        })
+        // Соцлогин («Войти через Google/VK/…») делает `window.open` — вебвью по
+        // умолчанию попапы блокирует, и кнопка «ничего не делает». Открываем
+        // настоящее дочернее окно, разделяющее cookie-store: OAuth-callback
+        // (`window.opener.postMessage` + `window.close()`) отрабатывает как в
+        // браузере, а mangalib кладёт JWT в localStorage главного окна — его и
+        // ловит поллер. Порт `on_new_window` из top-video-downloader.
+        .on_new_window(move |target, features| {
+            if let Some(existing) = app_for_popup.get_webview_window(LOGIN_POPUP_LABEL) {
+                let _ = existing.close();
+            }
+            let builder = WebviewWindowBuilder::new(
+                &app_for_popup,
+                LOGIN_POPUP_LABEL,
+                WebviewUrl::External(target),
+            )
+            .title("Вход")
+            .window_features(features)
+            .user_agent(LOGIN_USER_AGENT)
+            .inner_size(520.0, 640.0)
+            .center()
+            .on_document_title_changed(|w, title| {
+                let _ = w.set_title(&title);
+            });
+            match builder.build() {
+                Ok(window) => tauri::webview::NewWindowResponse::Create { window },
+                Err(_) => tauri::webview::NewWindowResponse::Allow,
+            }
+        })
         .build()
         .map_err(|e| e.to_string())?;
     Ok(())
 }
 
-/// Зовётся инъектированным скриптом при находке токена: сохраняет и сообщает UI.
-#[tauri::command]
-pub fn token_found(app: tauri::AppHandle, token: String) -> Result<(), String> {
+/// Сохранить пойманный токен для текущего источника и уведомить UI. Общий путь
+/// для обоих каналов захвата (IPC `token_found` и `document.title`). Идемпотентен.
+fn store_captured_token(app: &tauri::AppHandle, token: &str) {
     let source_id = CURRENT_SOURCE.lock().expect("mutex не отравлен").clone();
     if source_id.is_empty() {
-        return Ok(()); // окно логина ещё не открывали — игнор
+        tracing::debug!("токен пойман, но источник неизвестен (окно логина не открывали) — игнор");
+        return;
     }
-    tokens::save_token(&source_id, &token).map_err(|e| e.to_string())?;
+    // Дедуп: cookie-путь дёргается на каждое изменение хранилищ — не сохраняем и
+    // не шумим в лог, если тот же токен уже лежит.
+    if tokens::load_tokens().get(&source_id).map(String::as_str) == Some(token) {
+        return;
+    }
+    if let Err(e) = tokens::save_token(&source_id, token) {
+        tracing::warn!(source = %source_id, error = %e, "не удалось сохранить токен");
+        return;
+    }
+    tracing::info!(source = %source_id, "🔑 токен пойман и сохранён в tokens.json");
+    // OAuth-попап отработал — закрываем, чтобы не висел поверх окна логина.
+    if let Some(p) = app.get_webview_window(LOGIN_POPUP_LABEL) {
+        let _ = p.close();
+    }
     // Основной UI (Settings) обновит список сохранённых токенов.
     let _ = app.emit("token://captured", &source_id);
+}
+
+/// Регистрируемая метка домена (SLD, предпоследний лейбл): `3.readmanga.ru` →
+/// `readmanga`, `a.zazaza.me` → `zazaza`, `www.webtoons.com` → `webtoons`,
+/// `senkuro.com` → `senkuro`. Устойчиво к поддоменам (первый лейбл дал бы «3»).
+fn sld_label(host: &str) -> String {
+    let parts: Vec<&str> = host.split('.').filter(|p| !p.is_empty()).collect();
+    let n = parts.len();
+    if n >= 2 {
+        parts[n - 2].to_string()
+    } else {
+        parts.first().copied().unwrap_or("").to_string()
+    }
+}
+
+/// Метка домена сайта из его login-URL (для фильтра кук).
+fn source_domain_label(source_id: &str) -> String {
+    login_url(source_id)
+        .and_then(|u| tauri::Url::parse(u).ok())
+        .and_then(|u| u.host_str().map(sld_label))
+        .unwrap_or_default()
+}
+
+/// Имена аналитических кук — не относятся к авторизации, отсекаем из jar.
+/// (`__ddg`/антибот НЕ отсекаем — иногда нужны для прохождения защиты.)
+const JUNK_COOKIE_PREFIXES: &[&str] = &[
+    "_ym", "tmr", "_ga", "_gid", "_gat", "_gcl", "gtm", "_dd", "pcs", "_fbp", "_tt", "adrdel",
+];
+
+/// Обработка окна логина, когда JWT в хранилищах не найден. Читаем куки окна
+/// off-thread (синхронный `cookies()` в главном потоке рискует дедлоком WebView2,
+/// грабля из tvd). Для сайтов из [`COOKIE_TOKEN_SOURCES`] сохраняем именованную
+/// куку как Bearer; иначе (сессионные сайты) собираем cookie-jar домена без
+/// аналитики и сохраняем как `Cookie: …` (base_client шлёт его заголовком Cookie).
+/// Сессионный jar захватываем один раз на открытие окна (сессии ротируются).
+fn handle_login_cookies(app: tauri::AppHandle) {
+    let source_id = CURRENT_SOURCE.lock().expect("mutex не отравлен").clone();
+    if source_id.is_empty() {
+        return;
+    }
+    let named = COOKIE_TOKEN_SOURCES
+        .iter()
+        .find(|(id, _, _)| *id == source_id)
+        .copied();
+    let label = source_domain_label(&source_id);
+    tauri::async_runtime::spawn(async move {
+        let Some(win) = app.get_webview_window(LOGIN_LABEL) else {
+            return;
+        };
+        let cookies = match win.cookies() {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!(error = %e, "не удалось прочитать куки окна логина");
+                return;
+            }
+        };
+        // Известный cookie-токен сайт — берём именованную куку как Bearer.
+        if let Some((_, cookie_name, domain_sub)) = named {
+            if let Some(c) = cookies.iter().find(|c| {
+                c.name() == cookie_name
+                    && c.domain().map(|d| d.contains(domain_sub)).unwrap_or(false)
+            }) {
+                store_captured_token(&app, &format!("Bearer {}", c.value()));
+            }
+            return;
+        }
+        // Сессионный сайт — один непустой захват на открытие (сессии ротируются).
+        if SESSION_CAPTURED
+            .lock()
+            .expect("mutex не отравлен")
+            .contains(&source_id)
+        {
+            return;
+        }
+        // Домены фильтра: из login-URL И текущий домен окна — логин мог увести на
+        // другой домен (readmanga → a.zazaza.me), сессия оседает там.
+        let mut labels: Vec<String> = Vec::new();
+        if !label.is_empty() {
+            labels.push(label.clone());
+        }
+        if let Ok(u) = win.url() {
+            if let Some(h) = u.host_str() {
+                let l = h
+                    .trim_start_matches("www.")
+                    .split('.')
+                    .next()
+                    .unwrap_or("")
+                    .to_string();
+                if !l.is_empty() && !labels.contains(&l) {
+                    labels.push(l);
+                }
+            }
+        }
+        if labels.is_empty() {
+            return;
+        }
+        // Cookie-jar домена (без аналитики), дедуп по имени: "name=val; name=val".
+        let mut jar: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+        for c in &cookies {
+            let in_domain = c
+                .domain()
+                .map(|d| labels.iter().any(|l| d.contains(l.as_str())))
+                .unwrap_or(false);
+            let is_junk = JUNK_COOKIE_PREFIXES.iter().any(|j| c.name().starts_with(j));
+            if in_domain && !is_junk {
+                jar.insert(c.name().to_string(), c.value().to_string());
+            }
+        }
+        if jar.is_empty() {
+            return; // куки ещё не появились — попробуем на следующем тике
+        }
+        SESSION_CAPTURED
+            .lock()
+            .expect("mutex не отравлен")
+            .push(source_id.clone());
+        let header = jar
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        store_captured_token(&app, &format!("Cookie: {header}"));
+    });
+}
+
+/// Зовётся инъектированным скриптом при находке токена (канал 1 — IPC).
+#[tauri::command]
+pub fn token_found(app: tauri::AppHandle, token: String) -> Result<(), String> {
+    tracing::info!("token_found (IPC): вызов дошёл до Rust");
+    store_captured_token(&app, &token);
     Ok(())
 }

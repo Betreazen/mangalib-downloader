@@ -1,7 +1,7 @@
-//! Dev-инструменты тестирования источников (TESTING §1–3):
+//! Dev-инструменты тестирования источников:
 //! headless-прогон полного pipeline одного сайта —
 //! search → get_chapters → get_pages → скачка первой страницы.
-//! Фаза 5: точечные шаги (Search/Chapters/Pages only), превью первой страницы,
+//! Точечные шаги (Search/Chapters/Pages only), превью первой страницы,
 //! doctor и запись фикстур — общие для CLI (test-source/test-all/record/doctor)
 //! и QA-панели Tauri (IPC `dev_*`).
 
@@ -29,7 +29,7 @@ pub struct StepResult {
 }
 
 /// До какого шага гнать pipeline («Search only / Chapters only / Pages only»
-/// из TESTING §1); по умолчанию — полный прогон со скачкой.
+/// в QA-панели); по умолчанию — полный прогон со скачкой.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StopAfter {
@@ -49,7 +49,7 @@ pub struct TestOpts {
     pub preview: bool,
 }
 
-/// Отчёт per-site прогона (TESTING §1).
+/// Отчёт per-site прогона.
 #[derive(Debug, Serialize)]
 pub struct SiteTestReport {
     pub source_id: String,
@@ -133,7 +133,33 @@ fn png_preview_b64(bytes: &[u8]) -> Option<String> {
     Some(base64::engine::general_purpose::STANDARD.encode(buf))
 }
 
-/// Pipeline одного источника на эталонном запросе (DoD-2); `opts` управляет
+/// Итог шага «каталог» (Ф4, `catalog_top`) как (ok, детали).
+/// Отдельная чистая функция — единственная ветвящаяся логика шага.
+fn catalog_step(result: &Result<Vec<crate::source::CatalogEntry>, SourceError>) -> (bool, String) {
+    match result {
+        Ok(entries) => match entries.first() {
+            Some(top) => (
+                true,
+                format!(
+                    "{} записей, топ-1: {} ({}/{}, голосов {})",
+                    entries.len(),
+                    top.title,
+                    top.rating,
+                    top.rating_scale,
+                    top.votes
+                ),
+            ),
+            None => (false, "каталог пуст".into()),
+        },
+        // Каталог реализуют не все источники — это не поломка.
+        Err(SourceError::NotImplemented(..)) => {
+            (true, "каталога нет (не участвует в топ-100)".into())
+        }
+        Err(e) => (false, e.to_string()),
+    }
+}
+
+/// Pipeline одного источника на эталонном запросе; `opts` управляет
 /// глубиной прогона и превью.
 pub async fn run_site_test(
     source_id: &str,
@@ -146,6 +172,12 @@ pub async fn run_site_test(
         report.error = Some(format!("неизвестный источник: {source_id}"));
         return report;
     };
+
+    // 0. Каталог (Ф4). Живой регресс топ-100: у mangalib/remanga/senkuro шаг
+    //    обязан быть зелёным, остальные отвечают «каталога нет» без сети.
+    let t = Instant::now();
+    let (ok, detail) = catalog_step(&src.catalog_top(5).await);
+    report.step("catalog", t, ok, detail);
 
     // 1. Поиск.
     let t = Instant::now();
@@ -211,50 +243,111 @@ pub async fn run_site_test(
         return report;
     }
 
-    // 3. Страницы первой главы.
+    // 3+4. Страницы + скачка. Первая глава часто «том 1 / глава 0» (служебный
+    //    тизер без картинок) или старый скан с удалёнными картинками на CDN, а
+    //    последняя бывает платным ранним доступом. Поэтому смоук пробует
+    //    несколько глав-кандидатов (середина обычно свободна и доступна, затем
+    //    свежая и первая) и берёт первую, что даёт непустые страницы И реально
+    //    скачивается. Это отражает рабочие главы адаптера, а не крайние случаи.
+    let _ = chapter; // guard выше гарантировал непустой список
+    let mut cand: Vec<usize> = Vec::new();
+    for ix in [chapters.len() / 2, chapters.len() - 1, 0] {
+        if !cand.contains(&ix) {
+            cand.push(ix);
+        }
+    }
     let t = Instant::now();
-    let pages = match src.get_pages(&first.manga_id, chapter).await {
-        Ok(p) => {
-            report.step("pages", t, true, format!("{} страниц", p.len()));
-            p
+    let mut best_pages: Vec<PageInfo> = Vec::new();
+    let mut last_err: Option<SourceError> = None;
+    let mut downloaded: Option<Vec<u8>> = None;
+    for &ix in &cand {
+        let pages = match src.get_pages(&first.manga_id, &chapters[ix]).await {
+            Ok(p) => p,
+            Err(e) => {
+                last_err = Some(e);
+                continue;
+            }
+        };
+        if pages.is_empty() {
+            continue;
         }
-        Err(e) => {
-            report.fail("pages", t, &e);
-            return report;
+        // Запоминаем страницы лучшего кандидата (на случай, если скачка везде упадёт).
+        if best_pages.is_empty() {
+            best_pages = pages.clone();
         }
-    };
-    report.pages_found = pages.len();
-    report.sample_page_urls = pages.iter().take(3).map(|p| p.url.clone()).collect();
-    let Some(page) = pages.first() else {
-        report.error = Some("страниц не найдено".into());
+        if opts.stop_after == StopAfter::Pages {
+            best_pages = pages;
+            break;
+        }
+        match download_page(&pages[0]).await {
+            Ok(bytes) => {
+                best_pages = pages;
+                downloaded = Some(bytes);
+                last_err = None;
+                break;
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+
+    // Шаг «страницы».
+    if best_pages.is_empty() {
+        match last_err.take() {
+            Some(e) => report.fail("pages", t, &e),
+            None => {
+                report.step("pages", t, true, "0 страниц".into());
+                report.error = Some("страниц не найдено".into());
+            }
+        }
         return report;
-    };
+    }
+    report.step("pages", t, true, format!("{} страниц", best_pages.len()));
+    report.pages_found = best_pages.len();
+    report.sample_page_urls = best_pages.iter().take(3).map(|p| p.url.clone()).collect();
     if opts.stop_after == StopAfter::Pages {
         return report;
     }
 
-    // 4. Скачка первой страницы (в память) + детекция формата.
+    // Шаг «скачка».
     let t = Instant::now();
-    match download_page(page).await {
-        Ok(bytes) => {
-            let ext = convert::detect_ext(&bytes);
+    match downloaded {
+        Some(bytes) => {
+            // comx отдаёт главу ZIP-архивом (одна «страница» = архив): для
+            // честного превью/формата распаковываем и берём первую картинку —
+            // ровно как это делает пайплайн скачивания (download.rs).
+            let (sample, note) = if crate::download::is_zip(&bytes) {
+                match crate::download::unzip_images(&bytes)
+                    .ok()
+                    .and_then(|mut v| (!v.is_empty()).then(|| v.remove(0)))
+                {
+                    Some(img) => (img, " (из ZIP-архива)"),
+                    None => (bytes.clone(), " (ZIP без картинок)"),
+                }
+            } else {
+                (bytes.clone(), "")
+            };
+            let ext = convert::detect_ext(&sample);
             report.detected_format = Some(ext.to_string());
             report.step(
                 "download",
                 t,
                 true,
-                format!("{} байт, формат {ext}", bytes.len()),
+                format!("{} байт, формат {ext}{note}", sample.len()),
             );
             if opts.preview {
-                report.first_page_preview_b64 = png_preview_b64(&bytes);
+                report.first_page_preview_b64 = png_preview_b64(&sample);
             }
         }
-        Err(e) => report.fail("download", t, &e),
+        None => {
+            let e = last_err
+                .unwrap_or_else(|| SourceError::Http(src.id().into(), "скачка не удалась".into()));
+            report.fail("download", t, &e);
+        }
     }
     report
 }
 
-/// Строка отчёта `doctor` (TESTING §2) — общая для CLI и GUI-вкладки.
+/// Строка отчёта `doctor` — общая для CLI и GUI-вкладки.
 #[derive(Debug, Serialize)]
 pub struct DoctorRow {
     pub id: String,
@@ -310,7 +403,7 @@ pub async fn run_doctor(tokens: &HashMap<String, String>, query: &str) -> Vec<Do
     rows
 }
 
-/// Полный прогон с записью сырых ответов в фикстуры (TESTING §3 `record`,
+/// Полный прогон с записью сырых ответов в фикстуры (CLI `record`,
 /// кнопка «Save as fixture» в QA-панели). Возвращает отчёт и пути файлов.
 pub async fn record_site(
     source_id: &str,
@@ -339,6 +432,34 @@ mod tests {
         let opts: TestOpts = serde_json::from_str("{}").expect("дефолты");
         assert_eq!(opts.stop_after, StopAfter::Download);
         assert!(!opts.preview);
+    }
+
+    #[test]
+    fn catalog_step_marks_missing_catalog_ok_and_empty_one_broken() {
+        use crate::source::CatalogEntry;
+        let entry = CatalogEntry {
+            source_id: "mangalib".into(),
+            manga_id: "x".into(),
+            title: "Берсерк".into(),
+            alt_titles: vec![],
+            cover: String::new(),
+            url: String::new(),
+            rating: 9.2,
+            rating_scale: 10.0,
+            votes: 41000,
+        };
+        let (ok, detail) = catalog_step(&Ok(vec![entry]));
+        assert!(ok);
+        assert!(detail.contains("Берсерк"));
+        // Источник без каталога — не регресс.
+        let (ok, _) = catalog_step(&Err(SourceError::NotImplemented(
+            "x".into(),
+            "каталог".into(),
+        )));
+        assert!(ok);
+        // Пустой каталог и сетевая ошибка — регресс.
+        assert!(!catalog_step(&Ok(vec![])).0);
+        assert!(!catalog_step(&Err(SourceError::Http("x".into(), "500".into()))).0);
     }
 
     #[test]

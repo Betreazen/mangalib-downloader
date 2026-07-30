@@ -4,91 +4,104 @@
 
 ## Что это
 
-Загрузчик глав манги. Начинался как клиент MangaLib (PySide6 GUI + CLI),
-сейчас расширяется в **мультисорс**: поиск по многим сайтам сразу и скачивание
-с того, где перевод/выпуск самый актуальный (больше всего глав).
+**MangaDL** — мультисорс-загрузчик манги на Rust + Tauri 2 + Svelte 5
+(Windows + Android): поиск по многим сайтам сразу, скачивание с того, где
+перевод самый актуальный (больше всего уникальных глав). Python-версия
+(исходный MangaLib-загрузчик и эталон паритета) удалена — вся разработка
+идёт в `mangadl/`.
 
 ## Карта кода
 
 ```text
-mangalib_dl/
-  api.py            MangaLib-клиент (переиспользуется семейством *Lib через api_base/site_id)
-  models.py         Chapter/Branch/Manga/Page (MangaLib)
-  downloader.py     Скачивание страниц по CDN MangaLib (относительные пути)
-  service.py        Оркестрация скачивания выбранной ветки перевода
-  gui.py / cli.py   UI MangaLib — НЕ ТРОГАЕМ без явной просьбы
-  ratelimit.py      Токен-бакет + ретраи (429/5xx/Retry-After)
-  packager.py       CBZ + безопасные имена файлов
-  storage.py        Конфиг/токен пользователя (~/.mangalib_downloader)
-  sources/          ← МУЛЬТИСОРС-ЯДРО (новое)
-    base.py         MangaSource + SearchResult/ChapterInfo/PageInfo
-    registry.py     Реестр источников: switch между сайтами по id
-    aggregator.py   Поиск по всем + группировка + выбор best (макс. глав)
-    download.py     Скачивание страниц по абсолютным URL (мультисорс-путь)
-    cli.py          python -m mangalib_dl.sources.cli search|download|sources
-    token_window.py Dev-окно: логин на сайте -> захват bearer-токена
-    token_store.py  tokens.json в конфиг-папке (не в репозитории)
-    liblib/remanga/senkuro/inkstory/mangahub/mangadex/shikimori.py — адаптеры
-    stubs.py        Сайты из ТЗ без адаптера (видны, но поднимают SourceError)
-mangadl/            ← Rust/Tauri-миграция (спека spec/migration-tauri-rust)
-  crates/mangadl-core   ядро: источники, агрегатор, http, service (скачка глав), devtools, record
-  crates/mangadl-cli    sources|search|test-source|test-all|record|doctor
-  crates/mangadl-tauri  оболочка Tauri 2: commands.rs (IPC UI) + QA-панель (фича devtools)
-  ui/                   Svelte-фронт: Поиск/Тайтл/Загрузки/Настройки + QaPanel
+mangadl/
+  crates/mangadl-core     ядро (без Tauri):
+    source.rs             трейт MangaSource + DTO (god-nodes — менять осознанно)
+    registry.rs           реестр 14 источников (id → адаптер, порядок = приоритет)
+    aggregator.rs         поиск по всем + группировка + best (макс. уникальных глав)
+    sources/*.rs          12 адаптеров (liblib.rs = mangalib/yaoilib/hentailib)
+    http.rs               токен-бакет + ретраи (429/5xx/Retry-After)
+    bridge.rs             HeadlessBridge (трейт + NoBridge) — mangahub/newmanga
+    service.rs            оркестрация скачки глав (раскладка, skip-existing, отчёт)
+    library.rs / reader.rs  Library/ на диске: manga.json+state.json+merge+экспорт /
+                          скан тайтлов и глав для читалки
+    tracker.rs            трекер новых глав tracked-тайтлов + автодокачка (Ф3)
+    top.rs                сводный топ-100: catalog_top 3 сайтов + байес (Ф4)
+    download.rs           страницы: fetch_full_bytes, ZIP-главы (comx), терпимость к битым
+    convert.rs / package.rs  формат/AVIF→JPG (фича avif) / CBZ
+    tokens.rs / storage.rs   tokens.json (~/.mangalib_downloader) / OutputStorage
+    devtools.rs / record.rs  per-site прогоны (QA) / запись живых фикстур
+  crates/mangadl-cli      sources|search|test-source|test-all|record|doctor
+  crates/mangadl-tauri    оболочка Tauri 2: commands.rs (IPC), headless_bridge.rs
+                          (WebviewBridge), token_capture.rs (окно логина; devtools)
+  ui/                     Svelte 5: Поиск/Тайтл/Библиотека/Читалка/Кабинет/
+                          Топ-100/Загрузки/Настройки + QaPanel
+docs/                     ARCHITECTURE, SITES, ANDROID-BUILD, AVIF-BUILD
 ```
 
 ## Как запускать
 
 ```bash
-# мультисорс
-python -m mangalib_dl.sources.cli sources            # список сайтов и статусы
-python -m mangalib_dl.sources.cli search "berserk"   # найти + показать лучший
-python -m mangalib_dl.sources.cli download "berserk" --out ./downloads --limit 3
-python -m mangalib_dl.sources.token_window           # захват токенов (dev, GUI)
-
-# тесты
-python -m pytest tests/ -q
-
-# Rust-миграция (из mangadl/): офлайн-тесты и QA-инструменты
+cd mangadl
+npm --prefix ui run build                   # фронт (после правок ui/ — обязательно)
+cargo run -p mangadl-tauri                  # GUI
 cargo test --workspace                      # PR-гейт (сеть не нужна)
 cargo run -p mangadl-cli -- doctor          # health-чек всех сайтов (live)
 cargo run -p mangadl-cli -- test-all --verified-only   # pipeline по всем (live)
-# QA-окно: npm --prefix ui run build; $env:MANGADL_MODE="site-test"; cargo run -p mangadl-tauri
-# Логи дебага (CLI и GUI): RUST_LOG=mangadl_core=debug — только наш код, чисто;
-#   RUST_LOG=debug — + внутренности hyper/tauri. По умолчанию тихо (warn), вывод в stderr.
-#   PowerShell: $env:RUST_LOG="mangadl_core=debug"; cargo run -p mangadl-cli -- search berserk
-
-# старый MangaLib UI (без изменений)
-python app.py
+# QA-окно: $env:MANGADL_MODE="site-test"; cargo run -p mangadl-tauri  (или Ctrl+Shift+D)
+# Релиз без QA-панели: cargo tauri build --bundles nsis -- --no-default-features
+# Логи: RUST_LOG=mangadl_core=debug (stderr; по умолчанию warn)
 ```
+
+Перед сдачей: `cargo fmt` → `cargo clippy --workspace --all-targets -- -D warnings`
+→ `cargo test --workspace`.
 
 ## Ключевые решения
 
-- **Идентичность источника** — `MangaSource.id`. Реестр (`registry.py`) — единая
-  точка переключения; агрегатор не знает про конкретные модули.
-- **«Актуальнее» = больше уникальных глав** (по (volume, number), не по строкам
-  веток), см. `aggregator._unique_chapter_count`.
-- **Семейство *Lib** (mangalib/yaoilib/hentailib/ranobelib/animelib) делит один
-  API `api.cdnlibs.org`; различие — `site_id`. Переиспользуем `MangaLibClient`.
-- **Токены** — только dev-удобство. В проде: мастер-аккаунт на сайт (см. SITES.md).
+- **Идентичность источника** — `id` в `registry.rs`; агрегатор не знает про
+  конкретные модули. Добавить сайт = адаптер `sources/<id>.rs` + запись в
+  `entries()` (см. docs/ARCHITECTURE.md «Как добавить источник»).
+- **«Актуальнее» = больше уникальных глав** по (том, номер) — не по строкам
+  веток. Инвариант закреплён тестом агрегатора.
+- **Семейство *Lib** делит один API `api.cdnlibs.org`, различие — `site_id`
+  (liblib.rs). Referer + probe живого CDN-сервера обязательны.
+- **Headless-мост** — единственный путь для JS/анти-бот шагов (mangahub —
+  главы, newmanga — поиск): трейт в ядре, WebviewBridge в Tauri, канал
+  результата — `document.title` чанками. В CLI моста нет (`NoBridge` даёт
+  внятную ошибку). newmanga не участвует в «поиске по всем» (окно моста во
+  время IPC ломает ответ) — только адресно.
+- **Паритет платных/скрытых глав**: `Locked`/`Unreleased`/`AuthRequired` в
+  `SourceError`; «0 страниц = failed» — общий предохранитель в service.rs.
+- **Токены** — dev-удобство: захват из webview (LOGIN_URLS) или ручная
+  вставка; newmanga = Basic «логин:пароль». В проде — мастер-аккаунт на сайт.
+
+## Грабли (проверено кровью)
+
+- Правка **только** `ui/` не пересобирает бинарь: `npm --prefix ui run build`,
+  затем `touch crates/mangadl-tauri/src/lib.rs` (dist вшивается при компиляции).
+- **Debug-бинарь грузит фронт с vite** (`devUrl`), а не из dist: перед
+  `cargo run -p mangadl-tauri` подними `npm --prefix ui run dev`, иначе окно
+  покажет ERR_CONNECTION_REFUSED. Release собирает dist сам.
+- JS: `paths.map(convertFileSrc)` ломает URL — map подставляет индекс в
+  параметр `protocol`; только `paths.map((p) => convertFileSrc(p))`.
+- Android на Windows: пробел в пути ломает NDK-линкер
+  (`CARGO_TARGET_DIR=C:/mdlt`), симлинк jniLibs требует Developer Mode —
+  обходы в docs/ANDROID-BUILD.md.
+- reqwest: фича называется `rustls`, не `rustls-tls`; mangadex требует
+  НЕ-браузерный User-Agent.
 
 ## Скиллы и правила (что применяем)
 
-Активны глобально (в `~/.claude/skills`, `~/.claude/rules`), релевантны здесь:
-
-- **ponytail** — писать минимальный работающий код (применялось при разработке ядра).
-- **ECC python-rules** — PEP8, type hints, pytest, black/ruff, immutability.
-- **spec-pilot** — для крупных новых фич собирать спеку до кодинга.
-- **graphify** — навигация по кодовой базе как по графу.
-
-Неприменимо к проекту: `Anthropic-Cybersecurity-Skills` (offensive-security,
-не относится к загрузчику манги) — намеренно не подключались.
+- **ponytail** — минимальный работающий код (активен всегда).
+- **graphify** — навигация по коду: `graphify query "<вопрос>"`
+  (граф в `graphify-out/`).
+- **ECC rust-rules** — fmt/clippy -D warnings, thiserror, тесты на фикстурах.
+- **spec-pilot** — для крупных новых фич: спека и явное «да» до кода.
 
 ## Конвенции
 
-- Комментарии и сообщения — по-русски (как в существующем коде).
-- Python: type hints, dataclasses для DTO, async/httpx для сети.
-- Один сбойный сайт не должен ронять поиск (agg ловит ошибки по источнику).
-- Не трогать `gui.py`/`cli.py`/`service.py` без явной просьбы.
+- Комментарии и сообщения — по-русски.
+- Один сбойный сайт не должен ронять поиск (агрегатор изолирует ошибки).
+- God-nodes (`source.rs`: трейт + DTO) менять только осознанно и с тестами.
+- Git: коммитим локально, **не пушим** без явной просьбы.
 
-См. также: `PROGRESS.md`, `docs/SITES.md`, `docs/ARCHITECTURE.md`.
+См. также: `docs/ARCHITECTURE.md`, `docs/SITES.md`.

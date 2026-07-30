@@ -1,20 +1,29 @@
-//! Адаптеры источников. Фаза 2: senkuro + семейство *Lib.
-//! Фаза 3: remanga/inkstory/mangadex/mangahub/shikimori + заглушки.
+//! Адаптеры источников — модуль на сайт (liblib = всё *Lib-семейство).
 
+pub mod comx;
 pub mod inkstory;
 pub mod liblib;
+pub mod mangabuff;
 pub mod mangadex;
 pub mod mangahub;
+pub mod mangapoisk;
+pub mod newmanga;
+pub mod readmanga;
 pub mod remanga;
 pub mod senkuro;
-pub mod shikimori;
-pub mod stubs;
+pub mod webtoons;
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use serde_json::Value;
 
 use crate::config;
+
+/// Заголовок `Referer: <base_url>/` для CDN картинок (хотлинк-защита).
+pub(crate) fn referer_headers(base_url: &str) -> HashMap<String, String> {
+    HashMap::from([("Referer".to_string(), format!("{base_url}/"))])
+}
 
 /// Python `str(value)` для `x.get(k, "")`: отсутствие ключа -> "",
 /// null -> "None" (да, как str(None)) — «грязные данные» не меняют поведение.
@@ -42,24 +51,51 @@ pub(crate) fn str_or_empty(v: Option<&Value>) -> String {
     v.and_then(Value::as_str).unwrap_or_default().to_string()
 }
 
+/// Accept для HTML-скрап-сайтов, которые ветвятся по заголовку (напр. mangapoisk
+/// на Inertia отдаёт по `Accept: application/json` пустой JSON вместо каталога).
+pub(crate) const HTML_ACCEPT: &str =
+    "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+
 /// Порт `base.py::_headers` + клиента: UA/Accept (+ Bearer-токен),
 /// редиректы reqwest следует по умолчанию (как follow_redirects=True).
 pub(crate) fn base_client(user_agent: &str, token: Option<&str>) -> reqwest::Client {
+    base_client_accept(user_agent, token, "application/json, text/plain, */*")
+}
+
+/// Как `base_client`, но с явным `Accept` (для HTML-сайтов — `HTML_ACCEPT`).
+pub(crate) fn base_client_accept(
+    user_agent: &str,
+    token: Option<&str>,
+    accept: &str,
+) -> reqwest::Client {
     let mut headers = reqwest::header::HeaderMap::new();
-    headers.insert(
-        reqwest::header::ACCEPT,
-        reqwest::header::HeaderValue::from_static("application/json, text/plain, */*"),
-    );
+    if let Ok(v) = reqwest::header::HeaderValue::from_str(accept) {
+        headers.insert(reqwest::header::ACCEPT, v);
+    }
     if let Some(t) = token {
-        let t = t.trim().to_string();
-        let value = if t.to_lowercase().starts_with("bearer ") {
-            t
+        let t = t.trim();
+        // Сессионные сайты (readmanga/mangahub/inkstory/…) хранят авторизацию в
+        // куках, а не в bearer-токене: захват кладёт готовую строку "Cookie: …".
+        // Её шлём как заголовок Cookie, а не Authorization.
+        if let Some(jar) = t
+            .strip_prefix("Cookie: ")
+            .or_else(|| t.strip_prefix("cookie: "))
+        {
+            if let Ok(v) = reqwest::header::HeaderValue::from_str(jar) {
+                headers.insert(reqwest::header::COOKIE, v);
+            }
         } else {
-            format!("Bearer {t}")
-        };
-        // Токен с недопустимыми для заголовка символами просто не шлём.
-        if let Ok(v) = reqwest::header::HeaderValue::from_str(&value) {
-            headers.insert(reqwest::header::AUTHORIZATION, v);
+            // «Bearer …» и «Basic …» (newmanga: HTTP Basic Auth) шлём как есть.
+            let lower = t.to_lowercase();
+            let value = if lower.starts_with("bearer ") || lower.starts_with("basic ") {
+                t.to_string()
+            } else {
+                format!("Bearer {t}")
+            };
+            // Токен с недопустимыми для заголовка символами просто не шлём.
+            if let Ok(v) = reqwest::header::HeaderValue::from_str(&value) {
+                headers.insert(reqwest::header::AUTHORIZATION, v);
+            }
         }
     }
     reqwest::Client::builder()

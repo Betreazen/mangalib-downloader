@@ -3,10 +3,22 @@
 //! с максимумом уникальных глав («самый актуальный»).
 
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 use futures::future::join_all;
 use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
+
+/// Потолок на один источник в поиске/уточнении: один медленный или зависший
+/// сайт (напр. headless-мост или анти-бот) не должен вешать весь агрегат.
+/// Мост укладывается в ~20с; берём с запасом.
+const SOURCE_OP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Источники, чей ПОИСК требует headless-мост (открывает окно webview).
+/// В «поиске по всем» их пропускаем: открытие окна во время IPC-команды поиска
+/// ломает доставку ответа в главное окно (UI виснет на «Ищу…», хотя ядро
+/// отработало). Такие источники доступны в поштучном тесте/по прямому запросу.
+const SKIP_IN_AGGREGATE_SEARCH: &[&str] = &["newmanga"];
 
 use crate::registry;
 use crate::source::{ChapterInfo, MangaSource, SearchResult};
@@ -123,33 +135,67 @@ impl Aggregator {
         limit_per_source: usize,
     ) -> (Vec<AggregatedTitle>, Vec<SourceFailure>) {
         let ids: Vec<String> = match source_ids {
+            // Явный список (напр. поштучный тест) — уважаем как есть, мост можно.
             Some(ids) => ids.to_vec(),
+            // «Поиск по всем» — без мостовых источников (окно во время IPC вешает UI).
             None => registry::all_source_ids(true)
                 .into_iter()
+                .filter(|id| !SKIP_IN_AGGREGATE_SEARCH.contains(id))
                 .map(str::to_string)
                 .collect(),
         };
-        let futs = ids.iter().map(|sid| async move {
-            let Some(src) = self.make(sid) else {
-                return Err((sid.clone(), format!("Неизвестный источник: {sid}")));
-            };
-            src.search(query, limit_per_source)
-                .await
-                .map_err(|e| (sid.clone(), e.to_string()))
-        });
         tracing::debug!(
             query,
             sources = ids.len(),
             "search_all: опрашиваю источники"
         );
+        // Каждый источник — в СВОЕЙ задаче: блокирующий/паникующий сайт не
+        // стопорит остальных, а таймаут срабатывает на таймере другого воркера
+        // (иначе один залипший источник вешал весь поиск — «Ищу…» бесконечно).
+        let query = query.to_string();
+        let handles: Vec<_> = ids
+            .into_iter()
+            .map(|sid| {
+                let token = self.tokens.get(&sid).cloned();
+                let query = query.clone();
+                tokio::spawn(async move {
+                    let Some(src) = registry::create_source(&sid, token) else {
+                        return Err((sid.clone(), format!("Неизвестный источник: {sid}")));
+                    };
+                    tracing::debug!(source = %sid, "search_all: старт источника");
+                    let r = match tokio::time::timeout(
+                        SOURCE_OP_TIMEOUT,
+                        src.search(&query, limit_per_source),
+                    )
+                    .await
+                    {
+                        Ok(r) => r.map_err(|e| (sid.clone(), e.to_string())),
+                        Err(_) => {
+                            tracing::warn!(source = %sid, "search_all: таймаут источника");
+                            Err((
+                                sid.clone(),
+                                format!("таймаут {}с", SOURCE_OP_TIMEOUT.as_secs()),
+                            ))
+                        }
+                    };
+                    tracing::debug!(source = %sid, ok = r.is_ok(), "search_all: финиш источника");
+                    r
+                })
+            })
+            .collect();
         let mut flat = Vec::new();
         let mut errors = Vec::new();
-        for res in join_all(futs).await {
-            match res {
-                Ok(found) => flat.extend(found),
-                Err(err) => {
+        for h in handles {
+            match h.await {
+                Ok(Ok(found)) => flat.extend(found),
+                Ok(Err(err)) => {
                     tracing::debug!(source = %err.0, error = %err.1, "источник упал при поиске");
                     errors.push(err);
+                }
+                Err(join_err) => {
+                    // Задача источника паникнула — не роняем весь поиск.
+                    tracing::warn!(error = %join_err, "задача источника паникнула");
+                    errors.push(("?".into(), format!("сбой задачи: {join_err}")));
                 }
             }
         }
@@ -202,10 +248,11 @@ impl Aggregator {
                     let src = self
                         .make(&sid)
                         .ok_or_else(|| format!("Неизвестный источник: {sid}"))?;
-                    let chapters = src
-                        .get_chapters(&m.result.manga_id)
-                        .await
-                        .map_err(|e| e.to_string())?;
+                    let chapters =
+                        tokio::time::timeout(SOURCE_OP_TIMEOUT, src.get_chapters(&m.result.manga_id))
+                            .await
+                            .map_err(|_| format!("таймаут {}с", SOURCE_OP_TIMEOUT.as_secs()))?
+                            .map_err(|e| e.to_string())?;
                     Ok::<u32, String>(unique_chapter_count(&chapters))
                 }
                 .await;
@@ -237,7 +284,7 @@ pub fn unique_chapter_count(chapters: &[ChapterInfo]) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    //! Порт tests/test_aggregator.py — паритет-гейт AC-2.
+    //! Порт исходных Python-тестов агрегатора (паритет поведения).
 
     use super::*;
 

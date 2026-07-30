@@ -1,6 +1,6 @@
-//! Абстракция выходного хранилища (ARCHITECTURE §11.1).
+//! Абстракция выходного хранилища.
 //! Ядро пишет только через этот трейт — на Android место `FsStorage`
-//! займёт реализация поверх SAF (Фаза 7).
+//! займёт реализация поверх SAF (follow-up).
 
 use std::path::PathBuf;
 
@@ -20,6 +20,9 @@ pub trait OutputStorage: Send + Sync {
     async fn make_cbz(&self, chapter_dir: &str, out_name: &str) -> Result<(), SourceError>;
     /// Для skip-existing/докачки.
     fn exists(&self, chapter_dir: &str) -> bool;
+    /// Рекурсивное удаление папки (форс-перекачка главы не должна
+    /// оставлять хвосты старых страниц). Нет папки — не ошибка.
+    fn remove_dir(&self, dir: &str) -> Result<(), SourceError>;
 }
 
 /// Хранилище поверх обычной файловой системы (desktop и app-dir Android).
@@ -57,5 +60,13 @@ impl OutputStorage for FsStorage {
 
     fn exists(&self, chapter_dir: &str) -> bool {
         self.root.join(chapter_dir).exists()
+    }
+
+    fn remove_dir(&self, dir: &str) -> Result<(), SourceError> {
+        match std::fs::remove_dir_all(self.root.join(dir)) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(SourceError::Io(e)),
+        }
     }
 }

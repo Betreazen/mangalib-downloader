@@ -1,13 +1,13 @@
-//! mangadl-cli — порт `mangalib_dl/sources/cli.py` (Фаза 2: sources + search;
-//! Фаза 3: test-source + doctor; Фаза 5: test-all + record; download — Фаза 7).
-//! Формат вывода повторяет Python-CLI — так сверяется паритет DoD-1.
+//! mangadl-cli — консольный интерфейс ядра: `sources`/`search` (пользовательские)
+//! и QA-инструменты `test-source`/`test-all`/`record`/`doctor`. Скачка глав —
+//! в GUI (service доступен и отсюда при необходимости).
 
 use mangadl_core::registry;
 use mangadl_core::{devtools, record, tokens, AggregatedTitle, Aggregator, SourceStatus};
 
 /// Логи для дебага. По умолчанию тихо (`warn`); `RUST_LOG=debug` (или
 /// `RUST_LOG=mangadl_core=debug`) включает подробности. Пишем в stderr —
-/// stdout остаётся чистым для паритетной сверки с Python-CLI (DoD-1).
+/// stdout остаётся чистым (машиночитаемый вывод команд).
 fn init_tracing() {
     use tracing_subscriber::{fmt, EnvFilter};
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
@@ -96,7 +96,7 @@ async fn cmd_search(query: &str, source_ids: Option<&[String]>) {
     );
 }
 
-/// Полный pipeline одного сайта, отчёт JSON'ом, exit-код (TESTING §3, DoD-2).
+/// Полный pipeline одного сайта, отчёт JSON'ом, exit-код.
 async fn cmd_test_source(source_id: &str, query: &str) -> i32 {
     let token = tokens::load_tokens().get(source_id).cloned();
     let report =
@@ -108,7 +108,7 @@ async fn cmd_test_source(source_id: &str, query: &str) -> i32 {
     i32::from(!report.is_ok())
 }
 
-/// Pipeline по всем источникам, сводка + exit-код (TESTING §3 `test-all`).
+/// Pipeline по всем источникам, сводка + exit-код.
 /// stub -> skip; падение unverified -> warn; exit ≠ 0 только по verified.
 async fn cmd_test_all(query: &str, verified_only: bool) -> i32 {
     let all_tokens = tokens::load_tokens();
@@ -151,7 +151,7 @@ async fn cmd_test_all(query: &str, verified_only: bool) -> i32 {
     i32::from(verified_failed)
 }
 
-/// Записать сырые ответы pipeline в фикстуры (TESTING §3 `record`).
+/// Записать сырые ответы pipeline в фикстуры.
 async fn cmd_record(source_id: &str, query: &str) -> i32 {
     let token = tokens::load_tokens().get(source_id).cloned();
     let dir = record::default_fixtures_dir();
@@ -174,7 +174,7 @@ async fn cmd_record(source_id: &str, query: &str) -> i32 {
     i32::from(!report.is_ok())
 }
 
-/// Health-чек всех источников лёгким поиском (TESTING §2).
+/// Health-чек всех источников лёгким поиском.
 /// stub -> skip, unverified -> warn; exit ≠ 0, если упал verified.
 async fn cmd_doctor() -> i32 {
     let rows = devtools::run_doctor(&tokens::load_tokens(), "naruto").await;

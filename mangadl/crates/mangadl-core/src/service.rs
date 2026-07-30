@@ -1,34 +1,41 @@
-//! Оркестрация скачки выбранных глав — порт `service.py` на мультисорс-путь
-//! (Фаза 4). Раскладка на диске как у Python: `<тайтл>/<источник>/<глава>/
-//! original|converted/` + CBZ `<глава> [original|converted].cbz` рядом (DoD-3).
-//! Пишет только через `OutputStorage` — Android-реализация встанет без правок.
+//! Оркестрация скачки выбранных глав (мультисорс-путь).
+//! Раскладка v2: `Library/<Тайтл>/<Глава>/NNN.jpg` (канонический JPEG) +
+//! manga.json через `library.rs`. CBZ — опциональный экспорт (деф. выкл).
+//! Страницы пишутся только через `OutputStorage`.
 
 use serde::{Deserialize, Serialize};
 
-use crate::config;
 use crate::download::{download_chapter_pages, DownloadOpts};
 use crate::error::SourceError;
+use crate::library::Library;
 use crate::package::safe_name;
 use crate::source::{ChapterInfo, MangaSource};
 use crate::storage::OutputStorage;
 
-/// Опции скачки с фронта (дефолты как DownloadOptions в service.py).
+/// Опции скачки с фронта. Неизвестные поля (старый `convert`) игнорируются —
+/// канонизация в JPEG теперь безусловная.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(default)]
 pub struct JobOpts {
     pub make_cbz_files: bool,
-    pub convert: bool,
     pub skip_existing: bool,
 }
 
 impl Default for JobOpts {
     fn default() -> Self {
         Self {
-            make_cbz_files: true,
-            convert: true,
+            make_cbz_files: false, // решение ТЗ v2 №4: CBZ по умолчанию выключен
             skip_existing: true,
         }
     }
+}
+
+/// Что качаем: идентичность тайтла для manga.json.
+#[derive(Clone, Copy, Debug)]
+pub struct MangaRef<'a> {
+    pub title: &'a str,
+    pub manga_id: &'a str,
+    pub cover_url: &'a str,
 }
 
 /// Итог скачки — порт DownloadReport из service.py.
@@ -50,33 +57,32 @@ pub struct DownloadReport {
 /// как ProgressFn в service.py.
 pub type JobProgressFn<'a> = dyn Fn(&str, usize, usize, usize, usize) + Send + Sync + 'a;
 
-/// Глава считается скачанной, если есть её CBZ или папка original —
-/// упрощение `_already_downloaded` (трейт не умеет проверять «непустоту»).
-fn already_downloaded(storage: &dyn OutputStorage, root: &str, base: &str) -> bool {
-    storage.exists(&format!("{root}/{base} [original].cbz"))
-        || storage.exists(&format!("{root}/{base}/original"))
-}
-
-/// Скачивает выбранные главы источника: страницы -> original/ (+converted/)
-/// -> CBZ. Ошибка одной главы не прерывает остальные (как в service.py).
+/// Скачивает выбранные главы источника в `Library/<Тайтл>/<Глава>/NNN.jpg`,
+/// создаёт/дополняет manga.json. Ошибка одной главы не прерывает остальные.
 #[allow(clippy::too_many_arguments)]
 pub async fn download_chapters(
     src: &dyn MangaSource,
-    manga_title: &str,
-    manga_id: &str,
+    manga: &MangaRef<'_>,
     chapters: &[ChapterInfo],
     storage: &dyn OutputStorage,
+    library: &Library,
     opts: &JobOpts,
     progress: Option<&JobProgressFn<'_>>,
     should_cancel: Option<&(dyn Fn() -> bool + Send + Sync)>,
 ) -> DownloadReport {
     let mut report = DownloadReport {
-        manga_title: manga_title.to_string(),
+        manga_title: manga.title.to_string(),
         ..Default::default()
     };
-    // Раскладка мультисорс-CLI: <out>/<safe(title)>/<source_id>/<глава>.
-    let root = format!("{}/{}", safe_name(manga_title), src.id());
+    // ponytail: storage и library смотрят на один корень — storage качает
+    // страницы (SAF-абстракция), library владеет метаданными (обычная ФС).
+    let root = format!("Library/{}", safe_name(manga.title));
     report.output_dir = root.clone();
+
+    if let Err(e) = library.ensure_title(manga.title, src.id(), manga.manga_id, manga.cover_url) {
+        report.errors.push(format!("manga.json: {e}"));
+        return report; // библиотека недоступна на запись — качать некуда
+    }
 
     let client = match crate::http::default_client() {
         Ok(c) => c,
@@ -85,16 +91,23 @@ pub async fn download_chapters(
             return report;
         }
     };
-    let dl_opts = DownloadOpts {
-        convert_quality: opts.convert.then_some(config::CONVERT_QUALITY),
-        ..DownloadOpts::default()
-    };
+    let dl_opts = DownloadOpts::default();
     let total = chapters.len();
     let notify = |msg: &str, i: usize, pages_done: usize, pages_total: usize| {
         if let Some(cb) = progress {
             cb(msg, i, total, pages_done, pages_total);
         }
     };
+
+    // «Скачана» = по ключу (том, номер), не по имени папки: другой источник
+    // зовёт ту же главу иначе («Клейм» vs «Клеймо») — без этого плодятся дубли.
+    // ponytail: если дубли уже есть, карта помнит один — force-перекачка
+    // чистит его, второй остаётся до ручного удаления.
+    let existing: std::collections::HashMap<String, String> =
+        crate::reader::chapter_list(&library.title_dir(manga.title))
+            .into_iter()
+            .map(|c| (c.key, c.dir))
+            .collect();
 
     for (idx, ch) in chapters.iter().enumerate() {
         let i = idx + 1;
@@ -106,16 +119,34 @@ pub async fn download_chapters(
         let label = ch.label();
         let base = safe_name(&label);
         let ch_dir = format!("{root}/{base}");
+        let key = format!("{}-{}", ch.volume, ch.number);
 
-        if opts.skip_existing && already_downloaded(storage, &root, &base) {
-            report.chapters_skipped += 1;
-            notify(&format!("↪ {label}: уже скачана, пропуск"), i, 0, 0);
-            continue;
+        // Папка с точно таким именем ИЛИ та же (том, номер) под другим именем.
+        let existing_dir = if storage.exists(&ch_dir) {
+            Some(base.clone())
+        } else {
+            existing.get(&key).cloned()
+        };
+        if let Some(dir) = existing_dir {
+            if opts.skip_existing {
+                report.chapters_skipped += 1;
+                notify(&format!("↪ {label}: уже скачана, пропуск"), i, 0, 0);
+                continue;
+            }
+            // Форс-перекачка: чистим старую папку главы (возможно, с другим
+            // именем), иначе останутся хвосты/дубль.
+            if let Err(e) = storage.remove_dir(&format!("{root}/{dir}")) {
+                report.chapters_failed += 1;
+                report
+                    .errors
+                    .push(format!("{label}: не очистить папку: {e}"));
+                continue;
+            }
         }
 
         notify(&format!("📖 {label}: получаю страницы…"), idx, 0, 0);
         let outcome = async {
-            let pages = src.get_pages(manga_id, ch).await?;
+            let pages = src.get_pages(manga.manga_id, ch).await?;
             let pages_total = pages.len();
             let page_progress = |done: usize, tot: usize, _msg: &str| {
                 notify(&format!("⬇ {label}"), idx, done, tot);
@@ -131,27 +162,32 @@ pub async fn download_chapters(
             .await?;
             if opts.make_cbz_files && n > 0 {
                 storage
-                    .make_cbz(
-                        &format!("{ch_dir}/original"),
-                        &format!("{root}/{base} [original].cbz"),
-                    )
+                    .make_cbz(&ch_dir, &format!("{root}/{base}.cbz"))
                     .await?;
-                if opts.convert {
-                    storage
-                        .make_cbz(
-                            &format!("{ch_dir}/converted"),
-                            &format!("{root}/{base} [converted].cbz"),
-                        )
-                        .await?;
-                }
             }
             Ok::<usize, SourceError>(pages_total)
         }
         .await;
 
         match outcome {
+            // 0 страниц: глава скрыта/платная/недоступна, но источник не поднял
+            // Locked/Unreleased — не считаем «скачанной», чтобы не было тихого
+            // «готово, 0 страниц» (общий предохранитель для всех адаптеров).
+            Ok(0) => {
+                report.chapters_failed += 1;
+                report
+                    .errors
+                    .push(format!("{label}: нет страниц (скрыта/платная/недоступна)"));
+                notify(&format!("⚠ {label}: страниц нет"), i, 0, 0);
+            }
             Ok(pages_total) => {
                 report.chapters_done += 1;
+                // Источник главы — в manga.json (тот же ключ, что у state.json);
+                // сбой записи не портит скачанную главу, только warn.
+                let key = format!("{}-{}", ch.volume, ch.number);
+                if let Err(e) = library.record_chapter_source(manga.title, &key, src.id()) {
+                    tracing::warn!(chapter = %key, error = %e, "не записан источник главы");
+                }
                 notify(&format!("✅ {label} готова"), i, pages_total, pages_total);
             }
             Err(SourceError::Unreleased(_)) => {
@@ -205,11 +241,14 @@ mod tests {
 
     #[test]
     fn job_opts_deserialize_defaults() {
-        // Контракт с фронтом: {} -> все дефолты как в service.py.
+        // Контракт с фронтом: {} -> CBZ выкл (ТЗ v2 №4), skip-existing вкл;
+        // старое поле convert игнорируется без ошибки.
         let opts: JobOpts = serde_json::from_str("{}").expect("дефолты");
-        assert!(opts.make_cbz_files && opts.convert && opts.skip_existing);
-        let opts: JobOpts =
-            serde_json::from_str(r#"{"convert":false,"skip_existing":false}"#).expect("разбор");
-        assert!(!opts.convert && !opts.skip_existing && opts.make_cbz_files);
+        assert!(!opts.make_cbz_files && opts.skip_existing);
+        let opts: JobOpts = serde_json::from_str(
+            r#"{"make_cbz_files":true,"convert":false,"skip_existing":false}"#,
+        )
+        .expect("разбор");
+        assert!(opts.make_cbz_files && !opts.skip_existing);
     }
 }

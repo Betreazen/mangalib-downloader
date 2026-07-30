@@ -5,7 +5,10 @@
 use serde::Serialize;
 
 use crate::source::{MangaSource, SourceStatus};
-use crate::sources::{inkstory, liblib, mangadex, mangahub, remanga, senkuro, shikimori, stubs};
+use crate::sources::{
+    comx, inkstory, liblib, mangabuff, mangadex, mangahub, mangapoisk, newmanga, readmanga,
+    remanga, senkuro, webtoons,
+};
 
 /// Сводка по источнику для UI/CLI — порт `source_meta()`.
 #[derive(Clone, Debug, Serialize)]
@@ -110,31 +113,70 @@ fn entries() -> Vec<Entry> {
         ),
         lib_entry(&liblib::YAOILIB),
         lib_entry(&liblib::HENTAILIB),
-        entry(
-            shikimori::ID,
-            shikimori::NAME,
-            shikimori::BASE_URL,
-            "ru",
-            false,
-            verified,
-            shikimori::NOTES,
-            Box::new(|t| Box::new(shikimori::ShikimoriSource::new(t))),
-        ),
-        lib_entry(&liblib::RANOBELIB),
-        lib_entry(&liblib::ANIMELIB),
     ];
-    for meta in &stubs::STUBS {
-        v.push(entry(
-            meta.id,
-            meta.name,
-            meta.base_url,
-            "ru",
-            true,
-            SourceStatus::Stub,
-            meta.notes,
-            Box::new(move |_| Box::new(stubs::StubSource::new(meta))),
-        ));
-    }
+    // Хвост в порядке registry.py: все адаптеры реализованы (unverified до live),
+    // заглушек не осталось. comx — search/chapters есть, страницы-архив (§comx.rs).
+    let unverified = SourceStatus::Unverified;
+    v.push(entry(
+        readmanga::ID,
+        readmanga::NAME,
+        readmanga::BASE_URL,
+        "ru",
+        true,
+        unverified,
+        readmanga::NOTES,
+        Box::new(|t| Box::new(readmanga::ReadMangaSource::new(t))),
+    ));
+    v.push(entry(
+        mangabuff::ID,
+        mangabuff::NAME,
+        mangabuff::BASE_URL,
+        "ru",
+        true,
+        unverified,
+        mangabuff::NOTES,
+        Box::new(|t| Box::new(mangabuff::MangaBuffSource::new(t))),
+    ));
+    v.push(entry(
+        newmanga::ID,
+        newmanga::NAME,
+        newmanga::BASE_URL,
+        "ru",
+        true,
+        unverified,
+        newmanga::NOTES,
+        Box::new(|t| Box::new(newmanga::NewMangaSource::new(t))),
+    ));
+    v.push(entry(
+        mangapoisk::ID,
+        mangapoisk::NAME,
+        mangapoisk::BASE_URL,
+        "ru",
+        true,
+        unverified,
+        mangapoisk::NOTES,
+        Box::new(|t| Box::new(mangapoisk::MangaPoiskSource::new(t))),
+    ));
+    v.push(entry(
+        comx::ID,
+        comx::NAME,
+        comx::BASE_URL,
+        "ru",
+        true, // глава = ZIP-архив; download.rs распаковывает (нужен логин на сайте)
+        unverified,
+        comx::NOTES,
+        Box::new(|t| Box::new(comx::ComXSource::new(t))),
+    ));
+    v.push(entry(
+        webtoons::ID,
+        webtoons::NAME,
+        webtoons::BASE_URL,
+        "en",
+        true,
+        unverified,
+        webtoons::NOTES,
+        Box::new(|t| Box::new(webtoons::WebtoonsSource::new(t))),
+    ));
     v
 }
 
@@ -181,16 +223,11 @@ mod tests {
                 "mangadex",
                 "yaoilib",
                 "hentailib",
-                "shikimori",
-                "ranobelib",
-                "animelib",
                 "readmanga",
                 "mangabuff",
                 "newmanga",
-                "desu",
                 "mangapoisk",
                 "comx",
-                "mangaplus",
                 "webtoons",
             ]
         );
@@ -199,18 +236,21 @@ mod tests {
     #[test]
     fn downloadable_only_filters_meta_and_stub_sources() {
         let ids = all_source_ids(true);
-        // meta-only и текстовые — вне скачивания.
-        for absent in [
-            "shikimori",
-            "ranobelib",
-            "animelib",
-            "readmanga",
-            "webtoons",
-        ] {
-            assert!(!ids.contains(&absent), "{absent} не должен качаться");
-        }
+        // comx теперь качается: глава-архив ZIP распаковывается в download.rs
+        // (под логином на сайте). Все реализованные адаптеры — в списке.
         for present in [
-            "mangalib", "remanga", "senkuro", "inkstory", "mangahub", "mangadex",
+            "mangalib",
+            "remanga",
+            "senkuro",
+            "inkstory",
+            "mangahub",
+            "mangadex",
+            "readmanga",
+            "mangabuff",
+            "newmanga",
+            "mangapoisk",
+            "webtoons",
+            "comx",
         ] {
             assert!(ids.contains(&present), "{present} должен качаться");
         }
@@ -222,7 +262,11 @@ mod tests {
             ("senkuro", SourceStatus::Verified),
             ("remanga", SourceStatus::Verified),
             ("mangadex", SourceStatus::Unverified),
-            ("webtoons", SourceStatus::Stub),
+            ("webtoons", SourceStatus::Unverified),
+            ("mangabuff", SourceStatus::Unverified),
+            ("newmanga", SourceStatus::Unverified),
+            ("readmanga", SourceStatus::Unverified),
+            ("comx", SourceStatus::Unverified),
         ] {
             let src = create_source(id, None).expect("есть в реестре");
             assert_eq!(src.id(), id);
@@ -233,20 +277,20 @@ mod tests {
 
     #[test]
     fn statuses_for_doctor_are_correct() {
-        // AC-3: «doctor показывает верный статус по всем».
+        // «doctor показывает верный статус по всем».
+        // Все сайты ТЗ реализованы — заглушек не осталось.
         let metas = source_meta();
         let stub_count = metas
             .iter()
             .filter(|m| m.status == SourceStatus::Stub)
             .count();
-        assert_eq!(stub_count, 8);
+        assert_eq!(stub_count, 0);
         let dex = metas.iter().find(|m| m.id == "mangadex").expect("mangadex");
         assert_eq!(dex.status, SourceStatus::Unverified);
         assert_eq!(dex.lang, "en");
-        let shiki = metas
-            .iter()
-            .find(|m| m.id == "shikimori")
-            .expect("shikimori");
-        assert!(!shiki.can_download);
+        // comx: глава-архив ZIP распаковывается в download.rs -> качается.
+        let comx = metas.iter().find(|m| m.id == "comx").expect("comx");
+        assert_eq!(comx.status, SourceStatus::Unverified);
+        assert!(comx.can_download);
     }
 }

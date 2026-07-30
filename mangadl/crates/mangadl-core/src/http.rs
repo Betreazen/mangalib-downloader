@@ -57,11 +57,17 @@ pub fn parse_retry_after(value: Option<&str>, max: f64) -> Option<f64> {
     Some(delta.clamp(0.0, max))
 }
 
-/// Общий клиент приложения (пул соединений, браузерный UA, редиректы).
+/// Клиент СКАЧИВАНИЯ (пул соединений, браузерный UA, редиректы).
+/// Для больших файлов (comx: глава-архив ~20МБ, особенно через VPN) тотальный
+/// таймаут не годится — он режет медленную, но идущую загрузку на полуслове
+/// («error decoding response body» ровно через REQUEST_TIMEOUT_SECS). Вместо
+/// него `read_timeout` — потолок на КАЖДОЕ чтение тела (сбрасывается при
+/// прогрессе): рвём только реально зависшее соединение, а качать можно долго.
 pub fn default_client() -> Result<reqwest::Client, SourceError> {
     reqwest::Client::builder()
         .user_agent(config::USER_AGENT)
-        .timeout(Duration::from_secs_f64(config::REQUEST_TIMEOUT_SECS))
+        .connect_timeout(Duration::from_secs_f64(config::REQUEST_TIMEOUT_SECS))
+        .read_timeout(Duration::from_secs_f64(config::REQUEST_TIMEOUT_SECS))
         .build()
         .map_err(|e| SourceError::Http("client".into(), e.to_string()))
 }
@@ -115,6 +121,13 @@ pub async fn request_with_retries(
                         tokio::time::sleep(Duration::from_secs_f64(wait)).await;
                         continue;
                     }
+                } else if status == 423 {
+                    // 423 Locked — платная глава/ранний доступ (remanga так
+                    // отвечает на titles/chapters платных глав). Классифицируем
+                    // как Locked для всех адаптеров: отчёт покажет «🔒 платная»,
+                    // а не «ошибка сети».
+                    tracing::debug!(url, %method, "HTTP 423 — платный контент");
+                    return Err(SourceError::Locked(url.to_string()));
                 } else if resp.status().is_client_error() || resp.status().is_server_error() {
                     // Неретраябельный статус — сразу ошибка (как raise_for_status).
                     tracing::debug!(url, status, %method, "неретраябельная ошибка HTTP");

@@ -1,14 +1,18 @@
-//! IPC-команды основного UI (ARCHITECTURE §8, Фаза 4) — тонкие обёртки над
+//! IPC-команды основного UI — тонкие обёртки над
 //! ядром. Прогресс скачки — событие `download://progress`. Формы JSON
 //! проверяют IPC-контракт-тесты. Команды pub в модуле (не в корне крейта —
-//! грабля E0255 из Фазы 5 не срабатывает), регистрация — в `run()`.
+//! грабля E0255 не срабатывает), регистрация — в `run()`.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use mangadl_core::aggregator::{AggregatedTitle, Aggregator, SourceFailure};
-use mangadl_core::{registry, service, tokens, ChapterInfo, FsStorage};
+use mangadl_core::library::ImportReport;
+use mangadl_core::{
+    reader, registry, service, tokens, top, tracker, ChapterInfo, FsStorage, Library, MangaMeta,
+    TitleState,
+};
 use serde::Serialize;
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 // Выбор папки диалогом — только desktop (на Android произвольная папка недоступна).
 #[cfg(desktop)]
 use tauri_plugin_dialog::DialogExt;
@@ -101,12 +105,15 @@ pub async fn get_chapters(source_id: String, manga_id: String) -> Result<Vec<Cha
 }
 
 /// Скачка выбранных глав: события прогресса + итоговый отчёт.
+/// Аргументы диктует IPC-форма фронта (Tauri-команда, а не библиотечный API).
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn download_chapters(
     app: tauri::AppHandle,
     source_id: String,
     manga_id: String,
     manga_title: String,
+    cover: Option<String>,
     chapters: Vec<ChapterInfo>,
     output_root: String,
     opts: service::JobOpts,
@@ -124,6 +131,7 @@ pub async fn download_chapters(
     CANCEL.store(false, Ordering::Relaxed);
 
     let storage = FsStorage::new(&output_root);
+    let library = Library::new(&output_root);
     let progress = |msg: &str, ch: usize, ch_total: usize, p: usize, p_total: usize| {
         // Потерянное событие не должно ронять скачку.
         let _ = app.emit(
@@ -138,12 +146,17 @@ pub async fn download_chapters(
         );
     };
     let cancelled = || CANCEL.load(Ordering::Relaxed);
+    let manga = service::MangaRef {
+        title: &manga_title,
+        manga_id: &manga_id,
+        cover_url: cover.as_deref().unwrap_or(""),
+    };
     Ok(service::download_chapters(
         src.as_ref(),
-        &manga_title,
-        &manga_id,
+        &manga,
         &chapters,
         &storage,
+        &library,
         &opts,
         Some(&progress),
         Some(&cancelled),
@@ -179,6 +192,334 @@ pub fn clear_token(source_id: String) -> Result<(), String> {
     tokens::clear_token(&source_id).map_err(|e| e.to_string())
 }
 
+// ---------- Библиотека / читалка (Ф2) ----------
+
+/// Имена папок приходят от фронта — не даём выйти за пределы Library/.
+fn safe_component(name: &str) -> Result<(), String> {
+    if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") {
+        return Err(format!("недопустимое имя: {name}"));
+    }
+    Ok(())
+}
+
+/// Открывает asset-scope на `Library/` (и только на неё): страницы читалки
+/// грузятся через convertFileSrc — стриминг с диска без IPC-base64.
+fn allow_library_assets(app: &tauri::AppHandle, lib: &Library) {
+    if let Err(e) = app.asset_protocol_scope().allow_directory(lib.root(), true) {
+        tracing::warn!(error = %e, "asset-scope на Library/ не открылся");
+    }
+}
+
+/// Карточка тайтла: метаданные + состояние + скачанные главы.
+#[derive(Serialize)]
+pub struct LibraryTitleDetail {
+    pub meta: Option<MangaMeta>,
+    pub state: TitleState,
+    pub chapters: Vec<reader::ReaderChapter>,
+}
+
+/// Страницы главы для читалки.
+#[derive(Serialize)]
+pub struct ReaderPages {
+    /// Абсолютные пути; фронт конвертит convertFileSrc.
+    pub pages: Vec<String>,
+    /// Детект вебтуна → режим вертикального скролла по умолчанию.
+    pub webtoon: bool,
+}
+
+#[tauri::command]
+pub async fn library_list(app: tauri::AppHandle, output_root: String) -> Vec<reader::LibraryTitle> {
+    tracing::debug!(ipc = "library_list", "IPC-команда");
+    let lib = Library::new(&output_root);
+    allow_library_assets(&app, &lib);
+    reader::scan(&lib)
+}
+
+#[tauri::command]
+pub async fn library_title(
+    app: tauri::AppHandle,
+    output_root: String,
+    dir: String,
+) -> Result<LibraryTitleDetail, String> {
+    tracing::debug!(ipc = "library_title", dir, "IPC-команда");
+    safe_component(&dir)?;
+    let lib = Library::new(&output_root);
+    allow_library_assets(&app, &lib);
+    Ok(LibraryTitleDetail {
+        meta: lib.read_meta(&dir),
+        state: lib.read_state(&dir),
+        chapters: reader::chapter_list(&lib.title_dir(&dir)),
+    })
+}
+
+#[tauri::command]
+pub async fn reader_pages(
+    output_root: String,
+    dir: String,
+    chapter_dir: String,
+) -> Result<ReaderPages, String> {
+    tracing::debug!(ipc = "reader_pages", dir, chapter_dir, "IPC-команда");
+    safe_component(&dir)?;
+    safe_component(&chapter_dir)?;
+    let lib = Library::new(&output_root);
+    let pages = reader::chapter_pages(&lib.title_dir(&dir), &chapter_dir);
+    let webtoon = reader::detect_webtoon(&pages);
+    Ok(ReaderPages {
+        pages: pages.iter().map(|p| p.display().to_string()).collect(),
+        webtoon,
+    })
+}
+
+#[tauri::command]
+pub fn state_get(output_root: String, dir: String) -> Result<TitleState, String> {
+    tracing::debug!(ipc = "state_get", dir, "IPC-команда");
+    safe_component(&dir)?;
+    Ok(Library::new(&output_root).read_state(&dir))
+}
+
+/// Патч состояния: merge с диском по updated_at (unix-секунды ставит фронт),
+/// атомарная запись; возвращает итоговое состояние.
+#[tauri::command]
+pub fn state_patch(
+    output_root: String,
+    dir: String,
+    patch: TitleState,
+) -> Result<TitleState, String> {
+    tracing::debug!(ipc = "state_patch", dir, "IPC-команда");
+    safe_component(&dir)?;
+    Library::new(&output_root)
+        .write_state(&dir, &patch)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn remove_bookmark(
+    output_root: String,
+    dir: String,
+    key: String,
+) -> Result<TitleState, String> {
+    tracing::debug!(ipc = "remove_bookmark", dir, key, "IPC-команда");
+    safe_component(&dir)?;
+    Library::new(&output_root)
+        .remove_bookmark(&dir, &key)
+        .map_err(|e| e.to_string())
+}
+
+// ---------- Кабинет / трекер / экспорт (Ф3) ----------
+
+/// Статус трекера для кабинета: идёт ли проверка, когда была последняя,
+/// её отчёты (бейджи «+N» строит фронт).
+#[derive(Clone, Default, Serialize)]
+pub struct TrackerStatus {
+    pub running: bool,
+    pub last_run: Option<u64>,
+    pub reports: Vec<tracker::TrackReport>,
+}
+
+/// Последний результат трекера (одна проверка на приложение за раз).
+static TRACKER: std::sync::Mutex<TrackerStatus> = std::sync::Mutex::new(TrackerStatus {
+    running: false,
+    last_run: None,
+    reports: Vec::new(),
+});
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// Проверка новых глав всех tracked-тайтлов + автодокачка. Планировщик —
+/// на фронте (интервал живёт в настройках UI): старт приложения + таймер +
+/// кнопка «проверить сейчас» зовут одну и ту же команду.
+#[tauri::command]
+pub async fn tracker_check_now(
+    app: tauri::AppHandle,
+    output_root: String,
+) -> Result<Vec<tracker::TrackReport>, String> {
+    tracing::debug!(ipc = "tracker_check_now", "IPC-команда");
+    {
+        let mut st = TRACKER.lock().expect("лок трекера не отравлен");
+        if st.running {
+            return Err("Проверка уже идёт.".into());
+        }
+        st.running = true;
+    }
+    let lib = Library::new(&output_root);
+    let storage = FsStorage::new(&output_root);
+    let toks = tokens::load_tokens();
+    let make = move |id: &str| registry::create_source(id, toks.get(id).cloned());
+    // check_all не паникует (все ошибки — в отчёты), флаг running снимется.
+    let reports = tracker::check_all(&make, &lib, &storage).await;
+    {
+        let mut st = TRACKER.lock().expect("лок трекера не отравлен");
+        st.running = false;
+        st.last_run = Some(unix_now());
+        st.reports = reports.clone();
+    }
+    // Кабинет обновляет бейджи по событию (проверка могла идти из таймера).
+    let _ = app.emit("tracker://done", &reports);
+    Ok(reports)
+}
+
+#[tauri::command]
+pub fn tracker_status() -> TrackerStatus {
+    tracing::debug!(ipc = "tracker_status", "IPC-команда");
+    TRACKER.lock().expect("лок трекера не отравлен").clone()
+}
+
+/// Экспорт состояния библиотеки в json-файл через диалог сохранения.
+/// None — пользователь отменил диалог.
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn state_export(
+    app: tauri::AppHandle,
+    output_root: String,
+) -> Result<Option<String>, String> {
+    tracing::debug!(ipc = "state_export", "IPC-команда");
+    let file = Library::new(&output_root).export();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_file_name("mangadl-state.json")
+            .add_filter("JSON", &["json"])
+            .blocking_save_file()
+            .and_then(|p| p.into_path().ok())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let bytes = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Импорт состояния из json-файла: merge/создание заглушек (library::import).
+/// None — пользователь отменил диалог.
+#[cfg(desktop)]
+#[tauri::command]
+pub async fn state_import(
+    app: tauri::AppHandle,
+    output_root: String,
+) -> Result<Option<ImportReport>, String> {
+    tracing::debug!(ipc = "state_import", "IPC-команда");
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .add_filter("JSON", &["json"])
+            .blocking_pick_file()
+            .and_then(|p| p.into_path().ok())
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    let Some(path) = picked else {
+        return Ok(None);
+    };
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let file: mangadl_core::library::ExportFile =
+        serde_json::from_slice(&bytes).map_err(|e| format!("не файл экспорта MangaDL: {e}"))?;
+    Ok(Some(Library::new(&output_root).import(&file)))
+}
+
+/// На Android диалог возвращает SAF-URI без пути ФС — экспорт/импорт пока
+/// только на ПК (ТЗ №1: отлаживаем сначала Windows; SAF — follow-up).
+#[cfg(not(desktop))]
+#[tauri::command]
+pub async fn state_export(_output_root: String) -> Result<Option<String>, String> {
+    Err("Экспорт пока доступен только на ПК.".into())
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+pub async fn state_import(_output_root: String) -> Result<Option<ImportReport>, String> {
+    Err("Импорт пока доступен только на ПК.".into())
+}
+
+/// План докачки недостающих глав тайтла (Ф5): задания «(сайт, главы)» по
+/// chapter_sources; фронт кладёт их в очередь обычными download_chapters.
+#[derive(Serialize)]
+pub struct RestorePlan {
+    pub jobs: Vec<tracker::RestoreJob>,
+    pub errors: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn plan_restore(output_root: String, dir: String) -> Result<RestorePlan, String> {
+    tracing::debug!(ipc = "plan_restore", dir, "IPC-команда");
+    safe_component(&dir)?;
+    let lib = Library::new(&output_root);
+    let toks = tokens::load_tokens();
+    let make = move |id: &str| registry::create_source(id, toks.get(id).cloned());
+    let (jobs, errors) = tracker::plan_restore(&make, &lib, &dir).await;
+    Ok(RestorePlan { jobs, errors })
+}
+
+// ---------- Топ-100 (Ф4) ----------
+
+/// Кэш топа `<app-dir>/topcache.json` (ТЗ №13): показ мгновенно, обновление
+/// при возрасте >24ч или по кнопке — политику держит фронт.
+#[derive(Clone, Serialize, serde::Deserialize)]
+pub struct TopCache {
+    pub version: u32,
+    pub updated_at: u64,
+    pub entries: Vec<top::TopEntry>,
+    /// Сбои сайтов последнего сбора (топ построен по остальным).
+    pub errors: Vec<String>,
+}
+
+/// Источники топа v1 (ТЗ №11); mangadex отложен — гео-блок каталога.
+const TOP_SOURCES: [&str; 3] = ["mangalib", "remanga", "senkuro"];
+
+fn top_cache_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+    app.path()
+        .app_data_dir()
+        .ok()
+        .map(|d| d.join("topcache.json"))
+}
+
+#[tauri::command]
+pub fn top_get(app: tauri::AppHandle) -> Option<TopCache> {
+    tracing::debug!(ipc = "top_get", "IPC-команда");
+    let bytes = std::fs::read(top_cache_path(&app)?).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+#[tauri::command]
+pub async fn top_refresh(app: tauri::AppHandle) -> Result<TopCache, String> {
+    tracing::debug!(ipc = "top_refresh", "IPC-команда");
+    let toks = tokens::load_tokens();
+    let sources: Vec<Box<dyn mangadl_core::MangaSource>> = TOP_SOURCES
+        .iter()
+        .filter_map(|id| registry::create_source(id, toks.get(*id).cloned()))
+        .collect();
+    let (entries, errors) = top::collect(&sources, top::PER_SITE_LIMIT).await;
+    if entries.is_empty() {
+        // Все сайты легли — кэш не затираем пустым топом.
+        return Err(format!("Топ не собрался: {}", errors.join("; ")));
+    }
+    let cache = TopCache {
+        version: 1,
+        updated_at: unix_now(),
+        entries: top::build_top(&entries, top::DEFAULT_M, 100),
+        errors,
+    };
+    if let Some(path) = top_cache_path(&app) {
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        // Сбой записи кэша не фатален — топ уже собран и уйдёт фронту.
+        if let Ok(bytes) = serde_json::to_vec_pretty(&cache) {
+            if let Err(e) = std::fs::write(&path, bytes) {
+                tracing::warn!(error = %e, "кэш топа не записался");
+            }
+        }
+    }
+    Ok(cache)
+}
+
 /// Папка по умолчанию (desktop): <Загрузки>/MangaDL (фолбэк — домашняя папка).
 pub fn default_output_dir_data() -> String {
     directories::UserDirs::new()
@@ -191,7 +532,7 @@ pub fn default_output_dir_data() -> String {
         .unwrap_or_else(|| "MangaDL".into())
 }
 
-/// Папка по умолчанию на Android — app-каталог (ARCHITECTURE §11.1): обычный путь
+/// Папка по умолчанию на Android — app-каталог: обычный путь
 /// ФС, `FsStorage` пишет туда без SAF. Произвольная папка на Android недоступна.
 #[cfg(not(desktop))]
 fn app_output_dir(app: &tauri::AppHandle) -> String {
@@ -216,7 +557,7 @@ pub fn default_output_dir(app: tauri::AppHandle) -> String {
     app_output_dir(&app)
 }
 
-/// Нативный выбор папки назначения (AC-4) — только desktop.
+/// Нативный выбор папки назначения — только desktop.
 #[cfg(desktop)]
 #[tauri::command]
 pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {

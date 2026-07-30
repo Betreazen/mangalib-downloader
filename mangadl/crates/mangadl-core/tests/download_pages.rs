@@ -1,5 +1,5 @@
-//! AC-1: скачка страниц через OutputStorage — раскладка original/, детекция
-//! формата, per-request заголовки (Referer), прогресс, CBZ.
+//! Скачка страниц через OutputStorage — канонические JPEG в папке главы,
+//! fallback-оригинал для недекодируемого, заголовки (Referer), прогресс, CBZ.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -23,7 +23,6 @@ fn opts() -> DownloadOpts {
             backoff: 0.01,
             max_retry_after: 1.0,
         },
-        convert_quality: None,
     }
 }
 
@@ -77,9 +76,10 @@ async fn downloads_pages_with_headers_and_packs_cbz() {
     .expect("скачка успешна");
 
     assert_eq!(saved, 2);
-    // Раскладка и расширения — по сигнатуре, как в Python (001.png, 002.jpg).
-    assert!(tmp.path().join("Глава 1/original/001.png").exists());
-    assert!(tmp.path().join("Глава 1/original/002.jpg").exists());
+    // «PNG» с битым телом не декодируется -> fallback-оригинал 001.png;
+    // исходный JPEG канонический уже сам по себе -> 002.jpg как есть.
+    assert!(tmp.path().join("Глава 1/001.png").exists());
+    assert!(tmp.path().join("Глава 1/002.jpg").exists());
     assert!(storage.exists("Глава 1"));
 
     {
@@ -90,10 +90,10 @@ async fn downloads_pages_with_headers_and_packs_cbz() {
 
     // CBZ из скачанного.
     storage
-        .make_cbz("Глава 1/original", "Глава 1 [original].cbz")
+        .make_cbz("Глава 1", "Глава 1.cbz")
         .await
         .expect("CBZ собран");
-    let cbz = std::fs::File::open(tmp.path().join("Глава 1 [original].cbz")).unwrap();
+    let cbz = std::fs::File::open(tmp.path().join("Глава 1.cbz")).unwrap();
     let mut archive = zip::ZipArchive::new(cbz).unwrap();
     let names: Vec<String> = (0..archive.len())
         .map(|i| archive.by_index(i).unwrap().name().to_string())
@@ -102,7 +102,9 @@ async fn downloads_pages_with_headers_and_packs_cbz() {
 }
 
 #[tokio::test]
-async fn failed_page_fails_whole_download() {
+async fn failed_page_is_skipped_rest_saved() {
+    // Одна битая страница (404, как неполная CDN-нода mangadex) НЕ должна ронять
+    // всю главу: пропускаем её, сохраняем остальные (партиал лучше нуля).
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/ok"))
@@ -130,6 +132,40 @@ async fn failed_page_fails_whole_download() {
 
     let tmp = tempfile::tempdir().unwrap();
     let storage = FsStorage::new(tmp.path());
+    let saved = download_chapter_pages(
+        &reqwest::Client::new(),
+        &pages,
+        &storage,
+        "ch",
+        &opts(),
+        None,
+    )
+    .await
+    .expect("частичная скачка не должна падать");
+    assert_eq!(saved, 1, "сохранена только рабочая страница");
+    let names: Vec<String> = std::fs::read_dir(tmp.path().join("ch"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(names, vec!["001.jpg"], "битая 002 пропущена");
+}
+
+#[tokio::test]
+async fn all_pages_failed_errors() {
+    // Если не скачалось НИЧЕГО (в т.ч. comx-архив оборвался) — глава провалена.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/broken"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    let pages = vec![PageInfo {
+        index: 1,
+        url: format!("{}/broken", server.uri()),
+        headers: HashMap::new(),
+    }];
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
     let err = download_chapter_pages(
         &reqwest::Client::new(),
         &pages,
@@ -139,6 +175,6 @@ async fn failed_page_fails_whole_download() {
         None,
     )
     .await
-    .expect_err("битая страница роняет скачку, как asyncio.gather");
+    .expect_err("0 страниц -> ошибка");
     assert!(err.to_string().contains("HTTP 404"), "{err}");
 }
