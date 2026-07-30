@@ -124,11 +124,15 @@ pub fn chapter_list(title_dir: &Path) -> Vec<ReaderChapter> {
         if !path.is_dir() {
             continue;
         }
+        let dir = e.file_name().to_string_lossy().into_owned();
+        // Стейджинг прерванной скачки — не глава (см. storage::PART_SUFFIX).
+        if dir.ends_with(crate::storage::PART_SUFFIX) {
+            continue;
+        }
         let pages = image_files(&path).len();
         if pages == 0 {
             continue;
         }
-        let dir = e.file_name().to_string_lossy().into_owned();
         let (volume, number) = parse_chapter_dirname(&dir);
         out.push(ReaderChapter {
             key: format!("{volume}-{number}"),
@@ -200,6 +204,18 @@ mod tests {
         assert_eq!(list[0].pages, 2);
         assert_eq!(list[1].volume, "1");
         assert_eq!(list[1].number, "10.5");
+    }
+
+    #[test]
+    fn staging_part_dir_is_not_a_chapter() {
+        // Хвост прерванной скачки (`~part`) не должен видеться главой
+        // ни читалке, ни skip-existing (он строится на этом же скане).
+        let tmp = tempfile::tempdir().unwrap();
+        mk_chapter(tmp.path(), "Том 1 Глава 1", 1);
+        mk_chapter(tmp.path(), "Том 1 Глава 2~part", 3);
+        let list = chapter_list(tmp.path());
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].key, "1-1");
     }
 
     #[test]

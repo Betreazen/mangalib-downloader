@@ -8,6 +8,12 @@ use async_trait::async_trait;
 
 use crate::{error::SourceError, package};
 
+/// Суффикс папки-стейджинга: глава качается в `<Глава>~part` и получает
+/// финальное имя только rename-ом целиком скачанной. Инвариант: `exists()`
+/// финального имени = «глава полная»; обрыв/крэш оставляет лишь `~part`-хвост,
+/// который скан читалки игнорирует, а следующая скачка сносит.
+pub const PART_SUFFIX: &str = "~part";
+
 #[async_trait]
 pub trait OutputStorage: Send + Sync {
     async fn write_page(
@@ -23,6 +29,8 @@ pub trait OutputStorage: Send + Sync {
     /// Рекурсивное удаление папки (форс-перекачка главы не должна
     /// оставлять хвосты старых страниц). Нет папки — не ошибка.
     fn remove_dir(&self, dir: &str) -> Result<(), SourceError>;
+    /// Публикация целиком скачанной главы: rename стейджинга в финальное имя.
+    async fn rename_dir(&self, from: &str, to: &str) -> Result<(), SourceError>;
 }
 
 /// Хранилище поверх обычной файловой системы (desktop и app-dir Android).
@@ -68,5 +76,9 @@ impl OutputStorage for FsStorage {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(SourceError::Io(e)),
         }
+    }
+
+    async fn rename_dir(&self, from: &str, to: &str) -> Result<(), SourceError> {
+        Ok(tokio::fs::rename(self.root.join(from), self.root.join(to)).await?)
     }
 }

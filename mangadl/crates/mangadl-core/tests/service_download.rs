@@ -378,6 +378,88 @@ async fn force_redownload_clears_stale_pages() {
 }
 
 #[tokio::test]
+async fn interrupted_staging_is_redownloaded_not_skipped() {
+    // Крэш посреди скачки оставляет только `~part`-стейджинг: он не считается
+    // скачанной главой, повторный запуск качает главу заново и убирает хвост.
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
+    let root = tmp.path().join("Library/T");
+    let part = root.join("Том 1 Глава 1~part");
+    std::fs::create_dir_all(&part).unwrap();
+    std::fs::write(part.join("001.jpg"), b"half").unwrap();
+
+    let report = download_chapters(
+        &src(&server, "fake"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(report.chapters_done, 1, "{:?}", report.errors);
+    assert_eq!(report.chapters_skipped, 0, "стейджинг — не скачанная глава");
+    assert!(root.join("Том 1 Глава 1/001.jpg").exists());
+    assert!(!part.exists(), "хвост стейджинга убран");
+}
+
+#[tokio::test]
+async fn failed_chapter_leaves_no_dir_and_is_retried() {
+    // Сервер отдаёт 404: глава проваливается, финальной папки НЕТ (иначе
+    // skip-existing навсегда посчитал бы её готовой), следующий запуск качает.
+    let bad = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/page.png"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&bad)
+        .await;
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
+    let root = tmp.path().join("Library/T");
+
+    let r1 = download_chapters(
+        &src(&bad, "fake"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r1.chapters_failed, 1, "{:?}", r1.errors);
+    assert!(
+        !root.join("Том 1 Глава 1").exists(),
+        "провал не публикуется"
+    );
+    assert!(
+        !root.join("Том 1 Глава 1~part").exists(),
+        "мусор не копится"
+    );
+
+    let good = png_server().await;
+    let r2 = download_chapters(
+        &src(&good, "fake"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r2.chapters_done, 1, "{:?}", r2.errors);
+    assert!(root.join("Том 1 Глава 1/001.jpg").exists());
+}
+
+#[tokio::test]
 async fn cancel_stops_between_chapters() {
     let server = png_server().await;
     let tmp = tempfile::tempdir().unwrap();

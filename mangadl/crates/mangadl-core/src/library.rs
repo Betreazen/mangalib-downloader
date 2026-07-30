@@ -191,7 +191,7 @@ pub fn merge_states(a: &TitleState, b: &TitleState) -> TitleState {
 
 /// Атомарная запись: tmp + rename (fs::rename заменяет существующий файл
 /// и на Windows — MOVEFILE_REPLACE_EXISTING).
-fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension("json.tmp");
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path).inspect_err(|_| {

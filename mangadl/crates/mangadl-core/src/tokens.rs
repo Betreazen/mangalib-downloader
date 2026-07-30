@@ -66,7 +66,8 @@ fn write_tokens(path: &Path, tokens: &HashMap<String, String>) -> std::io::Resul
         std::fs::create_dir_all(dir)?;
     }
     let text = serde_json::to_string_pretty(tokens).expect("HashMap<String,String> сериализуем");
-    std::fs::write(path, text)
+    // Атомарно (tmp+rename): обрыв записи не должен терять все логины разом.
+    crate::library::write_atomic(path, text.as_bytes())
 }
 
 pub fn save_token_to(path: &Path, source_id: &str, token: &str) -> std::io::Result<()> {

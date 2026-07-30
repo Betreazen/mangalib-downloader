@@ -120,6 +120,10 @@ pub async fn download_chapters(
         let base = safe_name(&label);
         let ch_dir = format!("{root}/{base}");
         let key = format!("{}-{}", ch.volume, ch.number);
+        // Стейджинг: страницы качаются в `~part`-папку, финальное имя даёт
+        // rename целиком скачанной главы. Иначе крэш/обрыв посреди главы
+        // оставлял полупустую папку, а skip-existing навсегда считал её готовой.
+        let part_dir = format!("{ch_dir}{}", crate::storage::PART_SUFFIX);
 
         // Папка с точно таким именем ИЛИ та же (том, номер) под другим именем.
         let existing_dir = if storage.exists(&ch_dir) {
@@ -143,6 +147,14 @@ pub async fn download_chapters(
                 continue;
             }
         }
+        // Хвост прерванной скачки: докачки страниц нет, стейджинг чистим целиком.
+        if let Err(e) = storage.remove_dir(&part_dir) {
+            report.chapters_failed += 1;
+            report
+                .errors
+                .push(format!("{label}: не очистить стейджинг: {e}"));
+            continue;
+        }
 
         notify(&format!("📖 {label}: получаю страницы…"), idx, 0, 0);
         let outcome = async {
@@ -155,11 +167,12 @@ pub async fn download_chapters(
                 &client,
                 &pages,
                 storage,
-                &ch_dir,
+                &part_dir,
                 &dl_opts,
                 Some(&page_progress),
             )
             .await?;
+            storage.rename_dir(&part_dir, &ch_dir).await?;
             if opts.make_cbz_files && n > 0 {
                 storage
                     .make_cbz(&ch_dir, &format!("{root}/{base}.cbz"))
@@ -168,6 +181,12 @@ pub async fn download_chapters(
             Ok::<usize, SourceError>(pages_total)
         }
         .await;
+        if outcome.is_err() {
+            // Мусор неудачной главы не копим; сбой уборки не меняет итог главы.
+            if let Err(e) = storage.remove_dir(&part_dir) {
+                tracing::warn!(part_dir, error = %e, "стейджинг главы не убран");
+            }
+        }
 
         match outcome {
             // 0 страниц: глава скрыта/платная/недоступна, но источник не поднял
