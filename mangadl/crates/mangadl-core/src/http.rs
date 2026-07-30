@@ -57,6 +57,44 @@ pub fn parse_retry_after(value: Option<&str>, max: f64) -> Option<f64> {
     Some(delta.clamp(0.0, max))
 }
 
+/// Android: набор корневых сертификатов, вшитый в бинарь (корни Mozilla).
+///
+/// reqwest с фичей `rustls` тянет `rustls-platform-verifier`, а тот на Android
+/// требует JNI-инициализации и своих Java-классов в APK — без них КАЖДЫЙ
+/// HTTPS-запрос падает паникой «Expect rustls-platform-verifier to be
+/// initialized» (проверено в эмуляторе: паниковали все 14 источников разом).
+/// Java-часть пришлось бы вносить в `gen/android`, а он генерируется заново
+/// каждой `cargo tauri android init` — правка не пережила бы регенерацию.
+/// Вшитые корни не требуют ни Java, ни JNI. Плата: пользовательские CA
+/// системного хранилища (корпоративный MITM-прокси) на Android не видны;
+/// desktop как раньше ходит через системный проверяльщик.
+#[cfg(target_os = "android")]
+fn android_tls() -> rustls::ClientConfig {
+    let roots = rustls::RootCertStore {
+        roots: webpki_roots::TLS_SERVER_ROOTS.to_vec(),
+    };
+    let mut cfg = rustls::ClientConfig::builder_with_provider(
+        rustls::crypto::aws_lc_rs::default_provider().into(),
+    )
+    .with_safe_default_protocol_versions()
+    .expect("aws-lc-rs поддерживает версии по умолчанию")
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    // Готовому конфигу reqwest ALPN НЕ проставляет (в отличие от собственного) —
+    // без этого списка HTTP/2 не согласовался бы.
+    cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    cfg
+}
+
+/// Единая заготовка reqwest-клиента: все клиенты крейта начинаются отсюда,
+/// чтобы платформенная настройка TLS задавалась в одном месте.
+pub fn client_builder() -> reqwest::ClientBuilder {
+    let builder = reqwest::Client::builder();
+    #[cfg(target_os = "android")]
+    let builder = builder.tls_backend_preconfigured(android_tls());
+    builder
+}
+
 /// Клиент СКАЧИВАНИЯ (пул соединений, браузерный UA, редиректы).
 /// Для больших файлов (comx: глава-архив ~20МБ, особенно через VPN) тотальный
 /// таймаут не годится — он режет медленную, но идущую загрузку на полуслове
@@ -64,7 +102,7 @@ pub fn parse_retry_after(value: Option<&str>, max: f64) -> Option<f64> {
 /// него `read_timeout` — потолок на КАЖДОЕ чтение тела (сбрасывается при
 /// прогрессе): рвём только реально зависшее соединение, а качать можно долго.
 pub fn default_client() -> Result<reqwest::Client, SourceError> {
-    reqwest::Client::builder()
+    client_builder()
         .user_agent(config::USER_AGENT)
         .connect_timeout(Duration::from_secs_f64(config::REQUEST_TIMEOUT_SECS))
         .read_timeout(Duration::from_secs_f64(config::REQUEST_TIMEOUT_SECS))

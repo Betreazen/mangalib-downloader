@@ -424,7 +424,7 @@ impl LibSource {
         if let Some(t) = token {
             insert(&mut headers, "authorization", normalize_token(&t));
         }
-        let client = reqwest::Client::builder()
+        let client = http::client_builder()
             .user_agent(config::USER_AGENT)
             .timeout(Duration::from_secs_f64(config::REQUEST_TIMEOUT_SECS))
             .default_headers(headers)

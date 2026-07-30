@@ -240,7 +240,7 @@ impl SenkuroSource {
                 headers.insert(reqwest::header::AUTHORIZATION, v);
             }
         }
-        let client = reqwest::Client::builder()
+        let client = crate::http::client_builder()
             .user_agent(config::USER_AGENT)
             .timeout(Duration::from_secs_f64(config::REQUEST_TIMEOUT_SECS))
             .default_headers(headers)

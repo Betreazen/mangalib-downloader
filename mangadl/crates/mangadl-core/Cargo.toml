@@ -31,6 +31,15 @@ tracing = "0.1.44"
 unicode-normalization = "0.1.24"
 zip = "8.6.0"
 
+# Android: свой TLS-конфиг вместо системного проверяльщика сертификатов,
+# который reqwest тянет вместе с фичей rustls (см. http.rs::android_tls —
+# без JNI-инициализации он валит паникой каждый HTTPS-запрос).
+# Версии обязаны совпадать с теми, что тянет reqwest: конфиг передаётся ему
+# как есть, и при разных rustls downcast молча не сойдётся.
+[target.'cfg(target_os = "android")'.dependencies]
+rustls = { version = "0.23", default-features = false, features = ["std", "aws-lc-rs", "tls12"] }
+webpki-roots = "1"
+
 [dev-dependencies]
 tempfile = "3"
 wiremock = "0.6"

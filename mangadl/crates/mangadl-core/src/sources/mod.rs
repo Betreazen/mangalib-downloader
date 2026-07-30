@@ -98,7 +98,7 @@ pub(crate) fn base_client_accept(
             }
         }
     }
-    reqwest::Client::builder()
+    crate::http::client_builder()
         .user_agent(user_agent)
         .timeout(Duration::from_secs_f64(config::REQUEST_TIMEOUT_SECS))
         .default_headers(headers)
