@@ -4,6 +4,7 @@
   // тумблер). RTL, зеркало, предзагрузка ±2, прогресс с дебаунсом ~1с,
   // автопереход в следующую главу + пометка read, закладка текущей страницы.
   import { invoke, convertFileSrc } from "@tauri-apps/api/core";
+  import { backCloses } from "./back.js";
 
   let {
     outputRoot,
@@ -41,6 +42,9 @@
   const bookmarked = $derived(!!st.bookmarks?.[bmKey]);
 
   const now = () => Math.floor(Date.now() / 1000);
+
+  // Android: системная «Назад» закрывает читалку, а не приложение.
+  $effect(() => backCloses(onclose));
 
   async function patch(p) {
     try {
@@ -156,11 +160,16 @@
     }
   }
 
-  function clickAt(e) {
-    const x = e.clientX;
-    const w = e.currentTarget.clientWidth;
+  // Три зоны: края листают, середина показывает/прячет панель. На тач-экране
+  // это единственный способ вернуть панель — mousemove там не приходит.
+  function zoneAt(x, w) {
     if (x < w / 3) go(rtl ? 1 : -1);
     else if (x > (2 * w) / 3) go(rtl ? -1 : 1);
+    else toggleChrome();
+  }
+
+  function clickAt(e) {
+    zoneAt(e.clientX, e.currentTarget.clientWidth);
   }
 
   function onKeydown(e) {
@@ -186,7 +195,7 @@
     if (touchX === null) return;
     const dx = e.changedTouches[0].clientX - touchX;
     touchX = null;
-    if (Math.abs(dx) < 50) return;
+    if (Math.abs(dx) < 50) return; // не свайп — зоны разберёт click
     const forward = dx < 0 ? 1 : -1; // свайп влево = вперёд
     go(rtl ? -forward : forward);
   }
@@ -225,6 +234,20 @@
     clearTimeout(chromeTimer);
     chromeTimer = setTimeout(() => (chrome = false), 2000);
   }
+  // Chromium после КАЖДОГО тапа шлёт синтетический mousemove — и шлёт его
+  // ПЕРЕД click. Без этой отсечки он зажигал панель, а идущий следом
+  // toggleChrome тут же её гасил: на телефоне панель не появлялась вообще.
+  // sourceCapabilities.firesTouchEvents отличает синтетику от живой мыши.
+  function onPointerMove(e) {
+    if (e.sourceCapabilities?.firesTouchEvents) return;
+    wakeChrome();
+  }
+  // Тап по середине: панель остаётся, пока её не уберут вторым тапом —
+  // автопрятание по таймеру здесь только мешало бы попасть в кнопку.
+  function toggleChrome() {
+    clearTimeout(chromeTimer);
+    chrome = !chrome;
+  }
   $effect(() => {
     wakeChrome();
     return () => clearTimeout(chromeTimer);
@@ -251,21 +274,24 @@
 <svelte:window onkeydown={onKeydown} />
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<div class="reader" onmousemove={wakeChrome}>
+<div class="reader" onmousemove={onPointerMove}>
   <header class:dim={!chrome}>
     <button class="icon" onclick={onclose} title="Закрыть (Esc)">✕</button>
     <span class="lbl" title={chapter.dir}>{chapter.dir}</span>
     <span class="pos">{String(Math.min(page + 1, pages.length)).padStart(2, "0")} / {String(pages.length).padStart(2, "0")}</span>
     <span class="spacer"></span>
-    <button class="icon" class:on={bookmarked} onclick={toggleBookmark} title="Закладка на текущей странице">🔖</button>
-    <button
-      class="icon"
-      class:on={mode === "scroll"}
-      onclick={() => setPrefs({ mode: mode === "scroll" ? "pages" : "scroll" })}
-      title="Режим: постранично / вертикальный скролл"
-    >{mode === "scroll" ? "скролл" : "страницы"}</button>
-    <button class="icon" class:on={rtl} onclick={() => setPrefs({ rtl: !rtl })} title="Листание справа-налево">rtl</button>
-    <button class="icon" class:on={mirror} onclick={() => setPrefs({ mirror: !mirror })} title="Зеркалировать страницу">🪞</button>
+    <!-- На телефоне тумблеры переезжают во вторую строку целым блоком -->
+    <span class="tools">
+      <button class="icon" class:on={bookmarked} onclick={toggleBookmark} title="Закладка на текущей странице">🔖</button>
+      <button
+        class="icon"
+        class:on={mode === "scroll"}
+        onclick={() => setPrefs({ mode: mode === "scroll" ? "pages" : "scroll" })}
+        title="Режим: постранично / вертикальный скролл"
+      >{mode === "scroll" ? "скролл" : "страницы"}</button>
+      <button class="icon" class:on={rtl} onclick={() => setPrefs({ rtl: !rtl })} title="Листание справа-налево">rtl</button>
+      <button class="icon" class:on={mirror} onclick={() => setPrefs({ mirror: !mirror })} title="Зеркалировать страницу">🪞</button>
+    </span>
   </header>
 
   {#if busy}
@@ -275,11 +301,18 @@
   {:else if !pages.length}
     <p class="center muted">В главе нет страниц.</p>
   {:else if mode === "scroll"}
-    <div class="scroll" bind:this={scrollBox} onscroll={onScroll}>
+    <!-- клик по ленте — та же середина экрана: вернуть/убрать панель -->
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div
+      class="scroll"
+      bind:this={scrollBox}
+      onscroll={onScroll}
+      onclick={toggleChrome}
+    >
       {#each pages as src, i (src)}
         <img {src} alt={`стр. ${i + 1}`} loading="lazy" class:mirror />
       {/each}
-      <button class="next" onclick={finishChapter}>
+      <button class="next" onclick={(e) => { e.stopPropagation(); finishChapter(); }}>
         {index + 1 < chapters.length ? "Следующая глава →" : "Конец — закрыть"}
       </button>
     </div>
@@ -316,8 +349,15 @@
   header.dim {
     opacity: 0.18;
   }
-  header:hover {
-    opacity: 1;
+  @media (hover: hover) {
+    header:hover {
+      opacity: 1;
+    }
+  }
+  .tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
   .lbl {
     font-family: var(--display);
@@ -404,5 +444,51 @@
   }
   .err {
     color: var(--crit);
+  }
+
+  /* ── Телефон ────────────────────────────────────────────────────────────
+     Панель становится накладкой поверх страницы (иначе её появление
+     передёргивает вёрстку картинки) и полностью исчезает, когда убрана:
+     полупрозрачный хром на тач-экране только сбивает — нажимается то, что
+     видно. Вернуть — тапом по середине. */
+  @media (max-width: 700px) {
+    .reader {
+      padding-bottom: var(--safe-b);
+    }
+    header {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 2;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 6px 8px;
+      padding-top: calc(6px + var(--safe-t));
+      background: rgba(18, 20, 27, 0.92);
+    }
+    header.dim {
+      display: none;
+    }
+    .spacer {
+      display: none;
+    }
+    .lbl {
+      flex: 1;
+      max-width: none;
+    }
+    /* тумблеры — отдельной строкой во всю ширину */
+    .tools {
+      flex-basis: 100%;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .tools .icon {
+      flex: 1;
+      padding: 8px 4px;
+    }
+    .scroll img {
+      border-width: 0;
+    }
   }
 </style>

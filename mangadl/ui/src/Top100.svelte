@@ -194,4 +194,28 @@
     font-size: 13px;
     margin: 0;
   }
+
+  @media (max-width: 700px) {
+    /* Место и обложка ужимаются — название должно получить ширину. */
+    .list li {
+      gap: 8px;
+      padding: 6px 8px;
+    }
+    .place {
+      width: 28px;
+      font-size: 19px;
+    }
+    img,
+    .noimg {
+      width: 34px;
+      height: 48px;
+    }
+    .link {
+      white-space: normal;
+      font-size: 14px;
+    }
+    .score {
+      font-size: 14px;
+    }
+  }
 </style>

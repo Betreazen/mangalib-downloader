@@ -35,6 +35,12 @@
   --border: 2px;
   --gutter: 12px; /* межкадровый промежуток */
   --shadow-hard: 3px 3px 0 var(--rule);
+
+  /* Мобильный каркас: высота нижней панели вкладок и системные безопасные
+     зоны (вырез сверху, жестовая полоса снизу). Экраны считают от них отступ. */
+  --tabbar: 58px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
 }
 
 :root[data-theme="light"] {
@@ -56,6 +62,12 @@
 
 /* ── База ─────────────────────────────────────────────────────────────── */
 
+html {
+  /* Тач: не подсвечивать прямоугольник при тапе — «печатный» интерфейс
+     показывает нажатие сам (сдвиг кадра/заливка акцентом). */
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -64,6 +76,8 @@ body {
   font-size: 15px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+  /* Webview Android: без этого страница «резинит» и тянется за края. */
+  overscroll-behavior-y: none;
 }
 
 h1, h2, h3, h4 {
@@ -101,11 +115,17 @@ button {
   cursor: pointer;
   box-shadow: var(--shadow-hard);
   transition: transform 120ms ease, box-shadow 120ms ease, background 120ms ease;
+  /* Тач: без 300мс задержки на двойной тап-зум */
+  touch-action: manipulation;
 }
-button:hover:not(:disabled) {
-  background: var(--bg-sunk);
-  transform: translate(2px, 2px);
-  box-shadow: 1px 1px 0 var(--rule);
+/* Наведение — только там, где есть курсор: на тач-экране :hover «залипает»
+   после тапа и кнопка остаётся вдавленной. */
+@media (hover: hover) {
+  button:hover:not(:disabled) {
+    background: var(--bg-sunk);
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 var(--rule);
+  }
 }
 button:active:not(:disabled) {
   transform: translate(3px, 3px);
@@ -243,6 +263,46 @@ input[type="checkbox"], input[type="radio"] {
   background: var(--bg-sunk);
   position: relative;
   overflow: hidden;
+}
+
+/* Android WebView сплошь и рядом не отдаёт инсеты вовсе — env() возвращает 0,
+   хотя жестовая полоса снизу и статус-бар сверху экран всё равно перекрывают.
+   Поэтому у безопасных зон есть собственный минимум; там, где система инсеты
+   всё-таки сообщает (вырез, скруглённые углы), выигрывает её значение. */
+@media (max-width: 700px) {
+  :root {
+    --safe-t: max(env(safe-area-inset-top, 0px), 8px);
+    --safe-b: max(env(safe-area-inset-bottom, 0px), 18px);
+  }
+}
+
+/* ── Тач-экран ────────────────────────────────────────────────────────────
+   Пальцу нужен размер, а не плотность. Правила висят на (pointer: coarse),
+   а не на ширине окна: планшет с тачем получит их тоже, а узкое окно на
+   desktop — нет. */
+@media (pointer: coarse) {
+  button {
+    min-height: 44px;
+    padding: 10px 16px;
+  }
+  /* Кнопка-ссылка в списках остаётся текстом — ей хватает 36px. */
+  button.link {
+    min-height: 36px;
+    padding: 6px 0;
+  }
+  /* 16px — порог, ниже которого Android зумит страницу при фокусе поля. */
+  input:not([type="checkbox"]):not([type="radio"]),
+  select {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 22px;
+    height: 22px;
+  }
+  /* Мелкий печатный шрифт на телефоне не читается. */
+  .chip { font-size: 12px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -6,6 +6,10 @@
 
   let { onopen, prefill = null, onconsumed = () => {} } = $props();
 
+  // На телефоне автофокус сразу поднимает клавиатуру и съедает пол-экрана
+  // ещё до того, как пользователь решил искать.
+  const autofocus = !matchMedia("(pointer: coarse)").matches;
+
   let query = $state("");
   let busy = $state(false);
   let enriching = $state(null); // key_title уточняемой группы
@@ -76,7 +80,7 @@
     <input
       bind:value={query}
       placeholder="Название тайтла — поиск по всем сайтам…"
-      autofocus
+      {autofocus}
     />
     <button class="primary" disabled={busy || !query.trim()}>{busy ? "Ищу…" : "Найти"}</button>
   </form>
@@ -210,5 +214,29 @@
     color: var(--fg-dim);
     word-break: break-all;
     margin-left: 6px;
+  }
+
+  @media (max-width: 700px) {
+    /* Строка поиска в две строки: поле во всю ширину — набирать удобнее,
+       чем в обрезке рядом с кнопкой. */
+    .bar {
+      flex-wrap: wrap;
+    }
+    .bar input {
+      flex-basis: 100%;
+    }
+    .bar button {
+      flex: 1;
+    }
+    .card {
+      padding: 10px;
+    }
+    .cover {
+      width: 64px;
+      height: 88px;
+    }
+    .body button {
+      align-self: stretch;
+    }
   }
 </style>

@@ -4,6 +4,7 @@
   // Источник правды — диск (library_list/library_title сканируют Library/).
   import { invoke, convertFileSrc } from "@tauri-apps/api/core";
   import Reader from "./Reader.svelte";
+  import { backCloses } from "./back.js";
 
   let { outputRoot, open = null, onconsumed = () => {} } = $props();
 
@@ -52,6 +53,11 @@
       current = null;
     }
   }
+
+  // Android: «Назад» из карточки тайтла возвращает к сетке.
+  $effect(() => {
+    if (current) return backCloses(closeTitle);
+  });
 
   function closeTitle() {
     current = null;
@@ -437,5 +443,35 @@
     border: 1px solid var(--rule-soft);
     padding: 0 6px;
     white-space: nowrap;
+  }
+
+  @media (max-width: 700px) {
+    /* Сетка обложек — ровно две колонки: третья на 360px даёт нечитаемые
+       подписи, а одна тратит экран. */
+    .grid {
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+    /* Пять колонок в строку главы не влезают: строка становится гибкой,
+       имя ужимается, источник уходит — он есть в карточке тайтла. */
+    .row {
+      display: flex;
+      gap: 8px;
+      padding: 4px 10px;
+    }
+    .row .src {
+      display: none;
+    }
+    .link.name {
+      flex: 1;
+    }
+    .detail header {
+      flex-wrap: wrap;
+    }
+    .detail h2 {
+      font-size: 18px;
+      white-space: normal;
+      flex-basis: 100%;
+    }
   }
 </style>

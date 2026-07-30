@@ -3,12 +3,18 @@
   // (удаляемых) + история сессии с отчётами. Очередью владеет App.svelte.
   import { invoke } from "@tauri-apps/api/core";
 
-  let { job, queue = [], history = [], onremove } = $props();
+  let { job, queue = [], history = [], onremove, desktop = true } = $props();
+
+  // Разделитель пути — как в проводнике целевой платформы: на Android
+  // обратные слэши выглядели чужеродно (путь там POSIX-овый).
+  const joinPath = (root, rel) =>
+    desktop ? `${root}\\${rel.replaceAll("/", "\\")}` : `${root}/${rel}`;
 
   const pct = (done, total) => (total ? Math.round((100 * done) / total) : 0);
 </script>
 
 <section class="downloads">
+  <h2>Загрузки</h2>
   {#if !job && !queue.length && !history.length}
     <p class="muted">Загрузок пока не было. Найдите тайтл и выберите главы.</p>
   {/if}
@@ -83,7 +89,7 @@
             </tbody>
           </table>
           <p class="muted">
-            Папка: <code>{h.outputRoot}\{r.output_dir.replaceAll("/", "\\")}</code>
+            Папка: <code>{joinPath(h.outputRoot, r.output_dir)}</code>
           </p>
           {#if r.errors.length}
             <details>
@@ -106,6 +112,7 @@
     gap: 10px;
     max-width: 640px;
   }
+  h2,
   h3,
   h4 {
     margin: 0;
@@ -225,5 +232,20 @@
     font-family: var(--mono);
     font-size: 12px;
     word-break: break-all;
+  }
+
+  @media (max-width: 700px) {
+    /* Как и в главах библиотеки: пять колонок в 360px не живут. */
+    .row {
+      display: flex;
+      gap: 8px;
+      padding: 4px 8px;
+    }
+    .qname {
+      flex: 1;
+    }
+    .row .src {
+      display: none;
+    }
   }
 </style>

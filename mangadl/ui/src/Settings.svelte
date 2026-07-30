@@ -7,7 +7,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
 
-  let { settings, sources = [], devtools = false } = $props();
+  let { settings, sources = [], devtools = false, desktop = true } = $props();
 
   let tokenIds = $state([]);
   let tokenSource = $state("");
@@ -77,6 +77,35 @@
     }
   }
 
+  // Перенос логинов между устройствами строкой: файловый экспорт на Android
+  // недоступен (диалог отдаёт SAF-URI без пути ФС), а строку можно передать
+  // себе любым способом и вставить в поле.
+  let showTransfer = $state(false);
+  let transferOut = $state("");
+  let transferIn = $state("");
+
+  async function makeTransfer() {
+    notice = "";
+    try {
+      transferOut = await invoke("tokens_export_blob");
+    } catch (e) {
+      notice = String(e);
+    }
+  }
+
+  async function applyTransfer() {
+    if (!transferIn.trim()) return;
+    notice = "";
+    try {
+      const n = await invoke("tokens_import_blob", { blob: transferIn });
+      transferIn = "";
+      notice = `Перенесено логинов: ${n}.`;
+      await refreshTokens();
+    } catch (e) {
+      notice = String(e);
+    }
+  }
+
   async function removeToken(id) {
     notice = "";
     try {
@@ -90,13 +119,23 @@
 
 <section class="settings">
   <h3>Скачивание</h3>
-  <label class="dir">
-    Папка назначения
-    <span class="row">
-      <input bind:value={settings.outputRoot} />
-      <button onclick={pickDir}>📁 Выбрать…</button>
-    </span>
-  </label>
+  <!-- Папка назначения — только на ПК. На Android произвольную папку выбрать
+       нельзя (SAF отдаёт content://, а не путь ФС), поэтому вместо поля с
+       кнопкой, которые ничего не меняют, — одна строка о том, куда пишем. -->
+  {#if desktop}
+    <label class="dir">
+      Папка назначения
+      <span class="row">
+        <input bind:value={settings.outputRoot} />
+        <button onclick={pickDir}>📁 Выбрать…</button>
+      </span>
+    </label>
+  {:else}
+    <p class="muted">
+      Скачивается во внутреннюю папку приложения — на этом устройстве её сменить
+      нельзя.
+    </p>
+  {/if}
   <label class="row">
     <input type="checkbox" bind:checked={settings.makeCbz} /> дополнительно собирать
     CBZ-файлы глав (для внешних читалок)
@@ -146,6 +185,34 @@
           </span>
         </div>
       {/each}
+    </div>
+  {/if}
+
+  <button class="disclosure" onclick={() => (showTransfer = !showTransfer)}>
+    {showTransfer ? "▾" : "▸"} Перенести логины на другое устройство
+  </button>
+  {#if showTransfer}
+    <div class="transfer">
+      <p class="muted">
+        Строка ниже содержит ваши входы на сайты — она равносильна доступу к
+        аккаунтам. Передавайте её только себе и удаляйте из переписки после
+        переноса.
+      </p>
+      <div class="row">
+        <button onclick={makeTransfer}>Получить строку с этого устройства</button>
+      </div>
+      {#if transferOut}
+        <textarea readonly rows="3" value={transferOut}></textarea>
+      {/if}
+      <label>
+        Вставить строку с другого устройства
+        <textarea bind:value={transferIn} rows="3" placeholder="MDLKEYS1:…"></textarea>
+      </label>
+      <div class="row">
+        <button class="primary" disabled={!transferIn.trim()} onclick={applyTransfer}>
+          Перенести логины
+        </button>
+      </div>
     </div>
   {/if}
 
@@ -310,6 +377,29 @@
   .token-form input {
     flex: 1;
     min-width: 180px;
+  }
+
+  /* Перенос логинов */
+  .transfer {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    border: var(--border) solid var(--rule);
+    background: var(--bg-panel);
+    padding: 10px;
+  }
+  .transfer textarea {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--bg-sunk);
+    color: var(--fg);
+    border: var(--border) solid var(--rule);
+    border-radius: 0;
+    padding: 7px 9px;
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+    word-break: break-all;
   }
 
   .muted {

@@ -6,7 +6,7 @@
   import { listen } from "@tauri-apps/api/event";
   import { onMount } from "svelte";
 
-  let { outputRoot, onopen, onenqueue } = $props(); // onopen(dir, resume)
+  let { outputRoot, onopen, onenqueue, desktop = true } = $props(); // onopen(dir, resume)
 
   let rows = $state(null); // [{...LibraryTitle, state}]
   let status = $state(null); // TrackerStatus
@@ -199,8 +199,12 @@
       проверка новых глав: {status?.running || checking ? "идёт…" : fmtTime(status?.last_run)}
     </span>
     <button onclick={checkNow} disabled={checking || status?.running}>🔄 Проверить сейчас</button>
-    <button onclick={doExport}>⬆ Экспорт</button>
-    <button onclick={doImport}>⬇ Импорт</button>
+    <!-- Файловый экспорт/импорт живёт только на ПК: на Android диалог отдаёт
+         SAF-URI без пути ФС. Логины переносятся строкой (Настройки). -->
+    {#if desktop}
+      <button onclick={doExport}>⬆ Экспорт</button>
+      <button onclick={doImport}>⬇ Импорт</button>
+    {/if}
     {#if pendingPlan}
       <button class="confirm" onclick={confirmRestore}>
         ✓ В очередь: {pendingPlan.jobs.length} задан., {pendingPlan.chapters} гл.
@@ -460,5 +464,32 @@
   .confirm {
     border-color: var(--ok);
     color: var(--ok);
+  }
+
+  @media (max-width: 700px) {
+    /* Сводка — сетка 3×2 вместо ряда: пять кадров в строку на телефоне
+       превращаются в нечитаемую ленту переносов. */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+    }
+    .stat {
+      min-width: 0;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--rule-soft);
+    }
+    .stat:nth-child(3n) {
+      border-right: 0;
+    }
+    .stat:nth-last-child(-n + 2) {
+      border-bottom: 0;
+    }
+    .card img,
+    .noimg {
+      width: 60px;
+    }
+    .name {
+      font-size: 15px;
+    }
   }
 </style>
