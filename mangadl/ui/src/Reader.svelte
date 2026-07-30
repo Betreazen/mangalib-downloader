@@ -56,6 +56,9 @@
   }
 
   async function loadChapter() {
+    // Быстрое листание: поздний ответ по старой главе не должен затереть
+    // страницы уже показанной новой (заголовок и картинки разъедутся).
+    const dir = chapter.dir;
     busy = true;
     error = "";
     readMarked = false;
@@ -63,8 +66,9 @@
       const r = await invoke("reader_pages", {
         outputRoot,
         dir: titleDir,
-        chapterDir: chapter.dir,
+        chapterDir: dir,
       });
+      if (dir !== chapter.dir) return;
       // Не .map(convertFileSrc): map передаёт индекс вторым аргументом,
       // а это параметр protocol → получались url вида http://0.localhost/.
       pages = r.pages.map((p) => convertFileSrc(p));
@@ -77,6 +81,7 @@
       jumpToPage = page;
       saveProgress();
     } catch (e) {
+      if (dir !== chapter.dir) return;
       error = String(e);
       pages = [];
     }
@@ -384,11 +389,14 @@
     padding: 4px 10px;
     font-size: 11px;
   }
-  header .icon:hover:not(:disabled) {
-    background: #1b1e28;
-    color: #e9eaf0;
-    transform: none;
-    box-shadow: none;
+  /* Только у настоящей мыши: на таче :hover «залипает» после тапа. */
+  @media (hover: hover) {
+    header .icon:hover:not(:disabled) {
+      background: #1b1e28;
+      color: #e9eaf0;
+      transform: none;
+      box-shadow: none;
+    }
   }
   header button.on {
     border-color: var(--accent);

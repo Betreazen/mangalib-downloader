@@ -346,15 +346,18 @@
     color: var(--fg-dim);
     box-shadow: none;
   }
-  .ghost:hover:not(:disabled) {
-    border-color: var(--rule);
-    color: var(--fg);
-    transform: none;
-    box-shadow: none;
-  }
-  .ghost.danger:hover:not(:disabled) {
-    border-color: var(--crit);
-    color: var(--crit);
+  /* Только у настоящей мыши: на таче :hover «залипает» после тапа. */
+  @media (hover: hover) {
+    .ghost:hover:not(:disabled) {
+      border-color: var(--rule);
+      color: var(--fg);
+      transform: none;
+      box-shadow: none;
+    }
+    .ghost.danger:hover:not(:disabled) {
+      border-color: var(--crit);
+      color: var(--crit);
+    }
   }
 
   /* Ручной ввод */
@@ -368,11 +371,13 @@
     color: var(--fg-dim);
     font-size: 11px;
   }
-  .disclosure:hover:not(:disabled) {
-    background: none;
-    color: var(--fg);
-    transform: none;
-    box-shadow: none;
+  @media (hover: hover) {
+    .disclosure:hover:not(:disabled) {
+      background: none;
+      color: var(--fg);
+      transform: none;
+      box-shadow: none;
+    }
   }
   .token-form input {
     flex: 1;

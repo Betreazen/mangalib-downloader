@@ -16,6 +16,7 @@
   import Settings from "./Settings.svelte";
 
   let bootstrap = $state(null);
+  let bootError = $state(""); // сбой app_bootstrap: иначе вечная «Загрузка…»
   let showQa = $state(false);
   let screen = $state("search"); // search | title | library | cabinet | downloads | settings
   let currentTitle = $state(null); // уточнённый AggregatedTitle
@@ -42,19 +43,23 @@
     document.documentElement.dataset.theme = settings.theme === "light" ? "light" : "dark";
   });
 
-  invoke("app_bootstrap").then(async (b) => {
-    bootstrap = b;
-    showQa = b.devtools && b.mode === "site-test";
-    try {
-      Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}"));
-    } catch {
-      /* битые настройки -> дефолты */
-    }
-    if (!settings.outputRoot) {
-      settings.outputRoot = await invoke("default_output_dir");
-    }
-    runTracker(); // решение ТЗ №10: проверка при запуске
-  });
+  invoke("app_bootstrap")
+    .then(async (b) => {
+      bootstrap = b;
+      showQa = b.devtools && b.mode === "site-test";
+      try {
+        Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}"));
+      } catch {
+        /* битые настройки -> дефолты */
+      }
+      if (!settings.outputRoot) {
+        settings.outputRoot = await invoke("default_output_dir");
+      }
+      runTracker(); // решение ТЗ №10: проверка при запуске
+    })
+    .catch((e) => {
+      bootError = String(e);
+    });
 
   // Трекер: ядро отдаёт tracker_check_now, интервал держит фронт (настройки
   // живут здесь же в localStorage); работает, пока приложение открыто.
@@ -222,7 +227,12 @@
 <svelte:window onkeydown={onKeydown} />
 
 {#if bootstrap === null}
-  <p class="muted center">Загрузка…</p>
+  {#if bootError}
+    <p class="err center">Приложение не запустилось: {bootError}</p>
+    <p class="center"><button onclick={() => location.reload()}>Повторить</button></p>
+  {:else}
+    <p class="muted center">Загрузка…</p>
+  {/if}
 {:else if showQa}
   <QaPanel sources={bootstrap.sources} onclose={() => (showQa = false)} />
 {:else}
@@ -419,10 +429,13 @@
     background: transparent;
     padding: 9px 14px;
   }
-  nav.top button:hover:not(:disabled) {
-    background: var(--bg-sunk);
-    transform: none;
-    box-shadow: none;
+  /* Только у настоящей мыши: на таче :hover «залипает» после тапа. */
+  @media (hover: hover) {
+    nav.top button:hover:not(:disabled) {
+      background: var(--bg-sunk);
+      transform: none;
+      box-shadow: none;
+    }
   }
   nav.top button:active:not(:disabled) {
     transform: none;

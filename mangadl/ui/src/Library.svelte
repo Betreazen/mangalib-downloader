@@ -47,8 +47,13 @@
     detail = null;
     error = "";
     try {
-      detail = await invoke("library_title", { outputRoot, dir: t.dir });
+      const d = await invoke("library_title", { outputRoot, dir: t.dir });
+      // Пока грузили, открыт другой тайтл (или карточка закрыта) —
+      // поздний ответ не должен подменить его главы своими.
+      if (current !== t) return;
+      detail = d;
     } catch (e) {
+      if (current !== t) return;
       error = String(e);
       current = null;
     }
@@ -262,8 +267,11 @@
     font-weight: 400;
     font-size: 15px;
   }
-  .card:hover:not(:disabled) {
-    background: var(--bg-sunk);
+  /* Только у настоящей мыши: на таче :hover «залипает» после тапа. */
+  @media (hover: hover) {
+    .card:hover:not(:disabled) {
+      background: var(--bg-sunk);
+    }
   }
   .art {
     display: block;

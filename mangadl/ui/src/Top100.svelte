@@ -128,8 +128,11 @@
   .list li:last-child {
     border-bottom: 0;
   }
-  .list li:hover {
-    background: var(--bg-sunk);
+  /* Только у настоящей мыши: на таче :hover «залипает» после тапа. */
+  @media (hover: hover) {
+    .list li:hover {
+      background: var(--bg-sunk);
+    }
   }
   /* Ранг — самая крупная цифра строки: место читается первым */
   .place {
