@@ -51,7 +51,9 @@ mangahub/newmanga — через мост в GUI. Пометка `unverified` у
   Главы с `externalUrl` и `pages: 0` — официальные (лицензия), качаются только
   фанатские. В топ-100 (Ф4) НЕ участвует — гео-блок из части сетей делает
   каталог ненадёжным (решение ТЗ №11: mangadex опционален, зафиксирован пропуск).
-- **топ-100 (catalog_top)**: mangalib — `/api/manga?sort_by=views` (rate_avg
+- **топ-100 (catalog_top)**: живой регресс — шаг `catalog` в per-site прогоне
+  (`test-source`/`test-all`/QA-панель): у трёх сайтов ниже обязан быть зелёным,
+  у остальных — «каталога нет» без сети. Детали: mangalib — `/api/manga?sort_by=views` (rate_avg
   отдаёт малоголосные «десятки»), 60/стр; remanga —
   `search/catalog/?ordering=-rating`, максимум 30/стр; senkuro — GraphQL
   `mangas(orderBy:{field:SCORE})`, интроспекция закрыта, поля подобраны по

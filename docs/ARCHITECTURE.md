@@ -6,23 +6,29 @@
 ## Слои
 
 ```text
-        Svelte UI (Поиск / Тайтл / Загрузки / Настройки / QaPanel)
+   Svelte UI: Поиск / Тайтл / Библиотека / Читалка / Кабинет / Топ-100 /
+              Загрузки (очередь) / Настройки / QaPanel
                     │  Tauri IPC (mangadl-tauri/src/commands.rs)
-            ┌───────▼────────┐
-            │   Aggregator   │  search_all → group → enrich_counts → best
-            └───────┬────────┘
-            ┌───────▼────────┐
+      ┌─────────────┼──────────────┬──────────────┐
+  Aggregator   Library+Reader   Tracker         Top
+  (поиск,      (библиотека на   (новые главы,   (сводный топ-100,
+   best)        диске, чтение)   автодокачка,    кэш 24 ч)
+                                 план докачки)
+      └─────────────┴──────┬───────┴──────────────┘
+            ┌──────────────▼─┐
             │    Registry    │  id → адаптер (14 источников, порядок = приоритет)
             └───────┬────────┘
       ┌─────────────┼──────────────┬─────────────┐
   LibSource     ReMangaSource  SenkuroSource  …  ← реализации трейта MangaSource
       └─────────────┴──────────────┴─────────────┘
-       search() / get_chapters() / get_pages()   ← единый контракт (source.rs)
+   search() / get_chapters() / get_pages() [+ catalog_top]  ← контракт source.rs
                     │
    http.rs (лимитер+ретраи) · bridge.rs (headless) · tokens.rs (авторизация)
                     │
    service.rs (оркестрация глав) → download.rs (страницы/ZIP) →
    convert.rs (JPG/AVIF) → package.rs (CBZ) → storage.rs (OutputStorage)
+                    │
+        Library/ на диске — единственный источник правды
 ```
 
 Ядро `mangadl-core` не знает про Tauri и платформу: вывод — только через
@@ -42,8 +48,13 @@ trait MangaSource {        // + id/name/base_url/status/can_download
 }
 ```
 
+Плюс **опциональный** `catalog_top(limit) -> Vec<CatalogEntry>` (каталог по
+рейтингу для топ-100): дефолт трейта — `Err(NotImplemented)`, реализуют только
+mangalib, remanga, senkuro. Остальные 11 адаптеров метод не трогают.
+
 DTO: `SearchResult` (тайтл на сайте), `ChapterInfo` (том/номер/имя/команда/
-ветка), `PageInfo` (index, url, headers — напр. Referer). Ошибки —
+ветка), `PageInfo` (index, url, headers — напр. Referer), `CatalogEntry`
+(рейтинг + шкала + голоса). Ошибки —
 `SourceError`: `Http/Parse/Io/AuthRequired/Locked/Unreleased/NotImplemented`.
 `Locked`/`Unreleased` — платные и невышедшие главы: помечаются в отчёте, не
 роняют скачку остальных.
@@ -73,12 +84,15 @@ CLI-путь ограничен мостом — см. ниже).
 
 ## Служба скачки (`service.rs`)
 
-Оркестрация выбранных глав: раскладка
-`<тайтл>/<источник>/<глава>/original|converted/` + CBZ
-`<глава> [original|converted].cbz`; skip-existing (докачка); прогресс-колбэк;
-отмена между главами; отчёт done/locked/unreleased/failed/skipped. Ошибка
-главы не прерывает остальные. Предохранитель: **0 страниц = failed** (а не
-«тихо пусто»). Пишет только через `OutputStorage`.
+Оркестрация выбранных глав: раскладка `Library/<Тайтл>/<Глава>/NNN.jpg`
+(канонический JPEG q95, оригинал удаляется после верификации), `manga.json`
+создаётся/дополняется через `library.rs`; CBZ — только при включённой
+настройке (деф. выкл). Skip-existing (докачка) считается **по ключу
+(том, номер)**, а не по имени папки: другой источник зовёт ту же главу иначе.
+Прогресс-колбэк; отмена между главами; отчёт done/locked/unreleased/failed/
+skipped. Ошибка главы не прерывает остальные. Предохранитель: **0 страниц =
+failed** (а не «тихо пусто»). Страницы пишет только через `OutputStorage`
+(SAF-абстракция), метаданными владеет `library.rs` (обычная ФС).
 
 ## Скачивание страниц (`download.rs`)
 
@@ -91,6 +105,58 @@ CLI-путь ограничен мостом — см. ниже).
 - comx: глава приходит **ZIP-архивом** — распаковывается здесь же в обычную
   раскладку страниц.
 - Имена `NNN.ext` — расширение по сигнатуре байтов (magic), не по URL.
+
+## Библиотека на диске (`library.rs`, `reader.rs`) — источник правды
+
+Нет БД и скрытого состояния: библиотека = папки, метаданные = json рядом
+с контентом. Кабинет, читалка, трекер и экспорт — проекции этой структуры.
+
+```text
+<корень вывода>/Library/
+  <Тайтл (safe-имя)>/
+    manga.json        title, norm_title, sources{id→manga_id}, chapter_sources{ключ→id}, cover_url
+    state.json        tracked, progress, read{}, bookmarks{}, reader{} — у каждой записи updated_at
+    <Том 1. Глава 1>/ 001.jpg … канонический JPEG q95
+```
+
+- `Library` (`new/ensure_title/read_meta/read_state/write_state/
+  record_chapter_source/remove_bookmark/export/import`) — единственная точка
+  доступа; `state.json` пишется **только атомарно** (tmp+rename) под глобальным
+  мьютексом.
+- `merge_states` — чистая функция: поштучно по ключам побеждает больший
+  `updated_at`, ни одна сторона не удаляет чужие записи (тесты на конфликтах).
+- Ключ главы — `"<том>-<номер>"`, тот же инвариант (том, номер), что в
+  агрегаторе.
+- `chapter_sources` в `manga.json` помнит, с какого сайта пришла каждая
+  глава, — на этом стоит докачка после импорта (см. `plan_restore`).
+- `reader.rs` — тонкий слой над библиотекой: `scan`, `chapter_list`
+  (сортировка по (том, номер)), `chapter_pages`, `detect_webtoon` (медиана
+  h/w > 2.5 по сэмплу первых страниц). Картинки идут в webview **не через
+  IPC-base64**, а через asset protocol (`convertFileSrc`) со scope только на
+  `Library/`: стриминг с диска и одинаково работает на Windows и Android.
+- Экспорт/импорт состояния — один json на всю библиотеку; импорт делает merge
+  или создаёт тайтл-заглушку (manga.json + state.json без глав), которую
+  кабинет показывает как «не скачан».
+
+## Трекер и докачка (`tracker.rs`)
+
+- `check_title` / `check_all` — для tracked-тайтлов: `get_chapters` по каждому
+  источнику из `manga.sources`, множество (том, номер) минус скачанные папки =
+  новые главы; качаются с источника, где новых больше (логика best). Ошибка
+  сайта не прерывает обход остальных (тест). Планировщик (старт + интервал
+  N часов + «проверить сейчас») живёт в Tauri, ядро планировщика не содержит.
+- `plan_restore` — план докачки после импорта: по `chapter_sources` строит
+  задания «(source_id, manga_id, главы)», главы без метки берёт с best;
+  сбойный сайт уходит в warn, план не рвётся.
+
+## Топ-100 (`top.rs`)
+
+`collect` (параллельный опрос `catalog_top` у mangalib/remanga/senkuro, ошибки
+в warn) + `build_top` — чистая функция: нормализация оценок к 10, группировка
+между сайтами по `normalize_title` + альт-названия, байесовский балл
+`v/(v+m)·R + m/(v+m)·C` (m = 1000). Кэш `topcache.json` в app-dir: показ
+мгновенный, обновление в фоне при возрасте >24 ч или по кнопке. Сбой сайта →
+топ строится по остальным. mangadex в топе не участвует (гео-блок).
 
 ## HTTP (`http.rs`)
 
@@ -129,7 +195,11 @@ newmanga — не JWT, а Basic «логин:пароль». Ручная вст
 (события `download://progress`) + `cancel_download`, `list_tokens` (только id —
 сами токены фронту не отдаются) / `save_token` / `clear_token`,
 `default_output_dir` / `pick_output_dir` (desktop — нативный пикер; Android —
-app external files dir), `app_bootstrap`. За фичей `devtools`:
+app external files dir), `app_bootstrap`; библиотека и v2-модули —
+`library_list`, `library_title`, `reader_pages`, `state_get` / `state_patch` /
+`remove_bookmark`, `tracker_check_now` / `tracker_status`, `state_export` /
+`state_import` (desktop; на Android — заглушки), `plan_restore`, `top_get` /
+`top_refresh`. За фичей `devtools`:
 `dev_run_site_test`, `dev_record`, `dev_doctor`, `open_login`/`login_sources`.
 Релиз собирается `--no-default-features` — без QA-панели и окна логина.
 Формы JSON закреплены IPC-контракт-тестами (`tests/ipc_contract.rs`) — фронт и
@@ -140,10 +210,27 @@ app external files dir), `app_bootstrap`. За фичей `devtools`:
 - **Поиск** — карточки сгруппированных тайтлов («⭐ лучший: N гл.», разворот по
   сайтам, дедуп изданий по source_id, ошибки источников свёрнуты).
 - **Тайтл** — мастер-деталь: switcher источника, фильтр ветки перевода
-  («авто» = уникальные главы), выбор глав, свой `VirtualList` без зависимостей.
-- **Загрузки** — прогресс главы/страницы, отмена, итоговый отчёт.
-- **Настройки** — папка, CBZ/convert/skip-existing (localStorage), токены +
-  кнопки «🔓 войти» (dev-сборка).
+  («авто» = уникальные главы), выбор глав, свой `VirtualList` без зависимостей;
+  «Скачать» всегда доступна — ставит задачу в очередь.
+- **Библиотека** — сетка обложек локальных тайтлов → список глав → читалка.
+- **Читалка** — постранично или вертикальный скролл (автовыбор по
+  `detect_webtoon` + ручной тумблер), RTL и зеркало, предзагрузка ±2, позиция
+  пишется в `state.json` на каждом перелистывании, конец главы → автопереход
+  и отметка read, кнопка-закладка.
+- **Кабинет** — «читаю сейчас» с прогрессом и «Продолжить», тумблер
+  «отслеживать», бейджи новых глав, закладки, статистика, экспорт/импорт и
+  «Скачать всё недостающее» (двухшагово: сначала план «N заданий, M глав»,
+  очередь — только по подтверждению).
+- **Топ-100** — место, обложка, сводный балл, оценки по сайтам, время
+  обновления кэша и кнопка «обновить».
+- **Загрузки** — очередь: одна активная задача с прогрессом главы/страницы,
+  ожидающие (удаляемы), завершённые с отчётами. Очередь живёт во фронте
+  (`App.svelte`): массив задач + воркер-цикл, зовущий `download_chapters` по
+  одной; отмена активной не убивает очередь, следующая стартует. Очередь
+  в памяти — перезапуск её теряет, повторная постановка дешёвая из-за
+  skip-existing.
+- **Настройки** — папка, CBZ/convert/skip-existing (localStorage), интервал
+  трекера, токены + кнопки «🔓 войти» (dev-сборка).
 - `ui/dist` вшивается в бинарь при компиляции крейта: после правок фронта —
   `npm --prefix ui run build` и `touch crates/mangadl-tauri/src/lib.rs`.
 
@@ -161,19 +248,23 @@ app external files dir), `app_bootstrap`. За фичей `devtools`:
 
 Пирамида (офлайн — гейт PR, live — по запросу/nightly):
 
-1. **Юнит/golden**: чистые `parse_*` каждого адаптера на фикстурах
-   `fixtures/<source>/` (снятых с живых API через `record`).
+1. **Юнит/golden**: чистые `parse_*` каждого адаптера (включая `parse_catalog`)
+   на фикстурах `fixtures/<source>/` (снятых с живых API через `record`);
+   `merge_states`, `build_top`, `detect_webtoon`, ключ главы.
 2. **Mock-сервер (wiremock)**: ретраи/429/Retry-After, скачка, service
-   (раскладка, CBZ, skip-existing, отмена).
+   (раскладка, CBZ, skip-existing, отмена), `tracker.check_all` и
+   `plan_restore` на фейковых источниках (сбойный сайт не рвёт обход/план).
 3. **IPC-контракт**: формы JSON команд/событий.
 4. **Live**: CLI `test-source <id> <query>` (полный pipeline, JSON-отчёт,
    exit-код), `test-all [--verified-only]` (stub→skip, unverified→warn,
    exit≠0 только по verified), `doctor` (health-чек поиском), `record`
    (снять фикстуры); смоук `MANGADL_LIVE=1 cargo test --test live_smoke`.
 5. **QA-панель в GUI** (`MANGADL_MODE=site-test` / Ctrl+Shift+D, фича
-   `devtools`): per-site прогон по шагам (search/chapters/pages/download),
-   тайминги, превью первой страницы, «Save as fixture», вкладка «Здоровье
-   источников».
+   `devtools`): per-site прогон по шагам (catalog/search/chapters/pages/
+   download), тайминги, превью первой страницы, «Save as fixture», вкладка
+   «Здоровье источников». Шаг `catalog` — живой регресс топ-100: у трёх
+   каталожных сайтов обязан быть зелёным, остальные отвечают «каталога нет»
+   без сети.
 
 CI: `ci.yml` — офлайн-гейт (fmt, clippy -D warnings, build, test, avif-тест на
 dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — живая
