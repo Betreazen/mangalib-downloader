@@ -16,6 +16,9 @@ set -euo pipefail
 
 ARCH="${1:-x86_64}"
 ACTION="${2:-install}"
+# PROFILE=release — рабочий APK (~10x меньше и быстрее); дефолт debug для
+# быстрого цикла разработки. APK при этом остаётся debug-подписанным.
+PROFILE="${PROFILE:-debug}"
 
 case "$ARCH" in
   x86_64)  TARGET=x86_64-linux-android;    ABI=x86_64;    FLAVOR=X86_64; OUT=x86_64 ;;
@@ -46,12 +49,16 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-C:/mdlt}"
 echo "== фронт =="
 npm --prefix "$ROOT/ui" run build
 
-echo "== .so ($TARGET) =="
+echo "== .so ($TARGET, $PROFILE) =="
 cargo build --manifest-path "$ROOT/Cargo.toml" -p mangadl-tauri --lib \
-  --target "$TARGET" --no-default-features --features tauri/custom-protocol
+  --target "$TARGET" --no-default-features --features tauri/custom-protocol \
+  $([ "$PROFILE" = release ] && echo --release)
 
 mkdir -p "$GEN/app/src/main/jniLibs/$ABI"
-cp "$CARGO_TARGET_DIR/$TARGET/debug/libmangadl_tauri_lib.so" "$GEN/app/src/main/jniLibs/$ABI/"
+cp "$CARGO_TARGET_DIR/$TARGET/$PROFILE/libmangadl_tauri_lib.so" "$GEN/app/src/main/jniLibs/$ABI/"
+# Символы Rust раздувают .so до сотен МБ, а gradle-strip их не берёт
+# (симлинк-обход) — стрипаем сами, иначе APK ~600 МБ вместо десятков.
+"$NDKBIN/llvm-strip.exe" --strip-unneeded "$GEN/app/src/main/jniLibs/$ABI/libmangadl_tauri_lib.so"
 
 # Токены лежат плейнтекстом в app-config-dir: не отдаём их в облачный
 # Auto Backup. Манифест генерируется `cargo tauri android init` — патчим
