@@ -8,6 +8,8 @@ export interface Commands {
   app_bootstrap: [void, T.Bootstrap];
   default_output_dir: [void, string];
   pick_output_dir: [void, string | null];
+  /** Свободное место на диске папки, байты (S2-07). */
+  disk_free: [{ path: string }, number];
   search_all: [{ query: string; sourceIds: string[] | null }, T.SearchResponse];
   enrich_title: [{ title: T.AggregatedTitle }, T.EnrichResponse];
   get_chapters: [{ sourceId: string; mangaId: string }, T.ChapterInfo[]];
@@ -41,6 +43,10 @@ export interface Commands {
   clear_token: [{ sourceId: string }, null];
   login_sources: [void, string[]];
   open_login: [{ sourceId: string }, null];
+  // devtools (QA-панель, только сборка с фичей devtools)
+  dev_run_site_test: [{ sourceId: string; query: string; useToken: boolean; opts: { stop_after: string; preview: boolean } }, T.SiteTestReport];
+  dev_record: [{ sourceId: string; query: string; useToken: boolean }, { report: T.SiteTestReport; saved: string[]; error: string | null }];
+  dev_doctor: [void, T.DoctorRow[]];
   // S1
   auth_status: [void, T.AuthStatus];
   auth_login: [void, null];
@@ -54,11 +60,16 @@ export interface Commands {
   import_v2_file: [{ outputRoot: string }, T.ImportSummary | null];
   history_push: [{ kind: T.HistoryKind; key: string; value: object }, null];
   history_list: [{ kind: T.HistoryKind }, T.HistoryItem[]];
+  // Предварительная (нет в плане S1): удалить запрос / очистить историю (key не задан).
+  history_remove: [{ kind: T.HistoryKind; key?: string }, null];
   settings_get: [void, T.SyncedSettings];
   settings_patch: [{ patch: T.SyncedSettings }, T.SyncedSettings];
   // S3/S4 — предварительные формы, есть только в фейке (§ 5.4)
   tracker_feed: [void, T.FeedItem[]];
   inventory: [void, T.InventoryEntry[]];
+  // Трей и автозапуск (D26) — команды пишет S4; до них переключатели скрыты.
+  set_tray: [{ enabled: boolean }, null];
+  set_autostart: [{ enabled: boolean }, null];
   // Описание тайтла: жанры, статус, автор — у ядра v2 такого метода нет.
   title_details: [{ sourceId: string; mangaId: string }, T.TitleDetails];
 }

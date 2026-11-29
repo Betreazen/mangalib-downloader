@@ -8,12 +8,12 @@ test.beforeEach(async ({ page }) => {
   await page.clock.setFixedTime(FROZEN);
 });
 
-test("Тайтл: лучший источник, недостающее, описание, 18+", async ({ page }) => {
+test("Тайтл: лучший источник, недостающее, описание, альт. названия", async ({ page }) => {
   await page.goto(BERSERK);
   await expect(page.getByRole("button", { name: /Скачать всё · 374 гл\..*ReManga/ })).toBeVisible();
   await expect(page.getByRole("button", { name: "Недостающее · 2 гл." })).toBeEnabled();
   await expect(page.getByText("Кэнтаро Миура")).toBeVisible();
-  await expect(page.getByText("18+", { exact: true })).toBeVisible();
+  await expect(page.getByText("Berserk · ベルセルク")).toBeVisible();
   await expect(page.getByRole("img", { name: /Этот ПК: главы 1–372/ })).toBeVisible();
 });
 
@@ -30,7 +30,7 @@ test("«С главы…» качает с выбранной главы", async
   await page.getByRole("button", { name: "С главы…" }).click();
   await page.getByLabel("гл.").fill("370");
   await page.getByRole("button", { name: "Скачать", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Загрузки" }).getByText("5 гл.")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Загрузки" }).getByText("гл. 370–374").first()).toBeVisible();
 });
 
 test("Точнее: ветки, платная недоступна, выбор = нескачанные", async ({ page }) => {

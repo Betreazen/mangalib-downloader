@@ -13,7 +13,7 @@ export function ago(ms: number, now = Date.now()): string {
 /** Голоса: ≥1000 → «12.3k», ≥100k без дроби (как fmtVotes v2). */
 export function votes(n: number): string {
   if (n >= 100_000) return `${Math.round(n / 1000)}k`;
-  if (n >= 1000) return `${(n / 1000).toFixed(1)}k`;
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k`;
   return String(n);
 }
 

@@ -36,6 +36,7 @@ test("новый пользователь: вход → ник → импорт 
   await expect(page).toHaveURL(/#\/welcome\/setup$/);
   await page.getByRole("radio", { name: /Бумага/ }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.getByText(/Свободно 412 ГБ/)).toBeVisible();
   await expect(page.getByRole("switch", { name: "Работать в трее" })).toHaveAttribute("data-state", "checked");
   await expect(page.getByRole("switch", { name: "Запускать вместе с Windows" })).toHaveAttribute("data-state", "unchecked");
   expect(await axe(page)).toEqual([]);

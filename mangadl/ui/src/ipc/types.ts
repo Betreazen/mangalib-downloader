@@ -217,6 +217,31 @@ export interface TopCache {
   errors: string[];
 }
 
+// ---- devtools ----
+
+export interface SiteTestReport {
+  source_id: string;
+  error: string | null;
+  steps: { name: string; ms: number; ok: boolean; detail: string }[];
+  titles_found: number;
+  chapters_found: number;
+  pages_found: number;
+  detected_format: string | null;
+  branches: string[];
+  sample_page_urls: string[];
+  first_page_preview_b64: string | null;
+}
+
+export interface DoctorRow {
+  id: string;
+  status: string;
+  ms: number;
+  skipped: boolean;
+  ok: boolean;
+  verified_failure: boolean;
+  message: string;
+}
+
 // ---- S1 (план S1, «Формы IPC S1») ----
 
 export interface AuthStatus {

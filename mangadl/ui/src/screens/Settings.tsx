@@ -1,0 +1,447 @@
+// Настройки (UI-SPEC § 5, макеты SettingsAccount/SettingsContent): слева
+// подразделы, справа кадры. Синхронизируемое — settings_patch (S1), папка —
+// на устройстве. Блоки S3/S4 скрыты, пока у бэкенда нет команд (§ 5.4).
+import { useQuery } from "@tanstack/react-query";
+import { getVersion } from "@tauri-apps/api/app";
+import clsx from "clsx";
+import { Dialog } from "radix-ui";
+import { useEffect, useState, type ReactNode } from "react";
+import { toast } from "sonner";
+import { Link, useLocation, useRoute } from "wouter";
+import { queryClient } from "../app/runtime";
+import { Avatar } from "../components/Avatar";
+import { Button } from "../components/Button";
+import { Chip } from "../components/Chip";
+import { Switch } from "../components/Switch";
+import { call, has, on } from "../ipc/api";
+import { useAuth, useBootstrap, useOutputRoot, usePatchSettings, useSettings } from "../ipc/queries";
+import { ago } from "../lib/format";
+import { device } from "../state/device";
+import { NICK_RE } from "./onboarding/Onboarding";
+
+const SECTIONS = [
+  ["account", "Аккаунт и устройства"],
+  ["sites", "Сайты и 18+"],
+  ["download", "Скачивание"],
+  ["reader", "Читалка"],
+  ["privacy", "Приватность"],
+  ["about", "О программе"],
+] as const;
+
+export function Settings() {
+  const [, params] = useRoute("/settings/:section");
+  const section = params?.section ?? "account";
+  return (
+    <div className="px-9 pt-7 pb-9">
+      <div className="grid grid-cols-[220px_minmax(0,1fr)] gap-8 max-lg:grid-cols-1">
+        <nav aria-label="Подразделы настроек" className="flex flex-col gap-1">
+          <h1 className="font-display m-0 mb-5 text-[34px] leading-none font-normal">Настройки</h1>
+          {SECTIONS.map(([id, label]) => (
+            <Link
+              key={id}
+              href={`/settings/${id}`}
+              aria-current={id === section ? "page" : undefined}
+              className={clsx("border-l-2 px-3 py-2 text-[14px] font-medium no-underline", id === section ? "border-accent-2 bg-panel font-semibold text-fg" : "border-transparent text-fg-2")}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+        <div className="flex max-w-[760px] flex-col gap-5">
+          {section === "account" && <Account />}
+          {section === "sites" && <Sites />}
+          {section === "download" && <Download />}
+          {section === "reader" && <ReaderPrefs />}
+          {section === "privacy" && <Privacy />}
+          {section === "about" && <About />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Card({ title, action, children, accent }: { title: string; action?: ReactNode; children: ReactNode; accent?: boolean }) {
+  return (
+    <section className={clsx("flex flex-col gap-3 border-2 border-rule bg-panel p-5", accent && "shadow-[6px_6px_0_var(--accent-2)]")}>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="eyebrow m-0">{title}</h2>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4 border-t border-rule-soft pt-3 first:border-t-0 first:pt-0">
+      <span className="flex min-w-0 flex-col">
+        <b className="text-[14px]">{title}</b>
+        {hint && <span className="text-[12px] text-dim">{hint}</span>}
+      </span>
+      {children}
+    </div>
+  );
+}
+
+function Account() {
+  const auth = useAuth();
+  const [, navigate] = useLocation();
+  const a = auth.data;
+  const [editing, setEditing] = useState(false);
+  const [nick, setNick] = useState("");
+  const [unsynced, setUnsynced] = useState<number | null>(null);
+
+  useEffect(
+    () =>
+      on("sync://done", (d) => {
+        if (d.error) toast.error(d.error === "offline" ? "Нет связи с сервером — изменения подождут" : d.error);
+        else toast(`Синхронизировано: получено ${d.pulled}, отправлено ${d.pushed}`);
+      }),
+    [],
+  );
+
+  const saveNick = async () => {
+    if (!NICK_RE.test(nick)) return toast.error("3–24 символа: буквы, цифры и _");
+    try {
+      await call("set_nick", { nick });
+      setEditing(false);
+      void queryClient.invalidateQueries({ queryKey: ["auth"] });
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+  const logout = async (force: boolean) => {
+    try {
+      await call("auth_logout", { force });
+      setUnsynced(null);
+      await queryClient.invalidateQueries({ queryKey: ["auth"] });
+      navigate("/welcome/login");
+    } catch (e) {
+      const m = /^unsynced:(\d+)/.exec(String(e));
+      if (m) setUnsynced(Number(m[1]));
+      else toast.error(String(e));
+    }
+  };
+  const importFile = async () => {
+    try {
+      const r = await call("import_v2_file", { outputRoot: device.getState().outputRoot });
+      if (r) toast(`Перенесено: ${r.titles} тайтлов, ${r.read} глав, ${r.bookmarks} закладок`);
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+
+  return (
+    <>
+      <Card title="Профиль" accent>
+        <div className="flex items-center gap-4">
+          <Avatar nick={a?.nick ?? "?"} size={56} />
+          <div className="flex min-w-0 flex-1 flex-col">
+            {editing ? (
+              <span className="flex gap-2">
+                <input value={nick} onChange={(e) => setNick(e.target.value)} aria-label="Новый ник" autoFocus className="border-2 border-rule bg-bg-deep px-2 py-1 text-fg" />
+                <Button size="sm" variant="primary" onClick={() => void saveNick()}>
+                  Сохранить
+                </Button>
+                <Button size="sm" onClick={() => setEditing(false)}>
+                  Отмена
+                </Button>
+              </span>
+            ) : (
+              <b className="text-[18px]">{a?.nick}</b>
+            )}
+            <span className="text-[13px] text-dim">вход через Google</span>
+          </div>
+          {!editing && (
+            <Button
+              onClick={() => {
+                setNick(a?.nick ?? "");
+                setEditing(true);
+              }}
+            >
+              Сменить ник
+            </Button>
+          )}
+        </div>
+      </Card>
+
+      <Card title="Синхронизация" action={<Button onClick={() => void call("sync_now")}>Синхронизировать сейчас</Button>}>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col border-2 border-rule-soft p-3">
+            <b className="font-display text-[22px] font-normal">{a?.last_sync ? ago(a.last_sync) : "ещё не было"}</b>
+            <span className="eyebrow">последний обмен</span>
+          </div>
+          <div className="flex flex-col border-2 border-rule-soft p-3">
+            <b className={clsx("font-display text-[22px] font-normal", (a?.pending ?? 0) > 0 && "text-warn")}>{a?.pending ?? 0}</b>
+            <span className="eyebrow">изменений ждут отправки</span>
+          </div>
+        </div>
+        <span className="num text-[12px] text-dim">сервер: {a?.server}</span>
+      </Card>
+
+      <Card title="Импорт из v2">
+        <Row title="Старая библиотека" hint="Найти библиотеку v2 в папке и перенести прогресс, закладки, входы">
+          <Button onClick={() => navigate("/welcome/import")}>Найти…</Button>
+        </Row>
+        <Row title="Файл экспорта" hint="mangadl-state.json из прошлой версии">
+          <Button onClick={() => void importFile()}>Выбрать файл…</Button>
+        </Row>
+      </Card>
+
+      <section className="flex items-center justify-between gap-4 border-2 border-crit/60 p-5">
+        <span className="flex flex-col">
+          <b>Выйти из аккаунта</b>
+          <span className="text-[13px] text-dim">прогресс останется на сервере, скачанная манга — на диске</span>
+        </span>
+        <Button variant="danger" onClick={() => void logout(false)}>
+          Выйти
+        </Button>
+      </section>
+
+      <Dialog.Root open={unsynced != null} onOpenChange={(o) => !o && setUnsynced(null)}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60" />
+          <Dialog.Content className="fixed top-1/3 left-1/2 z-50 flex w-[440px] -translate-x-1/2 flex-col gap-4 border-2 border-rule bg-panel p-6 shadow-[6px_6px_0_var(--crit)]">
+            <Dialog.Title className="font-display m-0 text-[22px] font-normal">Нет связи с сервером</Dialog.Title>
+            <Dialog.Description className="m-0 text-fg-2">
+              {unsynced} несинхронизированных изменений пропадут, если выйти сейчас.
+            </Dialog.Description>
+            <div className="flex justify-end gap-2.5">
+              <Button onClick={() => setUnsynced(null)}>Остаться</Button>
+              <Button variant="danger" onClick={() => void logout(true)}>
+                Всё равно выйти
+              </Button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </>
+  );
+}
+
+function Sites() {
+  const boot = useBootstrap();
+  const adult = useSettings().data?.adult ?? false;
+  const patch = usePatchSettings();
+  const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => call("list_tokens") });
+  const logins = useQuery({ queryKey: ["login-sources"], queryFn: () => call("login_sources") });
+  const [nm, setNm] = useState({ login: "", pass: "" });
+
+  useEffect(
+    () =>
+      on("token://captured", (id) => {
+        toast(`${boot.data?.sources.find((s) => s.id === id)?.name ?? id}: вход сохранён`);
+        void queryClient.invalidateQueries({ queryKey: ["tokens"] });
+      }),
+    [boot.data],
+  );
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["tokens"] });
+  const sources = (boot.data?.sources ?? []).filter((s) => adult || !s.adult);
+  const have = new Set(tokens.data ?? []);
+  const canLogin = new Set(logins.data ?? []);
+  const needs = sources.filter((s) => have.has(s.id) || canLogin.has(s.id) || s.id === "newmanga");
+  const free = sources.filter((s) => !needs.includes(s));
+
+  return (
+    <>
+      <Card title="Взрослый контент">
+        <Row title="Показывать 18+" hint="Выключено: HentaiLib и YaoiLib не ищутся, тайтлы с меткой скрыты. Файлы на диске не трогаются">
+          <Switch checked={adult} onChange={(v) => patch.mutate({ adult: v })} label="Показывать 18+" hideLabel />
+        </Row>
+      </Card>
+      <Card title="Входы на сайты">
+        {needs.map((s) => (
+          <Row key={s.id} title={s.name} hint={have.has(s.id) ? "твой вход" : s.id === "newmanga" ? "для платных глав: логин и пароль сайта" : "без входа часть глав не качается"}>
+            <span className="flex items-center gap-2">
+              {have.has(s.id) ? <Chip tone="ok">личный</Chip> : <Chip tone="lock">{s.id === "newmanga" ? "не задан" : "нужен вход"}</Chip>}
+              {have.has(s.id) ? (
+                <>
+                  {canLogin.has(s.id) && (
+                    <Button size="sm" onClick={() => void call("open_login", { sourceId: s.id })}>
+                      Войти заново
+                    </Button>
+                  )}
+                  <Button size="sm" onClick={() => void call("clear_token", { sourceId: s.id }).then(refresh)}>
+                    Выйти
+                  </Button>
+                </>
+              ) : (
+                canLogin.has(s.id) && (
+                  <Button size="sm" onClick={() => void call("open_login", { sourceId: s.id })}>
+                    Войти
+                  </Button>
+                )
+              )}
+            </span>
+          </Row>
+        ))}
+        {needs.some((s) => s.id === "newmanga") && !have.has("newmanga") && (
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!nm.login || !nm.pass) return;
+              void call("save_token", { sourceId: "newmanga", token: `${nm.login}:${nm.pass}` }).then(refresh);
+            }}
+          >
+            <input placeholder="логин NewManga" aria-label="Логин NewManga" value={nm.login} onChange={(e) => setNm({ ...nm, login: e.target.value })} className="flex-1 border-2 border-rule-soft bg-bg-deep px-2 py-1.5 text-fg" />
+            <input type="password" placeholder="пароль" aria-label="Пароль NewManga" value={nm.pass} onChange={(e) => setNm({ ...nm, pass: e.target.value })} className="flex-1 border-2 border-rule-soft bg-bg-deep px-2 py-1.5 text-fg" />
+            <Button type="submit" size="sm">
+              Сохранить
+            </Button>
+          </form>
+        )}
+        {free.length > 0 && <p className="m-0 text-[13px] text-dim">{free.map((s) => s.name).join(", ")} — вход не нужен</p>}
+        <ManualToken sources={sources.filter((s) => s.status !== "stub")} onSaved={refresh} />
+      </Card>
+    </>
+  );
+}
+
+/** Ручной ввод токена (v2: Settings.svelte «Ручной ввод токена»). */
+function ManualToken({ sources, onSaved }: { sources: { id: string; name: string }[]; onSaved: () => void }) {
+  const [sid, setSid] = useState("");
+  const [tok, setTok] = useState("");
+  return (
+    <details className="text-[13px]">
+      <summary className="cursor-pointer text-link">Вставить токен вручную</summary>
+      <form
+        className="mt-2 flex gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!sid || !tok.trim()) return;
+          void call("save_token", { sourceId: sid, token: tok.trim() }).then(() => {
+            setTok("");
+            onSaved();
+            toast("Токен сохранён");
+          });
+        }}
+      >
+        <select value={sid} onChange={(e) => setSid(e.target.value)} aria-label="Сайт" className="border-2 border-rule-soft bg-bg-deep px-2 text-fg">
+          <option value="">сайт…</option>
+          {sources.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.name}
+            </option>
+          ))}
+        </select>
+        <input value={tok} onChange={(e) => setTok(e.target.value)} placeholder="Bearer… / Cookie: …" aria-label="Токен" className="flex-1 border-2 border-rule-soft bg-bg-deep px-2 py-1.5 text-fg" />
+        <Button type="submit" size="sm">
+          Сохранить
+        </Button>
+      </form>
+    </details>
+  );
+}
+
+function Download() {
+  const s = useSettings().data ?? {};
+  const patch = usePatchSettings();
+  const root = useOutputRoot();
+  const boot = useBootstrap();
+  const free = useQuery({ queryKey: ["disk-free", root], queryFn: () => call("disk_free", { path: root }), enabled: !!root, retry: false });
+  const pick = async () => {
+    const dir = await call("pick_output_dir");
+    if (dir) device.setState({ outputRoot: dir });
+  };
+  return (
+    <Card title="Скачивание">
+      <Row title="Папка на этом ПК" hint={`${root}${free.data != null ? ` · свободно ${Math.round(free.data / 1024 ** 3)} ГБ` : ""}`}>
+        {boot.data?.desktop !== false && <Button onClick={() => void pick()}>Изменить</Button>}
+      </Row>
+      <Row title="Пропускать скачанное" hint="Сверка по тому и номеру главы, а не по имени папки">
+        <Switch checked={s.skipExisting ?? true} onChange={(v) => patch.mutate({ skipExisting: v })} label="Пропускать скачанное" hideLabel />
+      </Row>
+      <Row title="Собирать CBZ" hint="Архив главы для сторонних читалок">
+        <Switch checked={s.makeCbz ?? false} onChange={(v) => patch.mutate({ makeCbz: v })} label="Собирать CBZ" hideLabel />
+      </Row>
+      <Row title="Проверять новые главы" hint="Как часто клиентский трекер смотрит отслеживаемые тайтлы, часов (1–48)">
+        <input
+          type="number"
+          min={1}
+          max={48}
+          value={s.trackerHours ?? 6}
+          aria-label="Часы между проверками"
+          onChange={(e) => patch.mutate({ trackerHours: Math.min(48, Math.max(1, Number(e.target.value) || 6)) })}
+          className="num w-20 border-2 border-rule-soft bg-bg-deep px-2 py-1 text-fg"
+        />
+      </Row>
+      {has("set_tray") && (
+        <Row title="Работать в трее" hint="Закрытие окна не выключает приложение">
+          <Switch
+            checked={device.getState().tray}
+            onChange={(v) => {
+              device.setState({ tray: v });
+              void call("set_tray", { enabled: v });
+            }}
+            label="Работать в трее"
+            hideLabel
+          />
+        </Row>
+      )}
+    </Card>
+  );
+}
+
+function ReaderPrefs() {
+  return (
+    <Card title="Читалка">
+      <p className="m-0 text-[14px] text-fg-2">Масштаб, направление (RTL) и режим (страницы или лента) запоминаются для каждого тайтла и синхронизируются между устройствами.</p>
+      <dl className="m-0 grid grid-cols-[140px_1fr] gap-x-6 gap-y-1.5 text-[13px]">
+        {[
+          ["← →, Пробел", "страницы"],
+          ["[ ]", "главы"],
+          ["F", "полный экран"],
+          ["Shift", "лупа ×2.5"],
+          ["Ctrl + колесо", "масштаб"],
+          ["?", "все клавиши"],
+        ].map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="num">{k}</dt>
+            <dd className="m-0 text-fg-2">{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </Card>
+  );
+}
+
+function Privacy() {
+  const s = useSettings().data ?? {};
+  const patch = usePatchSettings();
+  return (
+    <Card title="Приватность">
+      <Row title="Отправлять отчёты о сбоях" hint="Какой сайт и на каком шаге упал, версия приложения. Без токенов и содержимого страниц">
+        <Switch checked={s.reports ?? true} onChange={(v) => patch.mutate({ reports: v })} label="Отправлять отчёты о сбоях" hideLabel />
+      </Row>
+      <details className="text-[13px]">
+        <summary className="cursor-pointer text-link">Что мы храним</summary>
+        <ul className="m-0 mt-2 flex flex-col gap-1 pl-5 text-fg-2">
+          <li>Ник и email Google (email виден только администратору).</li>
+          <li>Прогресс, прочитанные главы, закладки, отслеживаемые тайтлы, настройки читалки.</li>
+          <li>Историю поиска и «недавно смотрел» — последние 50 записей.</li>
+          <li>Входы на сайты — зашифрованными (AES-GCM).</li>
+          <li>Отчёты о сбоях — 30 дней. Ночной бэкап базы — 14 дней.</li>
+          <li>Скачанная манга на сервер не попадает: она только на твоих устройствах.</li>
+        </ul>
+      </details>
+    </Card>
+  );
+}
+
+function About() {
+  const auth = useAuth();
+  const version = useQuery({
+    queryKey: ["app-version"],
+    queryFn: () => (import.meta.env.VITE_IPC === "fake" ? Promise.resolve("3.0.0") : getVersion()),
+    staleTime: Infinity,
+  });
+  return (
+    <Card title="О программе">
+      <Row title={`MangaDL ${version.data ?? ""}`} hint={`сервер: ${auth.data?.server ?? "—"}`}>
+        {null}
+      </Row>
+    </Card>
+  );
+}

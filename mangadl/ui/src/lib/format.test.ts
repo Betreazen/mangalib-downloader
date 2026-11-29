@@ -12,6 +12,7 @@ describe("форматтеры", () => {
   it("votes как в v2", () => {
     expect(votes(950)).toBe("950");
     expect(votes(12_345)).toBe("12.3k");
+    expect(votes(22_000)).toBe("22k"); // без «.0», как в макете Top
     expect(votes(123_456)).toBe("123k");
   });
   it("range", () => {

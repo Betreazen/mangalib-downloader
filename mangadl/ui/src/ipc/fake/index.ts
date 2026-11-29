@@ -88,6 +88,7 @@ const history: Record<T.HistoryKind, T.HistoryItem[]> = {
   recent: emptyLib ? [] : (D.recent(now()) as unknown as T.HistoryItem[]),
 };
 let cancel = false;
+const tokens = new Set(["mangalib", "remanga"]);
 
 function chaptersOf(t: FakeTitle): T.ReaderChapter[] {
   const out: T.ReaderChapter[] = [];
@@ -131,6 +132,9 @@ const handlers: Handlers = {
   default_output_dir: () => D.FAKE_ROOT,
   pick_output_dir: () => D.FAKE_ROOT,
   set_output_root: () => null,
+  disk_free: () => 412 * 1024 ** 3,
+  set_tray: () => null,
+  set_autostart: () => null,
 
   library_list: async () => {
     await delay(60);
@@ -229,6 +233,15 @@ const handlers: Handlers = {
       errors: [],
     };
   },
+  top_get: () => (emptyLib ? null : C.fakeTop(now())),
+  top_refresh: async () => {
+    await delay(1500);
+    return { ...C.fakeTop(now()), updated_at: D.sec(now()) };
+  },
+  history_remove: ({ kind, key }) => {
+    history[kind] = key ? history[kind].filter((h) => h.key !== key) : [];
+    return null;
+  },
   tracker_feed: async () => {
     await delay(80);
     return emptyLib ? [] : D.feed();
@@ -273,7 +286,8 @@ const handlers: Handlers = {
     emit("auth://done", { ok: false, error: "вход отменён", needs_nick: false });
     return null;
   },
-  auth_logout: () => {
+  auth_logout: ({ force }) => {
+    if (scenario === "offline" && !force) throw `unsynced:${auth.pending}`;
     auth = { ...auth, signed_in: false, user: null, nick: null };
     return null;
   },
@@ -307,11 +321,39 @@ const handlers: Handlers = {
   },
   import_v2_scan: () =>
     scenario === "new-user-clean" ? { titles: 0, read: 0, bookmarks: 0, logins: 0, settings: 0 } : { titles: 42, read: 1318, bookmarks: 27, logins: 4, settings: 5 },
+  import_v2_file: async () => {
+    await delay(400);
+    return { titles: 3, read: 120, bookmarks: 2, logins: 0, settings: 0 };
+  },
   import_v2_apply: async () => {
     await delay(900);
     return { titles: 42, read: 1830, bookmarks: 17, logins: 4, settings: 5 };
   },
-  list_tokens: () => ["mangalib", "remanga"],
+  list_tokens: () => [...tokens],
+  save_token: ({ sourceId }) => {
+    tokens.add(sourceId);
+    return null;
+  },
+  clear_token: ({ sourceId }) => {
+    tokens.delete(sourceId);
+    return null;
+  },
+  // Окно входа: «пользователь вошёл» через полсекунды — как token_capture.
+  open_login: ({ sourceId }) => {
+    setTimeout(() => {
+      tokens.add(sourceId);
+      emit("token://captured", sourceId);
+    }, 500);
+    return null;
+  },
+  dev_doctor: async () => {
+    await delay(600);
+    return D.SOURCES.map((s, i) => ({ id: s.id, status: s.status, ms: 300 + i * 40, skipped: s.id === "newmanga", ok: s.id !== "comx", verified_failure: false, message: s.id === "comx" ? "403 за Cloudflare" : "ok" }));
+  },
+  dev_run_site_test: async ({ sourceId }) => {
+    await delay(500);
+    return { source_id: sourceId, error: null, steps: [{ name: "search", ms: 420, ok: true, detail: "3 тайтла" }, { name: "chapters", ms: 310, ok: true, detail: "374 главы" }], titles_found: 3, chapters_found: 374, pages_found: 0, detected_format: null, branches: ["84"], sample_page_urls: [], first_page_preview_b64: null };
+  },
   login_sources: () => ["mangalib", "remanga", "comx", "readmanga", "hentailib", "yaoilib"],
 };
 

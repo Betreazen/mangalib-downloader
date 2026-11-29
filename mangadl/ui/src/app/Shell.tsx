@@ -1,7 +1,7 @@
 // Каркас окна: сайдбар + экран + палитра + панель загрузок + тосты.
 // Читалка и онбординг идут без сайдбара (UI-SPEC § 3).
 import { Tooltip } from "radix-ui";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { Toaster } from "sonner";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import { useAuth, useBootstrap, useSettings } from "../ipc/queries";
@@ -9,7 +9,9 @@ import { device } from "../state/device";
 import { useUi } from "../state/ui";
 import { Main } from "../screens/Main";
 import { Mine } from "../screens/Mine";
-import { Stub } from "../screens/Stub";
+import { Search } from "../screens/Search";
+import { Top } from "../screens/Top";
+import { Settings } from "../screens/Settings";
 import { Title } from "../screens/title/Title";
 import { Reader } from "../screens/reader/Reader";
 import { Onboarding } from "../screens/onboarding/Onboarding";
@@ -18,6 +20,9 @@ import { Button } from "../components/Button";
 import { DownloadsSheet } from "./DownloadsSheet";
 import { Palette } from "./Palette";
 import { Sidebar } from "./Sidebar";
+
+// QA-панель — отдельный чанк, только в сборке с devtools (Q-S2-5).
+const Qa = lazy(() => import("../screens/Qa"));
 
 function useTheme() {
   const theme = useSettings().data?.theme;
@@ -28,10 +33,16 @@ function useTheme() {
   }, [theme]);
 }
 
-function useHotkeys() {
+function useHotkeys(devtools: boolean) {
   const set = useUi((s) => s.set);
+  const [path, navigate] = useLocation();
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Ctrl+Shift+D — QA-панель (devtools), как в v2.
+      if (devtools && e.ctrlKey && e.shiftKey && e.code === "KeyD") {
+        e.preventDefault();
+        return navigate(path === "/qa" ? "/" : "/qa");
+      }
       if ((e.ctrlKey || e.metaKey) && e.code === "KeyK") {
         e.preventDefault();
         set({ palette: !useUi.getState().palette });
@@ -39,15 +50,19 @@ function useHotkeys() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [set]);
+  }, [set, devtools, path, navigate]);
 }
 
 export function Shell() {
   useTheme();
-  useHotkeys();
   const boot = useBootstrap();
   const auth = useAuth();
-  const [path] = useLocation();
+  const [path, navigate] = useLocation();
+  useHotkeys(!!boot.data?.devtools);
+  // MANGADL_MODE=site-test — сразу QA-панель (v2).
+  useEffect(() => {
+    if (boot.data?.mode === "site-test") navigate("/qa", { replace: true });
+  }, [boot.data?.mode, navigate]);
 
   if (boot.isError || auth.isError) {
     return (
@@ -74,17 +89,26 @@ export function Shell() {
         <main className="min-w-0 flex-1">
           <Switch>
             <Route path="/" component={Main} />
-            <Route path="/search">{() => <Stub name="Поиск" stage="D" />}</Route>
+            <Route path="/search" component={Search} />
             <Route path="/title" component={Title} />
             <Route path="/read" component={Reader} />
             <Route path="/mine" component={Mine} />
-            <Route path="/top">{() => <Stub name="Топ-100" stage="D" />}</Route>
-            <Route path="/settings/*?">{() => <Stub name="Настройки" stage="E" />}</Route>
+            <Route path="/top" component={Top} />
+            <Route path="/settings/:section" component={Settings} />
+            <Route path="/settings">
+              <Redirect to="/settings/account" />
+            </Route>
             <Route path="/welcome/:step" component={Onboarding} />
             <Route path="/welcome">
               <Redirect to="/welcome/login" />
             </Route>
-            <Route path="/qa">{() => <Stub name="QA-панель" stage="E" />}</Route>
+            {boot.data.devtools && (
+              <Route path="/qa">
+                <Suspense fallback={<p className="p-6 text-dim">Загрузка…</p>}>
+                  <Qa />
+                </Suspense>
+              </Route>
+            )}
             <Route>
               <Redirect to="/" />
             </Route>

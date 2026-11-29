@@ -9,7 +9,7 @@ import { queryClient } from "../../app/runtime";
 import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
 import { Switch } from "../../components/Switch";
-import { call, on } from "../../ipc/api";
+import { call, has, on } from "../../ipc/api";
 import { useAuth, useOutputRoot, usePatchSettings, useSettings } from "../../ipc/queries";
 import { device, useDevice } from "../../state/device";
 
@@ -344,6 +344,15 @@ function Setup() {
   const patch = usePatchSettings();
   const tray = useDevice((d) => d.tray);
   const autostart = useDevice((d) => d.autostart);
+  const free = useQuery({ queryKey: ["disk-free", root], queryFn: () => call("disk_free", { path: root }), enabled: !!root, retry: false });
+  const setTray = (v: boolean) => {
+    device.setState({ tray: v });
+    void call("set_tray", { enabled: v }).catch(() => {});
+  };
+  const setAutostart = (v: boolean) => {
+    device.setState({ autostart: v });
+    void call("set_autostart", { enabled: v }).catch(() => {});
+  };
 
   const pick = async () => {
     const dir = await call("pick_output_dir");
@@ -369,6 +378,7 @@ function Setup() {
           <Button onClick={() => void pick()}>Выбрать…</Button>
         </div>
         <span className="text-[12px] text-dim">
+          {free.data != null && `Свободно ${Math.round(free.data / 1024 ** 3)} ГБ · `}
           {found(scan.data) ? "найдена библиотека v2 · " : ""}папка своя у каждого устройства
         </span>
       </section>
@@ -385,13 +395,15 @@ function Setup() {
           </Card>
         </div>
       </section>
+      {/* Трей и автозапуск — команды S4 (D26); пока их нет, блок скрыт (§ 5.4). */}
+      {has("set_tray") && (
       <section className="flex flex-col gap-3">
-        {/* Хранится на устройстве; трей и автозапуск включает S4 (D26). */}
-        <Switch checked={tray} onChange={(v) => device.setState({ tray: v })} label="Работать в трее" />
+        <Switch checked={tray} onChange={setTray} label="Работать в трее" />
         <span className="-mt-2 pl-[50px] text-[12px] text-dim">Закрытие окна не выключает приложение: новые главы докачиваются, команды с телефона доходят</span>
-        <Switch checked={autostart} onChange={(v) => device.setState({ autostart: v })} label="Запускать вместе с Windows" />
+        <Switch checked={autostart} onChange={setAutostart} label="Запускать вместе с Windows" />
         <span className="-mt-2 pl-[50px] text-[12px] text-dim">Свёрнутым в трей</span>
       </section>
+      )}
       <Nav back={() => navigate(found(scan.data) ? "/welcome/import" : "/welcome/nick")} next={done} nextLabel="Готово" />
     </>
   );

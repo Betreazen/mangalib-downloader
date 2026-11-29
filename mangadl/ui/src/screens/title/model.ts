@@ -69,7 +69,8 @@ export function useTitleModel(dirParam: string | null, normParam: string | null)
   const localKeys = new Set((local.data?.chapters ?? []).map((c) => c.key));
   return {
     dir,
-    name,
+    // Из поиска (norm) приходит нормализованное имя — показываем найденное.
+    name: local.data?.meta?.title ?? agg.data?.key_title ?? name,
     local: local.data,
     localKeys,
     agg,

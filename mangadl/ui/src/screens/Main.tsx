@@ -191,7 +191,7 @@ function recentCaption(v: RecentValue, lib: Item | undefined, inv: InventoryEntr
   return v.chapters ? `не скачано · ${v.chapters} гл.` : "не скачано";
 }
 
-function Recent({ library, inventory, adult }: { library: Item[]; inventory: InventoryEntry[]; adult: boolean }) {
+export function Recent({ library, inventory, adult }: { library: Item[]; inventory: InventoryEntry[]; adult: boolean }) {
   const recent = useRecent();
   const list = visible((recent.data ?? []).map((h) => ({ ...h, adult: h.value.adult })), adult).slice(0, 6);
   if (list.length === 0) return null;
