@@ -334,7 +334,11 @@ pub fn run() {
             account_hub::hub().sync_soon();
         }
     });
-    let builder = builder.plugin(tauri_plugin_dialog::init()).setup(setup_app);
+    let builder = builder
+        .plugin(tauri_plugin_dialog::init())
+        // Мобильный плагин S5: insets, Keystore, Credential Manager (на ПК — заглушки).
+        .plugin(tauri_plugin_mangadl_mobile::init())
+        .setup(setup_app);
     #[cfg(feature = "devtools")]
     let builder = builder.invoke_handler(handler![
         tray::debug::tray_debug_state,

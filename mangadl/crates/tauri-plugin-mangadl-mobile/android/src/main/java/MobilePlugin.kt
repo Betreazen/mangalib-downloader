@@ -1,0 +1,183 @@
+// Kotlin-часть мобильного плагина MangaDL (спека S5 § 3).
+package dev.mangadl.mobile
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialManagerCallback
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
+import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+@InvokeArg
+class OpenUrlArgs {
+    lateinit var url: String
+}
+
+@InvokeArg
+class SessionArgs {
+    lateinit var key: String
+    var value: String? = null
+}
+
+@InvokeArg
+class SignInArgs {
+    lateinit var serverClientId: String
+    var nonce: String? = null
+}
+
+private const val KEY_ALIAS = "mangadl-session"
+private const val PREFS = "mangadl.session"
+private const val GCM_IV = 12
+
+@TauriPlugin
+class MobilePlugin(private val activity: Activity) : Plugin(activity) {
+    /** Системные отступы в dp (= CSS-пикселях WebView): бары + вырез. */
+    @Command
+    fun insets(invoke: Invoke) {
+        val raw = ViewCompat.getRootWindowInsets(activity.window.decorView)
+            ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        val d = activity.resources.displayMetrics.density
+        val ret = JSObject()
+        ret.put("top", (raw?.top ?: 0) / d)
+        ret.put("bottom", (raw?.bottom ?: 0) / d)
+        ret.put("left", (raw?.left ?: 0) / d)
+        ret.put("right", (raw?.right ?: 0) / d)
+        invoke.resolve(ret)
+    }
+
+    /** Ссылка во внешнем браузере (обновление APK, «что храним»). */
+    @Command
+    fun openUrl(invoke: Invoke) {
+        val args = invoke.parseArgs(OpenUrlArgs::class.java)
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(args.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        activity.startActivity(intent)
+        invoke.resolve()
+    }
+
+    // ---- Сессия сервера (спека § 4.2): AES-GCM ключом из Android Keystore. ----
+    // Ключ неэкспортируемый; шифртекст (iv ‖ ct) — в приватных SharedPreferences.
+
+    private fun secretKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(
+            KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .build()
+        )
+        return gen.generateKey()
+    }
+
+    private fun prefs() = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    @Command
+    fun sessionSet(invoke: Invoke) {
+        val args = invoke.parseArgs(SessionArgs::class.java)
+        try {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+            val blob = cipher.iv + cipher.doFinal((args.value ?: "").toByteArray(Charsets.UTF_8))
+            // commit, не apply: сессия должна лечь на диск до ответа.
+            if (!prefs().edit().putString(args.key, Base64.encodeToString(blob, Base64.NO_WRAP)).commit()) {
+                return invoke.reject("сессия не записалась")
+            }
+            invoke.resolve()
+        } catch (e: Exception) {
+            invoke.reject("Keystore: ${e.message}")
+        }
+    }
+
+    @Command
+    fun sessionGet(invoke: Invoke) {
+        val args = invoke.parseArgs(SessionArgs::class.java)
+        val ret = JSObject()
+        val stored = prefs().getString(args.key, null)
+        if (stored == null) {
+            ret.put("value", null)
+            return invoke.resolve(ret)
+        }
+        try {
+            val blob = Base64.decode(stored, Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, secretKey(), GCMParameterSpec(128, blob, 0, GCM_IV))
+            ret.put("value", String(cipher.doFinal(blob, GCM_IV, blob.size - GCM_IV), Charsets.UTF_8))
+            invoke.resolve(ret)
+        } catch (e: Exception) {
+            // Ключ пересоздан (сброс блокировки экрана и т.п.) — сессии больше нет, нужен вход.
+            prefs().edit().remove(args.key).commit()
+            ret.put("value", null)
+            invoke.resolve(ret)
+        }
+    }
+
+    @Command
+    fun sessionClear(invoke: Invoke) {
+        val args = invoke.parseArgs(SessionArgs::class.java)
+        prefs().edit().remove(args.key).commit()
+        invoke.resolve()
+    }
+
+    // ---- Вход через Google (спека § 4.1): Credential Manager, кнопка «Sign in with Google». ----
+
+    @Command
+    fun googleSignIn(invoke: Invoke) {
+        val args = invoke.parseArgs(SignInArgs::class.java)
+        val option = GetSignInWithGoogleOption.Builder(args.serverClientId)
+            .apply { args.nonce?.let { setNonce(it) } }
+            .build()
+        val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+        CredentialManager.create(activity).getCredentialAsync(
+            activity,
+            request,
+            null,
+            ContextCompat.getMainExecutor(activity),
+            object : CredentialManagerCallback<GetCredentialResponse, GetCredentialException> {
+                override fun onResult(result: GetCredentialResponse) {
+                    val cred = result.credential
+                    if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                        val ret = JSObject()
+                        ret.put("idToken", GoogleIdTokenCredential.createFrom(cred.data).idToken)
+                        invoke.resolve(ret)
+                    } else {
+                        invoke.reject("неожиданный тип учётных данных: ${cred.type}", "unexpected")
+                    }
+                }
+
+                override fun onError(e: GetCredentialException) {
+                    when (e) {
+                        is GetCredentialCancellationException -> invoke.reject("вход отменён", "cancelled")
+                        is NoCredentialException -> invoke.reject("нет аккаунта Google на устройстве", "no_credential")
+                        else -> invoke.reject("${e.type}: ${e.message}", "failed")
+                    }
+                }
+            },
+        )
+    }
+}
