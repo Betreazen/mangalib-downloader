@@ -85,6 +85,15 @@ env_set() {
     fi
 }
 
+# Дописать ключ, если его в env-файле нет совсем (новые переменные новых версий).
+env_ensure() {
+    f=/etc/mangadl/server.env
+    if ! grep -q "^$1=" "$f"; then
+        echo "$1=$2" >>"$f"
+        log "env: добавлен $1=$2"
+    fi
+}
+
 install_app() {
     [ -f "$HERE/mangadl-server" ] || { log "нет $HERE/mangadl-server"; exit 1; }
     if ! id mangadl >/dev/null 2>&1; then
@@ -93,8 +102,14 @@ install_app() {
         log "useradd mangadl"
     fi
     install -d -m 0755 /opt/mangadl
-    [ -f /opt/mangadl/mangadl-server ] &&
+    if [ -f /opt/mangadl/mangadl-server ]; then
+        # Бэкап — ПРЕЖНИМ бинарём: `backup` открывает БД с миграциями, новый
+        # применил бы свои до снимка.
+        if [ -f /var/lib/mangadl/mangadl.db ]; then
+            /usr/local/bin/mdl-admin backup /var/lib/mangadl/backups --keep 14 | tee -a "$LOG"
+        fi
         cp -p /opt/mangadl/mangadl-server /opt/mangadl/mangadl-server.prev
+    fi
     install -m 0755 "$HERE/mangadl-server" /opt/mangadl/mangadl-server.new
     mv -f /opt/mangadl/mangadl-server.new /opt/mangadl/mangadl-server
     install -m 0755 "$HERE/mdl-admin" /usr/local/bin/mdl-admin
@@ -108,6 +123,15 @@ install_app() {
     env_set MANGADL_TOKEN_KEY "$(/opt/mangadl/mangadl-server admin gen-key)"
     [ -n "${MANGADL_GOOGLE_CLIENT_IDS:-}" ] &&
         env_set MANGADL_GOOGLE_CLIENT_IDS "$MANGADL_GOOGLE_CLIENT_IDS"
+    env_ensure MANGADL_RELEASES /var/lib/mangadl/releases
+    # Раздача обновлений S4 (/v1/update/*): latest.json кладёт release.ps1;
+    # пока релиза нет — заглушка 0.0.0, чтобы клиенты получали 200, а не 404.
+    install -d -o mangadl -g mangadl -m 0755 /var/lib/mangadl/releases
+    if [ ! -f /var/lib/mangadl/releases/latest.json ]; then
+        echo '{"version":"0.0.0"}' >/var/lib/mangadl/releases/latest.json
+        chown mangadl:mangadl /var/lib/mangadl/releases/latest.json
+        log "releases: создан latest.json 0.0.0"
+    fi
     for u in mangadl-server.service mangadl-backup.service mangadl-backup.timer; do
         install -m 0644 "$HERE/$u" "/etc/systemd/system/$u"
     done

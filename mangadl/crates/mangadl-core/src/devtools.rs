@@ -432,18 +432,30 @@ where
     Err("пустой ответ поиска".into())
 }
 
+/// Мёртвые для HTTP сайты: doctor их не опрашивает, иначе ждёт таймаут
+/// (inkstory — 5–6 с на мёртвом DNS). Адресно (`test-source`, QA) — работают (D55).
+const DOCTOR_SKIP: &[(&str, &str)] = &[("inkstory", "skip (мёртв: DNS + Anubis, 2026-11-29)")];
+
 /// Health-чек всех источников лёгким поиском: stub → skip, unverified → warn.
 pub async fn run_doctor(tokens: &HashMap<String, String>, query: &str) -> Vec<DoctorRow> {
     let mut rows = Vec::new();
     for m in registry::source_meta() {
-        if m.status == SourceStatus::Stub {
+        let skip = if m.status == SourceStatus::Stub {
+            Some("skip (заглушка)")
+        } else {
+            DOCTOR_SKIP
+                .iter()
+                .find(|(id, _)| *id == m.id)
+                .map(|(_, why)| *why)
+        };
+        if let Some(why) = skip {
             rows.push(DoctorRow {
                 id: m.id.into(),
                 status: m.status,
                 ms: 0,
                 skipped: true,
                 ok: false,
-                message: "skip (заглушка)".into(),
+                message: why.into(),
                 verified_failure: false,
             });
             continue;

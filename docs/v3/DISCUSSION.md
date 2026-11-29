@@ -273,6 +273,14 @@
   счётчики глав, приемлемо для круга друзей).
 - **D54. Allowlist администратора** — адрес хранится вне репозитория:
   `C:\Users\ampro\.mangadl-secrets\allowlist.txt`.
+- **D55 (2026-11-29). inkstory выводится из «поиска по всем» и doctor по
+  умолчанию** (DNS `api.inkstory.net` не резолвится, сайт за Anubis):
+  адаптер остаётся в реестре со статусом Unverified, адресно и в QA. Мёртвый
+  источник тянул поиск до 5–6 с. hentailib 404 → `AuthRequired` (истёкшие
+  JWT), comx → анти-бот-заглушка → `AuthRequired` «войдите в окне входа».
+- **D56. Боевой сервер развёрнут** на tidewill:
+  `https://193-181-219-218.sslip.io` (Caddy rustcraft-web, systemd,
+  секреты в `/etc/mangadl/server.env` 0600). SSE через Caddy проверен.
 
 ## Открытые вопросы
 

@@ -26,8 +26,16 @@ pub use poll::tick;
 /// Фабрика источников: реестр в бою, фейки в тестах и симуляторе.
 pub type MakeSource = dyn Fn(&str, Option<String>) -> Option<Box<dyn MangaSource>> + Send + Sync;
 
-/// Пауза между тиками фоновой задачи.
+/// Пауза между тиками фоновой задачи; `MANGADL_TRACKER_TICK_MS` — для E2E.
 pub const TICK: Duration = Duration::from_secs(30);
+
+fn env_num(k: &str) -> Option<u64> {
+    std::env::var(k).ok().and_then(|v| v.trim().parse().ok())
+}
+
+fn tick_every() -> Duration {
+    env_num("MANGADL_TRACKER_TICK_MS").map_or(TICK, Duration::from_millis)
+}
 
 /// Настройки из ENV (спека §4.5).
 #[derive(Clone, Copy, Debug)]
@@ -50,18 +58,17 @@ impl Default for TrackerCfg {
 }
 
 impl TrackerCfg {
+    /// `MANGADL_TRACKER_INTERVAL_MS` (E2E) перекрывает `_INTERVAL_MIN`.
     pub fn from_env() -> Self {
-        let num = |k: &str| {
-            std::env::var(k)
-                .ok()
-                .and_then(|v| v.trim().parse::<u64>().ok())
-        };
         let d = Self::default();
+        let interval_ms = env_num("MANGADL_TRACKER_INTERVAL_MS")
+            .map(|ms| ms as i64)
+            .or_else(|| env_num("MANGADL_TRACKER_INTERVAL_MIN").map(|m| m as i64 * 60_000))
+            .unwrap_or(d.interval_ms);
         Self {
-            interval_ms: num("MANGADL_TRACKER_INTERVAL_MIN")
-                .map_or(d.interval_ms, |m| m as i64 * 60_000),
-            gap: num("MANGADL_TRACKER_GAP_MS").map_or(d.gap, Duration::from_millis),
-            batch: num("MANGADL_TRACKER_BATCH").map_or(d.batch, |b| b as usize),
+            interval_ms,
+            gap: env_num("MANGADL_TRACKER_GAP_MS").map_or(d.gap, Duration::from_millis),
+            batch: env_num("MANGADL_TRACKER_BATCH").map_or(d.batch, |b| b as usize),
         }
     }
 }
@@ -102,13 +109,14 @@ fn start(st: AppState) {
         return;
     }
     let cfg = TrackerCfg::from_env();
-    tracing::info!(?cfg, "трекер запущен");
+    let every = tick_every();
+    tracing::info!(?cfg, ?every, "трекер запущен");
     tokio::spawn(async move {
         let make =
             |id: &str, token: Option<String>| mangadl_core::registry::create_source(id, token);
         loop {
             tick(&st, &make, &cfg).await;
-            tokio::time::sleep(TICK).await;
+            tokio::time::sleep(every).await;
         }
     });
 }
