@@ -16,6 +16,7 @@ import { useInventory, useOutputRoot } from "../../ipc/queries";
 import { queryClient } from "../../app/runtime";
 import type { ChapterInfo, TitleState } from "../../ipc/types";
 import { missing, visibleChapters } from "../../lib/chapters";
+import { plural } from "../../lib/format";
 import { useUi } from "../../state/ui";
 import { More } from "./More";
 import { useChapters, useTitleModel, type TitleModel } from "./model";
@@ -48,7 +49,7 @@ export function Title() {
     <div className="flex flex-col gap-7 px-9 pt-6 pb-9">
       {from ? (
         <Link href={`/search?q=${encodeURIComponent(from)}`} className="self-start text-[14px] text-link">
-          ← Поиск: «{from}»{m.sources.length > 0 && ` · ${m.sources.length} сайтов`}
+          ← Поиск: «{from}»{m.sources.length > 0 && ` · ${plural(m.sources.length, ["сайт", "сайта", "сайтов"])}`}
         </Link>
       ) : (
         <button type="button" onClick={() => history.back()} className="cursor-pointer self-start text-[14px] text-link">

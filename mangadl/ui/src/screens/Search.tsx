@@ -70,7 +70,7 @@ function SearchView({ q }: { q: string }) {
           aria-label="Найти мангу"
           className="font-display min-w-0 flex-1 bg-transparent py-3.5 text-[22px] text-fg outline-none placeholder:text-dim"
         />
-        <span className="num text-[12px] text-dim">{text.trim() ? <kbd className="border-[1.5px] border-rule-soft px-2 py-0.5">Enter</kbd> : `${asked} сайтов`}</span>
+        <span className="num text-[12px] text-dim">{text.trim() ? <kbd className="border-[1.5px] border-rule-soft px-2 py-0.5">Enter</kbd> : plural(asked, ["сайт", "сайта", "сайтов"])}</span>
       </form>
 
       {!q.trim() ? (

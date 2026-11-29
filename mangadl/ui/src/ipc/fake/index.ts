@@ -91,7 +91,7 @@ const history: Record<T.HistoryKind, T.HistoryItem[]> = {
 };
 let cancel = false;
 const prefs = { tray: true, autostart: false };
-const V2_FOUND: T.ImportSummary = { titles: 42, read: 1318, bookmarks: 27, logins: 4, settings: 5, tracked: 12, sites: ["mangalib", "remanga", "readmanga", "comx"], path: "D:\Manga\Library", last_used_ms: Date.parse("2026-11-26T20:00:00+03:00") };
+const V2_FOUND: T.ImportSummary = { titles: 42, read: 1318, bookmarks: 27, logins: 4, settings: 5, tracked: 12, sites: ["mangalib", "remanga", "readmanga", "comx"], path: "D:\\Manga\\Library", last_used_ms: Date.parse("2026-11-26T20:00:00+03:00") };
 const V2_EMPTY: T.ImportSummary = { titles: 0, read: 0, bookmarks: 0, logins: 0, settings: 0, tracked: 0, sites: [], path: "", last_used_ms: null };
 const tokens = new Set(["mangalib", "remanga"]);
 
@@ -354,7 +354,7 @@ const handlers: Handlers = {
   token_sources: () => D.SOURCES.map((s) => ({ source_id: s.id, origin: tokens.has(s.id) ? ("personal" as const) : s.id === "remanga" || s.id === "yaoilib" ? ("master" as const) : ("none" as const) })),
   import_v2_file: async () => {
     await delay(400);
-    return { ...V2_EMPTY, titles: 3, read: 120, bookmarks: 2, path: "D:\mangadl-state.json" };
+    return { ...V2_EMPTY, titles: 3, read: 120, bookmarks: 2, path: "D:\\mangadl-state.json" };
   },
   import_v2_apply: async () => {
     await delay(900);

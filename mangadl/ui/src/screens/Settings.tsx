@@ -172,6 +172,8 @@ function Account() {
         </div>
       </Card>
 
+      <Theme />
+
       <Card title="Синхронизация" framed action={<Button onClick={() => void call("sync_now")}>Синхронизировать сейчас</Button>}>
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col border-2 border-rule-soft p-3">
@@ -223,6 +225,30 @@ function Account() {
         </Dialog.Portal>
       </Dialog.Root>
     </>
+  );
+}
+
+/** Тема (v2: «◐ Тушь / ◑ Бумага» в настройках) — синхронизируется (S1 setting theme). */
+function Theme() {
+  const theme = useSettings().data?.theme ?? "dark";
+  const patch = usePatchSettings();
+  return (
+    <Card title="Оформление">
+      <div role="radiogroup" aria-label="Тема" className="flex gap-2">
+        {([["dark", "Тушь"], ["light", "Бумага"]] as const).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={theme === id}
+            onClick={() => patch.mutate({ theme: id })}
+            className={clsx("cursor-pointer border-2 px-4 py-2 text-[14px] font-semibold", theme === id ? "border-rule bg-fg text-bg" : "border-rule-soft text-fg-2")}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </Card>
   );
 }
 

@@ -1,5 +1,5 @@
-// Регрессия функций v2 на .exe (ПК, mock): то, что React-фронт S2 обязан
-// сохранить. Прогресс и закладка читалки пишутся в state.json, повторная
+// Регрессия функций v2 на .exe (ПК, mock) на React-фронте S2: то, что он
+// обязан сохранить из v2. Прогресс и закладка читалки пишутся в state.json, повторная
 // скачка пропускает готовые главы, настройки переживают перезапуск.
 // Шаг «тема переживает перезапуск» нашёл баг v2 (S5-03): $effect сохранения в
 // App.svelte при монтировании пишет дефолты поверх localStorage раньше, чем
@@ -29,8 +29,11 @@ export default async function v2regression({ launch, journal, android }) {
   await journal.step("Читалка: листание, закладка, прогресс в state.json", async () => {
     await openReader(app);
     await app.page.keyboard.press("ArrowRight");
-    await app.page.getByText("02 / 03").waitFor();
-    await app.page.getByTitle("Закладка на текущей странице").click();
+    await app.page.getByText(/^2 \/ \d+$/).waitFor();
+    // Панели читалки гаснут через 2 с — будим мышью и ставим закладку.
+    await app.page.mouse.move(400, 300);
+    await app.page.mouse.move(410, 305);
+    await app.page.getByRole("button", { name: "Закладка" }).click();
     await app.page.keyboard.press("Escape"); // закрытие пишет финальный прогресс
     // Прогресс пишется с дебаунсом — ждём, пока дойдёт до диска.
     const deadline = Date.now() + 10_000;
@@ -48,7 +51,9 @@ export default async function v2regression({ launch, journal, android }) {
   await journal.step("Тема меняется и переживает перезапуск", async () => {
     await go(app, /Настройки/);
     const before = await app.page.evaluate(() => document.documentElement.dataset.theme);
-    await app.page.locator("nav.top button.icon").first().click(); // переключатель темы
+    const target = before === "light" ? "Тушь" : "Бумага";
+    await app.page.getByRole("radiogroup", { name: "Тема" }).getByRole("radio", { name: target }).click();
+    await app.page.waitForFunction((b) => document.documentElement.dataset.theme !== b, before);
     const after = await app.page.evaluate(() => document.documentElement.dataset.theme);
     if (after === before) throw new Error("тема не переключилась");
     const home = app.home;
@@ -61,7 +66,7 @@ export default async function v2regression({ launch, journal, android }) {
       .catch(() => {});
     const restored = await app.page.evaluate(() => document.documentElement.dataset.theme);
     if (restored !== after) {
-      const ls = await app.page.evaluate(() => localStorage.getItem("mangadl.settings.v2"));
+      const ls = await app.page.evaluate(() => localStorage.getItem("mangadl.device.v3"));
       throw new Error(`после перезапуска тема ${restored}, ждали ${after}; localStorage: ${ls}`);
     }
     return { before, after, restored };
@@ -71,9 +76,9 @@ export default async function v2regression({ launch, journal, android }) {
     "«Продолжить» открывает читалку с сохранённого места",
     async () => {
       await go(app, LIBRARY);
-      await app.page.locator("button.card", { hasText: MOCK_TITLE }).click();
-      await app.page.getByRole("button", { name: "▶ Продолжить" }).click();
-      await app.page.getByText("02 / 03").waitFor();
+      await app.page.getByRole("link", { name: new RegExp(MOCK_TITLE) }).first().click();
+      await app.page.getByRole("link", { name: /▶ Продолжить/ }).click();
+      await app.page.getByText(/^2 \/ \d+$/).waitFor();
     },
     { app },
   );
