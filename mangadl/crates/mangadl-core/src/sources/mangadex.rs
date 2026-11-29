@@ -132,6 +132,7 @@ pub fn parse_feed(raw: &str) -> Result<Vec<ChapterInfo>, SourceError> {
             name: str_or_empty(attr.get("title")).trim().to_string(),
             team,
             branch_id,
+            paid: false,
         });
     }
     Ok(out)

@@ -179,6 +179,7 @@ fn chapter_info_roundtrips_through_frontend() {
         name: "Пролог".into(),
         team: "Team".into(),
         branch_id: Some("b1".into()),
+        paid: true,
     };
     let v = serde_json::to_value(&ch).expect("сериализуется");
     for k in [
@@ -188,12 +189,14 @@ fn chapter_info_roundtrips_through_frontend() {
         "name",
         "team",
         "branch_id",
+        "paid", // Тайтл не даёт выбрать платную главу (S2, этап B)
     ] {
         assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
     }
     let back: ChapterInfo = serde_json::from_value(v).expect("разбор обратно");
     assert_eq!(back.label(), "Том 1 Глава 2 — Пролог");
     assert_eq!(back.branch_id.as_deref(), Some("b1"));
+    assert!(back.paid);
 }
 
 #[test]

@@ -152,6 +152,11 @@ failed** (а не «тихо пусто»). Страницы пишет толь
 - `plan_restore` — план докачки после импорта: по `chapter_sources` строит
   задания «(source_id, manga_id, главы)», главы без метки берёт с best;
   сбойный сайт уходит в warn, план не рвётся.
+- v3 (S3 §6.3): `TrackOpts { action: Download | Notify, only }` — «качать
+  или только сообщить» (решает `autodl::decide` S4) и фильтр источников
+  (клиент пропускает сайты, которые проверяет сервер).
+  `pending_from_hint(lib, dir, keys)` — новые главы по подсказке серверного
+  трекера без похода на сайт.
 
 ## Топ-100 (`top.rs`)
 
@@ -353,6 +358,23 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
   `srv.set_now(ms)`. Пример — `crates/mangadl-server/tests/skeleton.rs`.
 - **CLI:** `mangadl-server serve | admin …`; `admin dev-session` — только при
   `MANGADL_DEV=1`, печатает токен сессии.
+- **SSE (`events.rs`, S3):** `GET /v1/events` — `hello {seq}`, `records
+  {seq, device}` (из `Event::RecordsChanged`, кроме своего устройства),
+  `resync` при отставании; heartbeat `: ping` 25 с; раз в 60 с проверка, что
+  у устройства есть живые сессии (иначе поток закрывается). В `testkit`
+  интервалы 300 мс.
+- **Трекер (`tracker/`, S3, D15/D33):** тик раз в 30 с. Цели `(source_id,
+  manga_id)` пересобираются из записей `tracked` + `title` (дедуп),
+  очередь на сайт с паузой ≥ 1 с, интервал 2 ч ± 20 %. Результат —
+  записи `kind=tracker` подписчикам через `sync::store::write_as_server`.
+  Здоровье сайтов: 3 × 403/429 → `down` 6 ч → проба → ×2 до 24 ч,
+  `NotImplemented` → `client`. `GET /v1/tracker/status`, `admin tracker`.
+  ENV `MANGADL_TRACKER=0`, `MANGADL_TRACKER_INTERVAL_MIN`, `_GAP_MS`,
+  `_BATCH`. Логика тика — `tracker::tick(&st, &make, &cfg)`, тесты и
+  симулятор (`tests/tracker_sim.rs`, 50 × 100 подписок, сутки виртуального
+  времени) зовут его с фейковыми сайтами.
+- **Деплой** — `deploy/` (README): musl в Docker, systemd на 127.0.0.1:8788,
+  блок в Caddy rustcraft-web на tidewill, домен `193-181-219-218.sslip.io`.
 
 ## Как добавить источник
 

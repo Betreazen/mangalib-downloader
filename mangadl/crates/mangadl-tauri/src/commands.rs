@@ -417,7 +417,7 @@ pub async fn tracker_check_now(
     let storage = FsStorage::new(&output_root);
     let toks = tokens::load_tokens();
     let make = move |id: &str| registry::create_source(id, toks.get(id).cloned());
-    let reports = tracker::check_all(&make, &lib, &storage).await;
+    let reports = tracker::check_all(&make, &lib, &storage, &tracker::TrackOpts::default()).await;
     {
         let mut st = TRACKER.lock().unwrap_or_else(|e| e.into_inner());
         st.last_run = Some(unix_now());

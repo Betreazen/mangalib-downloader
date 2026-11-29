@@ -3651,12 +3651,15 @@ name = "mangadl-server"
 version = "0.1.0"
 dependencies = [
  "aes-gcm",
+ "async-trait",
  "axum",
  "base64 0.22.1",
  "chrono",
  "clap",
+ "futures-util",
  "hex",
  "jsonwebtoken",
+ "mangadl-core",
  "mangadl-server",
  "mangadl-sync",
  "rand 0.9.5",

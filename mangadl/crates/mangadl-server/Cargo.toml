@@ -14,6 +14,9 @@ testkit = []
 
 [dependencies]
 mangadl-sync = { path = "../mangadl-sync" }
+# Трекер S3 опрашивает сайты адаптерами ядра.
+mangadl-core = { path = "../mangadl-core" }
+futures-util = "0.3"
 axum = "0.8"
 tokio = { version = "1.53.0", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
 # fs: ServeDir для /v1/update/* (S4).
@@ -40,3 +43,6 @@ reqwest = { version = "0.13.4", default-features = false, features = ["rustls", 
 mangadl-server = { path = ".", features = ["testkit"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 tempfile = "3"
+async-trait = "0.1"
+# Виртуальное время симулятора трекера (start_paused).
+tokio = { version = "1.53.0", features = ["test-util"] }
