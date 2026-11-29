@@ -8,36 +8,11 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use mangadl_core::error::SourceError;
 use mangadl_core::source::{ChapterInfo, MangaSource, PageInfo, SearchResult};
-use mangadl_server::db::Migration;
-use mangadl_server::modules::Module;
 use mangadl_server::testkit::TestServer;
 use serde_json::{json, Value};
 
-/// ВРЕМЕННО: таблица `records` из плана S1 (задача 6, модуль sync). Когда
-/// sync появится в `modules()`, этот модуль убрать — таблица будет его.
-const RECORDS: &[Migration] = &[Migration {
-    name: "001_records",
-    sql: "
-CREATE TABLE records(
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  kind TEXT NOT NULL, scope TEXT NOT NULL, key TEXT NOT NULL,
-  value BLOB, updated_at INTEGER NOT NULL, device TEXT NOT NULL, seq INTEGER NOT NULL,
-  PRIMARY KEY(user_id, kind, scope, key));
-CREATE INDEX records_seq ON records(user_id, seq);",
-}];
-
 pub async fn server() -> TestServer {
-    TestServer::start_with_modules(|m| {
-        if !m.iter().any(|x| x.name == "sync") {
-            m.push(Module {
-                name: "test_records",
-                migrations: RECORDS,
-                ..Module::EMPTY
-            });
-        }
-        m.push(mangadl_server::tracker::MODULE);
-    })
-    .await
+    TestServer::start().await
 }
 
 /// Поведение фейкового сайта.

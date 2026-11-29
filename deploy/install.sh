@@ -75,6 +75,16 @@ caddy_apply() {
     rm -f "$new"
 }
 
+# Задать ключ env-файла, только если он там пустой: секреты не перезаписываются
+# при повторном деплое. Значение в журнал не пишется.
+env_set() {
+    f=/etc/mangadl/server.env
+    if grep -q "^$1=$" "$f"; then
+        sed -i "s|^$1=$|$1=$2|" "$f"
+        log "env: задан $1"
+    fi
+}
+
 install_app() {
     [ -f "$HERE/mangadl-server" ] || { log "нет $HERE/mangadl-server"; exit 1; }
     if ! id mangadl >/dev/null 2>&1; then
@@ -89,11 +99,15 @@ install_app() {
     mv -f /opt/mangadl/mangadl-server.new /opt/mangadl/mangadl-server
     install -m 0755 "$HERE/mdl-admin" /usr/local/bin/mdl-admin
     log "бинарь → /opt/mangadl/mangadl-server (прежний → .prev), /usr/local/bin/mdl-admin"
-    install -d -m 0750 -g mangadl /etc/mangadl
+    install -d -m 0700 /etc/mangadl
     if [ ! -f /etc/mangadl/server.env ]; then
-        install -m 0640 -g mangadl "$HERE/server.env.example" /etc/mangadl/server.env
-        log "создан /etc/mangadl/server.env из шаблона — впиши секреты"
+        # 0600 root: systemd читает EnvironmentFile до смены пользователя.
+        install -m 0600 "$HERE/server.env.example" /etc/mangadl/server.env
+        log "создан /etc/mangadl/server.env из шаблона"
     fi
+    env_set MANGADL_TOKEN_KEY "$(/opt/mangadl/mangadl-server admin gen-key)"
+    [ -n "${MANGADL_GOOGLE_CLIENT_IDS:-}" ] &&
+        env_set MANGADL_GOOGLE_CLIENT_IDS "$MANGADL_GOOGLE_CLIENT_IDS"
     for u in mangadl-server.service mangadl-backup.service mangadl-backup.timer; do
         install -m 0644 "$HERE/$u" "/etc/systemd/system/$u"
     done

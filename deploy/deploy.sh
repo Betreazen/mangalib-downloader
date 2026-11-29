@@ -14,10 +14,26 @@ if [ "$mode" = all ]; then
     "$here/build-linux.sh" mangadl-server
     files+=(out/mangadl-server)
 fi
+# Секреты — вне репозитория. Client ID Google секретом не считается, но в
+# логи и отчёты его тоже не пишем; allowlist уходит по stdin.
+secrets=${MANGADL_SECRETS:-$HOME/.mangadl-secrets}
+win() { if command -v cygpath >/dev/null; then cygpath -w "$1"; else echo "$1"; fi; }
+cid=""
+if [ -f "$secrets/google-oauth-desktop.json" ]; then
+    cid=$(node -e "process.stdout.write(require(process.argv[1]).installed.client_id)" \
+        "$(win "$secrets/google-oauth-desktop.json")")
+fi
 ssh "$host" 'mkdir -p ~/mangadl-deploy'
 scp -q "${files[@]/#/$here/}" "$host:mangadl-deploy/"
-ssh "$host" "sudo MANGADL_DOMAIN=$domain sh ~/mangadl-deploy/install.sh $mode"
+# Health-заглушка проверки TLS (S3-03) занимает порт сервиса.
+ssh "$host" 'pkill -f "http.server 8788" || true'
+ssh "$host" "sudo MANGADL_DOMAIN=$domain MANGADL_GOOGLE_CLIENT_IDS=$cid sh ~/mangadl-deploy/install.sh $mode"
 if [ "$mode" = all ]; then
+    if [ -f "$secrets/allowlist.txt" ]; then
+        ssh "$host" 'n=0; while read -r e; do e=$(printf %s "$e" | tr -d "\r "); [ -n "$e" ] || continue;
+            sudo mdl-admin admin allow "$e" >/dev/null && n=$((n+1)); done; echo "allowlist: $n адрес(ов)"' \
+            <"$secrets/allowlist.txt"
+    fi
     curl -fsS "https://$domain/v1/health"
     echo
 fi

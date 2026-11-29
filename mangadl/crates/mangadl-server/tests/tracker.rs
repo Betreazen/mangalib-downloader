@@ -19,6 +19,16 @@ fn cfg() -> TrackerCfg {
     }
 }
 
+/// Тик с шагом часов: записи трекера идут через LWW, а при равном
+/// `updated_at` от того же устройства новая запись не применяется.
+async fn run(
+    srv: &mangadl_server::testkit::TestServer,
+    make: &mangadl_server::tracker::MakeSource,
+) -> usize {
+    srv.set_now(srv.state.now_ms() + 1_000);
+    tick(&srv.state, make, &cfg()).await
+}
+
 fn sites(chapters: &[(&str, &str, &[u32])]) -> Shared {
     let s = Shared::default();
     for (sid, mid, nums) in chapters {
@@ -106,14 +116,14 @@ async fn untrack_writes_tombstone_and_late_subscriber_gets_baseline() {
     track(&srv, &b.user_id, "ub", "s1", "m1");
     let s = sites(&[("s1", "m1", &[1])]);
     let make = maker(&s);
-    tick(&srv.state, &make, &cfg()).await;
+    run(&srv, &make).await;
     make_all_due(&srv);
-    tick(&srv.state, &make, &cfg()).await;
+    run(&srv, &make).await;
     assert!(tracker_rec(&srv, &b.user_id, "ub", "s1").is_some());
 
     // b снял галочку → tombstone ему, у a запись остаётся.
     put(&srv, &b.user_id, "tracked", "ub", "", Some(json!(false)));
-    tick(&srv.state, &make, &cfg()).await;
+    run(&srv, &make).await;
     assert!(tracker_rec(&srv, &b.user_id, "ub", "s1").is_none());
     assert!(tracker_rec(&srv, &a.user_id, "ua", "s1").is_some());
 
@@ -121,7 +131,7 @@ async fn untrack_writes_tombstone_and_late_subscriber_gets_baseline() {
     let c = srv.session("c@x.io", "pc");
     track(&srv, &c.user_id, "uc", "s1", "m1");
     let calls = s.lock().unwrap().calls.len();
-    tick(&srv.state, &make, &cfg()).await;
+    run(&srv, &make).await;
     assert_eq!(s.lock().unwrap().calls.len(), calls, "сайт не опрашивался");
     let v = tracker_rec(&srv, &c.user_id, "uc", "s1").expect("базовая запись");
     assert_eq!(
@@ -132,7 +142,7 @@ async fn untrack_writes_tombstone_and_late_subscriber_gets_baseline() {
     // Отписались все → цели нет.
     put(&srv, &a.user_id, "tracked", "ua", "", None);
     put(&srv, &c.user_id, "tracked", "uc", "", Some(json!(false)));
-    tick(&srv.state, &make, &cfg()).await;
+    run(&srv, &make).await;
     assert_eq!(common::targets_count(&srv), 0);
 }
 

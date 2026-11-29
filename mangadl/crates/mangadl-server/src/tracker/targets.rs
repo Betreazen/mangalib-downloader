@@ -7,10 +7,9 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use crate::error::ApiError;
-use crate::state::{AppState, Event};
 
 /// Автор записей трекера в синке.
-pub const SERVER_DEVICE: &str = "server";
+pub use crate::sync::store::SERVER_DEVICE;
 /// Не больше стольких ключей в `new` записи `tracker`.
 pub const NEW_KEYS_MAX: usize = 50;
 
@@ -194,76 +193,22 @@ pub fn reconcile(
     writes
 }
 
-/// ВРЕМЕННО, до `sync::store::write_as_server` S1 (задача 6, та же сигнатура):
-/// записи от сервера с новым seq + `Event::RecordsChanged { device_id: "server" }`.
-/// LWW не нужен — сервер пишет «сейчас», и это всегда новее. После слияния
-/// S1 заменить вызовы на `crate::sync::store::write_as_server` и удалить.
-pub async fn write_as_server(
-    st: &AppState,
-    user_id: &str,
-    recs: Vec<Record>,
-) -> Result<Option<i64>, ApiError> {
-    if recs.is_empty() {
-        return Ok(None);
-    }
-    let user = user_id.to_string();
-    let seq = st
-        .db
-        .call(move |c| {
-            let tx = c.transaction()?;
-            let mut last = None;
-            for r in &recs {
-                let seq: i64 = tx.query_row(
-                    "UPDATE users SET seq=seq+1 WHERE id=?1 RETURNING seq",
-                    [&user],
-                    |row| row.get(0),
-                )?;
-                let blob = r
-                    .value
-                    .as_ref()
-                    .map(|v| serde_json::to_vec(v).map_err(ApiError::internal))
-                    .transpose()?;
-                tx.execute(
-                    "INSERT OR REPLACE INTO records(user_id, kind, scope, key, value, updated_at, device, seq)
-                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",
-                    (&user, r.kind.as_str(), &r.scope, &r.key, blob, r.updated_at, &r.device, seq),
-                )?;
-                last = Some(seq);
-            }
-            tx.commit()?;
-            Ok(last)
-        })
-        .await?;
-    if let Some(seq) = seq {
-        let _ = st.events.send(Event::RecordsChanged {
-            user_id: user_id.into(),
-            seq,
-            device_id: SERVER_DEVICE.into(),
-        });
-    }
-    Ok(seq)
-}
-
-/// Токен для опроса: личный `site_token` первого подписчика, у кого он есть.
-/// Мастер-токен (D32) встанет первым, когда S1 добавит `tokens::master_token`
-/// (задача 8). Без токена — анонимно.
+/// Токен для опроса (спека §4.3): мастер-токен сайта (D32), иначе личный
+/// `site_token` первого подписчика, у кого он есть, иначе анонимно.
 pub fn token_for(
-    conn: &Connection,
+    conn: &mut Connection,
     cipher: &crate::crypto::TokenCipher,
     source_id: &str,
     subs: &[Sub],
-) -> Option<String> {
-    subs.iter().find_map(|s| {
-        let blob: Vec<u8> = conn
-            .query_row(
-                "SELECT value FROM records WHERE user_id=?1 AND kind='site_token' AND scope='' AND key=?2
-                   AND value IS NOT NULL",
-                (&s.user_id, source_id),
-                |r| r.get(0),
-            )
-            .ok()?;
-        let plain = cipher.decrypt(&blob).ok()?;
-        let v: Value = serde_json::from_slice(&plain).ok()?;
-        v.get("token").and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from)
-    })
+) -> Result<Option<String>, ApiError> {
+    let tx = conn.transaction()?;
+    if let Some(t) = crate::tokens::master_token(&tx, cipher, source_id)? {
+        return Ok(Some(t));
+    }
+    for s in subs {
+        if let Some(t) = crate::tokens::personal_token(&tx, cipher, &s.user_id, source_id)? {
+            return Ok(Some(t));
+        }
+    }
+    Ok(None)
 }

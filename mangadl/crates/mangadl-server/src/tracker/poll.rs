@@ -182,7 +182,7 @@ async fn poll_site(
         let token = {
             let (st2, sid2, list2) = (st.clone(), sid.clone(), list.clone());
             st.db
-                .call(move |c| Ok(targets::token_for(c, &st2.cipher, &sid2, &list2)))
+                .call(move |c| targets::token_for(c, &st2.cipher, &sid2, &list2))
                 .await
                 .unwrap_or(None)
         };
@@ -240,7 +240,7 @@ async fn poll_site(
 
 async fn write_all(st: &AppState, writes: BTreeMap<String, Vec<Record>>) {
     for (user, recs) in writes {
-        if let Err(e) = targets::write_as_server(st, &user, recs).await {
+        if let Err(e) = crate::sync::store::write_as_server(st, &user, recs).await {
             tracing::warn!(user = %user, error = e.message, "трекер: запись в синк не удалась");
         }
     }

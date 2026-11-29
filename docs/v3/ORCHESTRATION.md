@@ -85,7 +85,9 @@ S1–S4 ────────────────────────
   --all-targets -- -D warnings` → `cargo test --workspace` → `cargo check
   -p mangadl-tauri --no-default-features`.
 - **Ресурсы ПК общие** (рядом работают процессы игры One Piece):
-  `CARGO_BUILD_JOBS=6` у каждой сессии.
+  `CARGO_BUILD_JOBS=4` у каждой сессии (с 21:40, было 6: пять параллельных
+  сборок Tauri выедали память). Между отчётами — тесты только своих крейтов
+  (`cargo test -p …`), полный `cargo test --workspace` — перед отчётом.
 - **Порты**, чтобы не сталкиваться:
 
   | | S1 | S2 | S3 | S4 | S5 |

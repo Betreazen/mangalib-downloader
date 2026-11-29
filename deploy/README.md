@@ -28,10 +28,12 @@ deploy/deploy.sh
 MANGADL_DOMAIN=<домен> deploy/deploy.sh caddy
 ```
 
-Первый `install.sh` создаёт `/etc/mangadl/server.env` из шаблона. В него
-руками вписываются `MANGADL_TOKEN_KEY` (`sudo mdl-admin admin gen-key`) и
-`MANGADL_GOOGLE_CLIENT_IDS`, потом `sudo systemctl restart mangadl-server`.
-Allowlist: `sudo mdl-admin admin allow <email>` по списку из
+Первый `install.sh` создаёт `/etc/mangadl/server.env` из шаблона (0600 root:
+systemd читает его до смены пользователя) и сам вписывает пустые
+`MANGADL_TOKEN_KEY` (генерирует на сервере) и `MANGADL_GOOGLE_CLIENT_IDS`
+(client id передаёт `deploy.sh` из `~/.mangadl-secrets`). Заполненные
+значения повторный деплой не трогает.
+Allowlist `deploy.sh` добавляет сам (`mdl-admin admin allow`) из
 `C:\Users\ampro\.mangadl-secrets\allowlist.txt` (в репозиторий и отчёты не
 попадает).
 

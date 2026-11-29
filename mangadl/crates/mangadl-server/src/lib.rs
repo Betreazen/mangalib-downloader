@@ -11,9 +11,12 @@ pub mod error;
 pub mod events;
 pub mod limits;
 pub mod modules;
+pub mod reports;
 pub mod state;
+pub mod sync;
 #[cfg(feature = "testkit")]
 pub mod testkit;
+pub mod tokens;
 pub mod tracker;
 
 pub use auth::AuthUser;
