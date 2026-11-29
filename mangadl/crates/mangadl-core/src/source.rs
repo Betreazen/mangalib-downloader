@@ -70,6 +70,10 @@ pub struct ChapterInfo {
     pub team: String, // команда перевода, если известна
     #[serde(default)]
     pub branch_id: Option<String>, // ветка перевода, если сайт их различает
+    /// Платная и не куплена — UI не даёт её выбрать. Знают не все сайты:
+    /// у остальных `false`, а платность всплывёт при скачке (`Locked`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paid: bool,
 }
 
 impl ChapterInfo {

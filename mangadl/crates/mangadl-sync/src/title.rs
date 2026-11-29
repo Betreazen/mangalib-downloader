@@ -43,7 +43,7 @@ pub fn state_to_records(uid: &str, st: &TitleState, device: &str) -> Vec<Record>
         out.push(rec(Kind::Bookmark, uid, k, v, b.updated_at, device));
     }
     if let Some(r) = &st.reader {
-        let v = json!({"rtl": r.rtl, "mirror": r.mirror, "mode": r.mode});
+        let v = json!({"rtl": r.rtl, "mirror": r.mirror, "mode": r.mode, "zoom": r.zoom});
         out.push(rec(Kind::Reader, uid, "", v, r.updated_at, device));
     }
     out
@@ -104,6 +104,7 @@ pub fn records_to_state(records: &[Record]) -> TitleState {
                     rtl: flag(v, "rtl"),
                     mirror: flag(v, "mirror"),
                     mode: text(v, "mode"),
+                    zoom: text(v, "zoom"),
                     updated_at: t,
                 })
             }
@@ -144,6 +145,7 @@ mod tests {
                 rtl: true,
                 mirror: false,
                 mode: "scroll".into(),
+                zoom: "width".into(), // круг проекции держит и масштаб (S2, D27)
                 updated_at: 104,
             }),
             ..TitleState::default()

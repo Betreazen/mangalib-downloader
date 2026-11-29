@@ -332,6 +332,7 @@ pub fn parse_chapters(raw: &str, site: &LibSite) -> Result<Vec<ChapterInfo>, Sou
                 name: name.clone(),
                 team: team_label(&teams),
                 branch_id: branch_id.map(|b| b.to_string()),
+                paid: false, // ponytail: *Lib платность не отдаёт в списке — всплывёт Locked при скачке
             });
         }
     }
