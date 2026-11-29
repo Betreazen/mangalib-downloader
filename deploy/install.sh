@@ -117,7 +117,7 @@ install_app() {
     systemctl restart mangadl-server
     log "юниты установлены, mangadl-server перезапущен"
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-        if curl -fsS -o /dev/null -m 3 http://127.0.0.1:8788/v1/health; then
+        if curl -fsS -o /dev/null -m 3 http://127.0.0.1:8788/v1/health 2>/dev/null; then
             log "health ok"
             return
         fi

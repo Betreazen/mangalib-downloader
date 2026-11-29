@@ -9,6 +9,8 @@ Wants=network-online.target
 User=mangadl
 Group=mangadl
 EnvironmentFile=/etc/mangadl/server.env
+# Журнал без ANSI-цветов.
+Environment=NO_COLOR=1
 ExecStart=/opt/mangadl/mangadl-server serve
 Restart=always
 RestartSec=3

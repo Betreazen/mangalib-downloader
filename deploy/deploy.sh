@@ -26,7 +26,7 @@ fi
 ssh "$host" 'mkdir -p ~/mangadl-deploy'
 scp -q "${files[@]/#/$here/}" "$host:mangadl-deploy/"
 # Health-заглушка проверки TLS (S3-03) занимает порт сервиса.
-ssh "$host" 'pkill -f "http.server 8788" || true'
+ssh "$host" 'pkill -f "http[.]server 8788" || true' # [.] — не убить свой же шелл
 ssh "$host" "sudo MANGADL_DOMAIN=$domain MANGADL_GOOGLE_CLIENT_IDS=$cid sh ~/mangadl-deploy/install.sh $mode"
 if [ "$mode" = all ]; then
     if [ -f "$secrets/allowlist.txt" ]; then
