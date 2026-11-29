@@ -119,7 +119,20 @@ rustcraft-mc.games → 200. Откат: `sudo sh ~/mangadl-deploy/rollback.sh`
 
 ## 6. Гейт
 
-ГЕЙТ_ЗДЕСЬ
+```text
+cargo fmt --all --check                                   — ok
+cargo clippy --workspace --all-targets -- -D warnings     — ok
+cargo test --workspace                                    — ok: 281 passed, 0 failed (29 бинарей)
+cargo check -p mangadl-tauri --no-default-features        — ok
+```
+
+CARGO_BUILD_JOBS=4. Между прогонами — `cargo test -p mangadl-server` (59 тестов, симулятор 54 с).
+
+## Дальше
+
+Клиентская часть S3 (`mangadl-account/src/events.rs` — приёмник SSE,
+`tracker_hints.rs` — подсказки) ждёт крейт `mangadl-account` от S1 (S1-04).
+Пока — итоги фонового doctor в S3-01 и мелочи деплоя.
 
 ## Вопросы оркестратору
 
