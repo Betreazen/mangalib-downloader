@@ -263,6 +263,7 @@ macro_rules! handler {
             commands::plan_restore,
             commands::top_get,
             commands::top_refresh,
+            commands::disk_free,
             token_capture::login_sources,
             token_capture::open_login,
             token_capture::token_found,
@@ -333,10 +334,9 @@ pub fn run() {
             account_hub::hub().sync_soon();
         }
     });
-    // Мобильный плагин S5 (insets, open_url, сессия в Keystore, вход Google);
-    // на ПК — заглушки, регистрируется везде.
     let builder = builder
         .plugin(tauri_plugin_dialog::init())
+        // Мобильный плагин S5: insets, Keystore, Credential Manager (на ПК — заглушки).
         .plugin(tauri_plugin_mangadl_mobile::init())
         .setup(setup_app);
     #[cfg(feature = "devtools")]
