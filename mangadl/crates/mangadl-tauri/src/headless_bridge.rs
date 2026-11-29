@@ -27,10 +27,11 @@ use tokio::sync::oneshot;
 /// Метка скрытого окна моста.
 const BRIDGE_LABEL: &str = "bridge";
 
-/// Запас Rust-таймаута поверх таймаута скрипта (чанк-передача больших HTML).
-/// Скрипт 25 с + запас обязаны уложиться в внешний SOURCE_OP_TIMEOUT агрегатора
-/// (30 с): иначе внешний таймаут рубит future раньше и мост не прибирается сам.
-const RUST_TIMEOUT_MARGIN_MS: u64 = 3_000;
+/// Запас Rust-таймаута поверх таймаута скрипта: чанк-передача больших HTML
+/// (сотни ack-раундов) + навигации анти-бот-челленджа между инстансами скрипта.
+/// В «поиске по всем» раньше срабатывает внешний SOURCE_OP_TIMEOUT (30 с) —
+/// окно и PENDING тогда прибирает BridgeCleanup при дропе future.
+const RUST_TIMEOUT_MARGIN_MS: u64 = 15_000;
 
 /// Размер чанка base64 в title (безопасно меньше лимитов заголовка окна).
 const CHUNK: usize = 16 * 1024;
@@ -422,16 +423,9 @@ mod tests {
         deliver(Ok("два (игнор)".into()));
         assert_eq!(rx.blocking_recv().expect("канал"), Ok("раз".into()));
         *PENDING.lock().expect("mutex") = None;
-
-        // Drop-guard чистит PENDING (окна в тесте нет — закрытие проверить нельзя).
-        let (tx, _rx) = oneshot::channel();
-        *PENDING.lock().expect("mutex") = Some(Pending {
-            tx: Some(tx),
-            b64: String::new(),
-            total: 0,
-        });
-        drop(BridgeCleanup(None));
-        assert!(PENDING.lock().expect("mutex").is_none());
+        // BridgeCleanup здесь не дёргаем: его Drop линкует WebviewWindow::close,
+        // а тестовому exe без манифеста comctl v6 Windows не грузит его
+        // (STATUS_ENTRYPOINT_NOT_FOUND) — весь бинарник тестов не стартует.
     }
 
     #[test]
