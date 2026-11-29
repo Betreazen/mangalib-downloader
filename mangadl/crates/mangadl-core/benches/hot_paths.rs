@@ -69,7 +69,7 @@ fn bench_library(c: &mut Criterion) {
     for t in 0..100 {
         let title = format!("Тайтл номер {t}");
         let dir = lib
-            .ensure_title(&title, "mangalib", &format!("{t}--slug"), "")
+            .ensure_title(&title, "mangalib", &format!("{t}--slug"), "", None)
             .expect("тайтл");
         for ch in 1..=40 {
             let ch_dir = dir.join(format!("Том 1 Глава {ch}"));

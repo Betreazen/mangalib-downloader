@@ -34,6 +34,9 @@ pub struct MangaMeta {
     /// Перекачка перезаписывает (актуален последний источник).
     #[serde(default)]
     pub chapter_sources: BTreeMap<String, String>,
+    /// Метка 18+ (D14) по совпадениям, с которых качали.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adult: Option<bool>,
 }
 
 impl MangaMeta {
@@ -45,6 +48,7 @@ impl MangaMeta {
             sources: BTreeMap::new(),
             cover_url: String::new(),
             chapter_sources: BTreeMap::new(),
+            adult: None,
         }
     }
 }
@@ -254,6 +258,7 @@ impl Library {
         source_id: &str,
         manga_id: &str,
         cover_url: &str,
+        adult: Option<bool>,
     ) -> io::Result<PathBuf> {
         let _guard = WRITE_LOCK.lock().expect("лок библиотеки не отравлен");
         let dir = self.title_dir(title);
@@ -264,6 +269,8 @@ impl Library {
         if meta.cover_url.is_empty() && !cover_url.is_empty() {
             meta.cover_url = cover_url.into();
         }
+        // None < Some(false) < Some(true): «18+» хоть одного сайта не затирается.
+        meta.adult = meta.adult.max(adult);
         write_atomic(
             &path,
             &serde_json::to_vec_pretty(&meta).map_err(io::Error::other)?,
@@ -438,12 +445,26 @@ mod tests {
     }
 
     #[test]
+    fn ensure_title_keeps_adult_once_any_source_says_yes() {
+        let (_tmp, lib) = lib();
+        lib.ensure_title("T", "a", "1", "", None).unwrap();
+        assert_eq!(lib.read_meta("T").unwrap().adult, None);
+        lib.ensure_title("T", "a", "1", "", Some(true)).unwrap();
+        lib.ensure_title("T", "b", "2", "", Some(false)).unwrap();
+        lib.ensure_title("T", "c", "3", "", None).unwrap();
+        assert_eq!(lib.read_meta("T").unwrap().adult, Some(true));
+        // Старый manga.json без поля читается как «неизвестно».
+        let m: MangaMeta = serde_json::from_str(r#"{"title":"T","norm_title":"t"}"#).unwrap();
+        assert_eq!(m.adult, None);
+    }
+
+    #[test]
     fn ensure_title_creates_then_appends_sources() {
         let (_tmp, lib) = lib();
-        lib.ensure_title("Берсерк", "mangalib", "berserk", "https://c/1.jpg")
+        lib.ensure_title("Берсерк", "mangalib", "berserk", "https://c/1.jpg", None)
             .unwrap();
         // Докачка с другого источника — та же папка, sources пополняется.
-        lib.ensure_title("Берсерк", "remanga", "berserk-r", "")
+        lib.ensure_title("Берсерк", "remanga", "berserk-r", "", None)
             .unwrap();
 
         let meta = lib.read_meta("Берсерк").expect("manga.json создан");
@@ -575,7 +596,7 @@ mod tests {
     #[test]
     fn export_import_roundtrip_into_empty_library_creates_stubs() {
         let (_tmp, lib) = self::lib();
-        lib.ensure_title("Берсерк", "mangalib", "berserk", "https://c/1.jpg")
+        lib.ensure_title("Берсерк", "mangalib", "berserk", "https://c/1.jpg", None)
             .unwrap();
         // Метки глав — знание «что было скачано» — обязаны переехать в заглушку.
         lib.record_chapter_source("Берсерк", "1-1", "mangalib")
@@ -620,7 +641,7 @@ mod tests {
     #[test]
     fn import_merges_state_and_appends_sources() {
         let (_tmp, lib) = lib();
-        lib.ensure_title("T", "mangalib", "t-ml", "").unwrap();
+        lib.ensure_title("T", "mangalib", "t-ml", "", None).unwrap();
         lib.write_state(
             "T",
             &TitleState {
