@@ -4,6 +4,8 @@ members = [
     "crates/mangadl-core",
     "crates/mangadl-cli",
     "crates/mangadl-tauri",
+    "crates/mangadl-sync",
+    "crates/mangadl-server",
 ]
 
 [workspace.package]
