@@ -85,9 +85,9 @@ export function useReader(dir: string, startChapter: string | null, startPage: n
     return true;
   };
 
-  const prefs: ReaderPrefs & { zoom?: Zoom } = { rtl: false, mirror: false, mode: "", updated_at: 0, ...state?.reader };
+  const prefs = { rtl: false, mirror: false, mode: "", updated_at: 0, ...state?.reader } as ReaderPrefs & { zoom?: Zoom };
   const setPrefs = (p: Partial<ReaderPrefs & { zoom: Zoom }>) =>
-    void patch({ reader: { rtl: prefs.rtl, mirror: prefs.mirror, mode: prefs.mode, zoom: prefs.zoom, ...p, updated_at: sec() } as ReaderPrefs });
+    void patch({ reader: { rtl: prefs.rtl, mirror: prefs.mirror, mode: prefs.mode, zoom: prefs.zoom, ...p, updated_at: sec() } });
 
   const bmKey = chapter ? `${chapter.key}:${page}` : "";
   const bookmarked = !!state?.bookmarks[bmKey];

@@ -7,7 +7,8 @@ const subscribe = (cb: () => void) => {
   return () => removeEventListener("hashchange", cb);
 };
 const hash = () => location.hash.replace(/^#/, "") || "/";
-const path = () => hash().split("?")[0] || "/";
+// Путь всегда с ведущим «/»: иначе ни один маршрут (и редирект) не совпадёт.
+const path = () => "/" + (hash().split("?")[0] ?? "").replace(/^\/+/, "");
 const search = () => hash().split("?")[1] ?? "";
 
 export function navigate(to: string, { replace = false }: { replace?: boolean } = {}) {

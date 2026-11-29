@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, FROZEN, open, test } from "./fixtures";
+import { expect, open, test } from "./fixtures";
 
 test.describe("Главная", () => {
   test("показывает три блока по макету", async ({ page }) => {
@@ -112,8 +112,15 @@ test.describe("Снимки", () => {
       await page.setViewportSize({ width, height: 820 });
       await page.goto(`/?fake=default&still&theme=${theme}#/`);
       await expect(page.getByText("качается 1/2")).toBeVisible();
-      await page.clock.pauseAt(new Date(FROZEN.getTime() + 1000));
+      // Эталон — только готовый экран: герой загружен, а не «Смотрю библиотеку…».
+      await expect(page.getByRole("article").getByText("том 42 · глава 372 · стр. 12 / 17")).toBeVisible();
+      await expect(page.getByText("на телефоне 1–60")).toBeVisible();
       await expect(page).toHaveScreenshot(`main-${name}.png`, { mask: [page.locator("aside [role=progressbar]"), page.getByText(/^стр\. \d+ \/ \d+$/)] });
     });
   }
+});
+
+test("адрес без ведущего «/» не даёт пустой экран — редирект на Главную", async ({ page }) => {
+  await page.goto("/?fake=default#C:/Program Files/Git/");
+  await expect(page.getByRole("heading", { level: 1, name: "Главная" })).toBeVisible();
 });

@@ -131,6 +131,8 @@ export interface ReaderPrefs {
   rtl: boolean;
   mirror: boolean;
   mode: string;
+  /** "height" | "width" | "1:1"; пусто — по высоте (ядро: этап B S2). */
+  zoom?: string;
   updated_at: number;
 }
 

@@ -4,7 +4,10 @@ import { chromium } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
 // MOVE=1 — пошевелить мышью перед снимком (панели читалки появляются от движения).
-const [route = "/", name = "Main", scenario = "default"] = process.argv.slice(2);
+// Маршрут — БЕЗ ведущего «/» («», «title?dir=…»): Git Bash переписывает аргумент
+// «/…» в путь Windows («/» → «C:/Program Files/Git/»), и снимался чужой адрес.
+const [rawRoute = "", name = "Main", scenario = "default"] = process.argv.slice(2);
+const route = "/" + rawRoute.replace(/^\/+/, "");
 const FROZEN = new Date("2026-11-29T18:00:00+03:00");
 mkdirSync("e2e/out", { recursive: true });
 const browser = await chromium.launch();
