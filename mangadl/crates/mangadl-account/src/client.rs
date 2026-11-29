@@ -239,4 +239,24 @@ impl SyncClient {
             .map_err(http_err)?;
         expect_ok(resp).await
     }
+
+    /// Мои устройства (S4 §5).
+    pub async fn devices(&self) -> Result<Vec<mangadl_sync::DeviceRow>, AccountError> {
+        let resp = self
+            .req(reqwest::Method::GET, "/v1/devices")
+            .send()
+            .await
+            .map_err(http_err)?;
+        parse(resp).await
+    }
+
+    /// «Выйти на нём» для другого устройства (S4 §5).
+    pub async fn revoke_device(&self, id: &str) -> Result<(), AccountError> {
+        let resp = self
+            .req(reqwest::Method::DELETE, &format!("/v1/devices/{id}"))
+            .send()
+            .await
+            .map_err(http_err)?;
+        expect_ok(resp).await
+    }
 }

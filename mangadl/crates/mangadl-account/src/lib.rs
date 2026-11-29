@@ -4,6 +4,7 @@
 //! (`client.rs`) отправляет его и сливает чужие записи.
 pub mod client;
 mod db;
+pub mod devices; // S4
 pub mod history;
 pub mod import_v2;
 pub mod reports;

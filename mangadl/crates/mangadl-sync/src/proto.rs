@@ -57,6 +57,20 @@ pub struct AuthResponse {
     pub device_id: String,
 }
 
+/// Строка `GET /v1/devices` (S4 §5, UI «Мои устройства»). Сколько глав на
+/// устройстве, клиент считает сам по записям `inventory`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DeviceRow {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+    pub app_version: String,
+    pub created_at: i64,
+    pub last_seen: i64,
+    /// Устройство, с которого пришёл запрос.
+    pub current: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Me {
     pub id: String,

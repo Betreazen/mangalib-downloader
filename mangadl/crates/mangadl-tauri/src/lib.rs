@@ -79,6 +79,8 @@ pub mod headless_bridge;
 
 // Настройки устройства (device.json, S4) — на всех платформах (install_id).
 pub mod device_config;
+// Устройства, инвентарь, автоскачка, удалённые команды (S4) — на всех платформах.
+pub mod devices;
 
 // Трей, автозапуск, уведомления, обновления — только ПК (S4). На мобиле
 // одноимённые заглушки из одного файла, чтобы списки команд были общими.
@@ -294,6 +296,19 @@ macro_rules! handler {
             updater::update_status,
             updater::update_check,
             updater::update_install,
+            devices::devices_list,
+            devices::device_revoke,
+            devices::inventory_all,
+            devices::inventory_title,
+            devices::autodl_rule_get,
+            devices::autodl_rule_set,
+            devices::autodl_title_get,
+            devices::autodl_title_set,
+            devices::remote_download,
+            devices::remote_commands_sent,
+            devices::remote_command_cancel,
+            devices::remote_commands_pending,
+            devices::remote_command_report,
             $($extra),*
         ]
     };
@@ -428,5 +443,6 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         updater::init(app);
     }
     setup_account(app);
+    devices::init(app.handle());
     Ok(())
 }
