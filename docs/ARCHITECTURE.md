@@ -330,6 +330,30 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
   (та же раскладка у сервера и у `tools/s4/serve.mjs`). Порядок выпуска и
   ключ — [RELEASE.md](RELEASE.md). E2E — `tools/s4/`.
 
+### Сервер v3 (`mangadl-server`) — as-built, каркас
+
+- **Модули.** Сервер = `modules()` в `src/modules.rs`. Модуль — `Module {
+  name, migrations, routes, public_routes, start, on_device_revoked }`;
+  встроить свой: `pub const MODULE = Module { name, routes, ..Module::EMPTY }`
+  + одна строка в `modules()` (core — первым: на его таблицы ссылаются FK).
+- **Миграции** — именованные шаги по модулям (`_migrations(module, name)`).
+  Применённый шаг не редактируют, только добавляют новый.
+- **Маршруты:** `routes` идут под проверкой версии (`X-MangaDL-Version` →
+  426) и лимитами; `public_routes` — без них (`/v1/health`, `/v1/update/*`).
+  Авторизация — экстрактор `AuthUser { user_id, device_id }` в обработчике
+  (скользящая сессия 180 дней, в БД только SHA-256 токена).
+- **Состояние** `AppState`: `db.call(|conn| …)` (одно соединение под Mutex +
+  spawn_blocking), `cipher` (AES-GCM для site_token), `events`
+  (`Event::RecordsChanged` — вход SSE), `now_ms()` (подменяемые часы).
+- **Отзыв устройства** — только через `auth::revoke_device(tx, hooks, ctx)`:
+  сессии + хуки модулей одной транзакцией (logout, `admin revoke`, S4).
+- **Тесты модулей** — фича `testkit`: `TestServer::start_with_modules(|m|
+  m.push(MODULE))`, `srv.session(email, device)` (сессия без Google),
+  `srv.client(token).get(..)`, `mint_id_token(claims)` (тестовый RSA-ключ),
+  `srv.set_now(ms)`. Пример — `crates/mangadl-server/tests/skeleton.rs`.
+- **CLI:** `mangadl-server serve | admin …`; `admin dev-session` — только при
+  `MANGADL_DEV=1`, печатает токен сессии.
+
 ## Как добавить источник
 
 1. `mangadl-core/src/sources/<id>.rs`: константы `ID/NAME/BASE_URL/NOTES`,

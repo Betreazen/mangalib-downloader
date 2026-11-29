@@ -530,4 +530,60 @@ fn update_status_shape() {
     ] {
         assert!(v.get(k).is_some(), "нет поля {k}");
     }
+
+/// Формы IPC S1 (таблица «Формы IPC S1» в плане S1): по ним S2 строит фейк.
+#[test]
+fn s1_shapes_match_frontend() {
+    use mangadl_sync::ipc::*;
+    use serde_json::json;
+    let st = AuthStatus {
+        signed_in: true,
+        user: Some(mangadl_sync::UserInfo {
+            id: "u".into(),
+            nick: None,
+        }),
+        nick: None,
+        server: "http://x".into(),
+        last_sync: Some(1),
+        pending: 2,
+    };
+    assert_eq!(
+        serde_json::to_value(&st).unwrap(),
+        json!({"signed_in": true, "user": {"id": "u", "nick": null}, "nick": null,
+               "server": "http://x", "last_sync": 1, "pending": 2})
+    );
+    let done = SyncDone {
+        pulled: 1,
+        pushed: 2,
+        error: None,
+    };
+    assert_eq!(
+        serde_json::to_value(done).unwrap(),
+        json!({"pulled": 1, "pushed": 2, "error": null})
+    );
+    let auth = AuthDone {
+        ok: true,
+        error: None,
+        needs_nick: true,
+    };
+    assert_eq!(
+        serde_json::to_value(auth).unwrap(),
+        json!({"ok": true, "error": null, "needs_nick": true})
+    );
+    assert_eq!(
+        serde_json::to_value(V2Summary::default()).unwrap(),
+        json!({"titles": 0, "read": 0, "bookmarks": 0, "logins": 0, "settings": 0})
+    );
+    let h = HistoryItem {
+        key: "k".into(),
+        value: json!({"q": "x"}),
+        updated_at: 1,
+    };
+    assert_eq!(
+        serde_json::to_value(h).unwrap(),
+        json!({"key": "k", "value": {"q": "x"}, "updated_at": 1})
+    );
+    let k: HistoryKind = serde_json::from_str("\"recent\"").unwrap();
+    assert_eq!(k, HistoryKind::Recent);
+    assert_eq!(ERR_NOT_SIGNED_IN, "not_signed_in");
 }

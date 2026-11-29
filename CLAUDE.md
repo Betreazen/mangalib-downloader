@@ -127,6 +127,10 @@ emulator -avd mangadl                       # эмулятор Pixel 6 / Android
   на весь экран поверх контента. Правила навигации ограничены `nav.top`.
 - JS: `paths.map(convertFileSrc)` ломает URL — map подставляет индекс в
   параметр `protocol`; только `paths.map((p) => convertFileSrc(p))`.
+- Настройки из localStorage читаются **синхронно до первой записи**: эффект
+  «сохранить» срабатывает при монтировании и затирает сохранённое дефолтами,
+  если загрузка асинхронная. В v2 так терялись тема и папка вывода после
+  рестарта (поймал E2E-стенд, сценарий v2-regression).
 - Android на Windows: пробел в пути ломает NDK-линкер
   (`CARGO_TARGET_DIR=C:/mdlt`), симлинк jniLibs требует Developer Mode —
   обходы в docs/ANDROID-BUILD.md.
