@@ -48,3 +48,18 @@
   --dot: rgba(15, 16, 22, 0.45);
   color-scheme: light;
 }
+
+/* Читалка тёмная в обеих темах (спека § 7.2, Q-S2-4): внутри неё — токены «Туши». */
+.dark-reader {
+  --fg: #e9eaf0;
+  --fg-2: #c5c8d4;
+  --dim: #9096a8;
+  --rule: #e9eaf0;
+  --rule-soft: #2c303d;
+  --accent: #6d85ff;
+  --accent-fg: #0a0b0f;
+  --accent-2: #ff5c9e;
+  --accent-2-fg: #ff5c9e;
+  --panel: #171922;
+  color-scheme: dark;
+}

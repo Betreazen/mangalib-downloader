@@ -3,7 +3,9 @@
 // перезагрузки страницы.
 import type { Adapter, Args, Cmd, Events, Ret } from "../api";
 import type * as T from "../types";
+import * as C from "./catalog";
 import * as D from "./data";
+import { fakePages } from "./pages";
 
 export type Scenario =
   | "default"
@@ -18,6 +20,7 @@ export type Scenario =
 export const scenario = (new URLSearchParams(location.search).get("fake") ?? "default") as Scenario;
 
 const now = () => Date.now();
+const STILL = new URLSearchParams(location.search).has("still");
 const delay = (ms: number) =>
   new Promise((r) => setTimeout(r, scenario === "slow" ? ms * 10 : ms));
 
@@ -141,6 +144,15 @@ const handlers: Handlers = {
       chapters: chaptersOf(t),
     };
   },
+  // «Ванпанчмен» — вебтун: высокие страницы и webtoon=true (тост и вертикальный режим).
+  reader_pages: async ({ dir, chapterDir }) => {
+    await delay(80);
+    const t = mustTitle(dir);
+    const ch = chaptersOf(t).find((c) => c.dir === chapterDir);
+    if (!ch) throw `Глава не найдена: ${chapterDir}`;
+    const webtoon = dir === "Ванпанчмен";
+    return { pages: fakePages(dir, `гл. ${ch.number}`, webtoon ? 6 : ch.pages, webtoon), webtoon };
+  },
   state_get: ({ dir }) => mustTitle(dir).state,
   state_patch: ({ dir, patch }) => {
     const t = mustTitle(dir);
@@ -159,6 +171,39 @@ const handlers: Handlers = {
     await delay(800);
     emit("tracker://done", []);
     return [];
+  },
+  search_all: async ({ query, sourceIds }) => {
+    await delay(scenario === "site-errors" ? 1400 : 700);
+    const q = query.trim().toLowerCase();
+    const titles = C.CATALOG.filter((t) => [t.title, ...t.alt].some((n) => n.toLowerCase().includes(q)))
+      .map((t) => C.aggregated(t, false))
+      .map((a) => ({ ...a, matches: a.matches.filter((m) => !sourceIds || sourceIds.includes(m.result.source_id)) }))
+      .filter((a) => a.matches.length > 0);
+    const errors = scenario === "site-errors"
+      ? ["readmanga", "comx", "mangabuff", "mangapoisk"].map((source_id) => ({ source_id, message: "Сайт не ответил за 15 с" }))
+      : [];
+    return { titles, errors };
+  },
+  enrich_title: async ({ title }) => {
+    await delay(400);
+    const t = C.findTitle(title.key_title);
+    if (!t) return { title, errors: [] };
+    const full = C.aggregated(t, true);
+    const ids = new Set(title.matches.map((m) => m.result.source_id));
+    return { title: { ...full, matches: full.matches.filter((m) => ids.has(m.result.source_id)) }, errors: C.sourceErrors(t) };
+  },
+  // Задержка зависит от сайта: MangaLib отвечает позже ReManga — e2e проверяет,
+  // что поздний ответ старого источника не подменяет главы нового (спека § 6.1).
+  get_chapters: async ({ sourceId, mangaId }) => {
+    await delay(sourceId === "mangalib" ? 900 : 250);
+    const err = C.findTitle(mangaId)?.sources[sourceId]?.[1];
+    if (err) throw err;
+    return C.fakeChapters(mangaId, sourceId);
+  },
+  title_details: ({ mangaId }) => {
+    const d = C.findTitle(mangaId)?.details;
+    if (!d) throw "описания нет";
+    return d;
   },
   plan_restore: ({ dir }) => {
     const f = D.feed().find((x) => x.dir === dir);
@@ -183,6 +228,8 @@ const handlers: Handlers = {
       for (let p = c === 0 ? 13 : 0; p <= total; p++) {
         if (cancel) return { ...report, cancelled: true };
         emit("download://progress", { message: `Глава ${chapters[c]?.number}`, chapters_done: c, chapters_total: chapters.length, pages_done: p, pages_total: total });
+        // ?still — замереть после первого события: стабильные снимки (e2e, отчёты).
+        if (STILL) await new Promise(() => {});
         await delay(250);
       }
       report.chapters_done++;

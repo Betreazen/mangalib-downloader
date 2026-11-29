@@ -7,7 +7,7 @@ test.describe("Главная", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Главная" })).toBeVisible();
     const hero = page.getByRole("article");
     await expect(hero.getByRole("heading", { name: "Берсерк" })).toBeVisible();
-    await expect(hero.getByText("на ПК гл. 1–374")).toBeVisible();
+    await expect(hero.getByText("на ПК гл. 1–372")).toBeVisible();
     await expect(hero.getByText(/телефон: стр\. 12 · 9 мин назад/)).toBeVisible();
     await expect(page.getByText("трекер · проверено 14 мин назад")).toBeVisible();
     await expect(page.getByText("качается 1/2")).toBeVisible();
@@ -45,6 +45,9 @@ test.describe("Главная", () => {
       await page.goto(`/?fake=default&theme=${theme}#/`);
       await expect(page.getByRole("heading", { name: "Главная" })).toBeVisible();
       await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      // Ждём пересчёта стилей после смены темы, иначе axe читает цвета на полпути.
+      const fg = theme === "light" ? "rgb(15, 16, 22)" : "rgb(233, 234, 240)";
+      await expect.poll(() => page.locator("h1").evaluate((e) => getComputedStyle(e).color)).toBe(fg);
       const r = await new AxeBuilder({ page }).analyze();
       const bad = r.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
       expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
@@ -55,7 +58,8 @@ test.describe("Главная", () => {
 test.describe("Каркас", () => {
   test("Ctrl K: поиск тайтла и переход", async ({ page }) => {
     await open(page);
-    await expect(page.getByRole("heading", { name: "Главная" })).toBeVisible();
+    // Библиотека загружена (подпись «на ПК» берётся из неё) — тайтлы есть в палитре.
+    await expect(page.getByText("на ПК 40 / 212")).toBeVisible();
     await page.keyboard.press("Control+KeyK");
     const dialog = page.getByRole("dialog");
     await dialog.getByRole("combobox").fill("монст");
@@ -106,7 +110,7 @@ test.describe("Снимки", () => {
   for (const [name, theme, width] of [["ink", "dark", 1280], ["paper", "light", 1280], ["narrow", "dark", 1000]] as const) {
     test(`Главная · ${name}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 820 });
-      await page.goto(`/?fake=default&theme=${theme}#/`);
+      await page.goto(`/?fake=default&still&theme=${theme}#/`);
       await expect(page.getByText("качается 1/2")).toBeVisible();
       await page.clock.pauseAt(new Date(FROZEN.getTime() + 1000));
       await expect(page).toHaveScreenshot(`main-${name}.png`, { mask: [page.locator("aside [role=progressbar]"), page.getByText(/^стр\. \d+ \/ \d+$/)] });

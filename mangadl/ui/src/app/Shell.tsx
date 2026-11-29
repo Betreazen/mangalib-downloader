@@ -9,6 +9,8 @@ import { device } from "../state/device";
 import { useUi } from "../state/ui";
 import { Main } from "../screens/Main";
 import { Stub } from "../screens/Stub";
+import { Title } from "../screens/title/Title";
+import { Reader } from "../screens/reader/Reader";
 import { Button } from "../components/Button";
 import { DownloadsSheet } from "./DownloadsSheet";
 import { Palette } from "./Palette";
@@ -70,8 +72,8 @@ export function Shell() {
           <Switch>
             <Route path="/" component={Main} />
             <Route path="/search">{() => <Stub name="Поиск" stage="D" />}</Route>
-            <Route path="/title">{() => <Stub name="Тайтл" stage="B" />}</Route>
-            <Route path="/read">{() => <Stub name="Читалка" stage="B" />}</Route>
+            <Route path="/title" component={Title} />
+            <Route path="/read" component={Reader} />
             <Route path="/mine">{() => <Stub name="Моё" stage="D" />}</Route>
             <Route path="/top">{() => <Stub name="Топ-100" stage="D" />}</Route>
             <Route path="/settings/*?">{() => <Stub name="Настройки" stage="E" />}</Route>
@@ -91,7 +93,7 @@ export function Shell() {
           unstyled: true,
           classNames: {
             toast: "flex w-[360px] items-center gap-3 border-2 border-rule bg-panel p-3 text-[14px] text-fg shadow-[4px_4px_0_var(--accent)]",
-            actionButton: "ml-auto cursor-pointer border-2 border-rule-soft px-2.5 py-1 text-xs font-semibold",
+            actionButton: "ml-auto shrink-0 cursor-pointer whitespace-nowrap border-2 border-rule-soft px-2.5 py-1 text-xs font-semibold",
           },
         }}
       />

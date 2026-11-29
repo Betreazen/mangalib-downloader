@@ -59,6 +59,8 @@ export interface Commands {
   // S3/S4 — предварительные формы, есть только в фейке (§ 5.4)
   tracker_feed: [void, T.FeedItem[]];
   inventory: [void, T.InventoryEntry[]];
+  // Описание тайтла: жанры, статус, автор — у ядра v2 такого метода нет.
+  title_details: [{ sourceId: string; mangaId: string }, T.TitleDetails];
 }
 
 export interface Events {

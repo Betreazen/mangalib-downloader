@@ -5,12 +5,14 @@ import type { Adapter, Args, Cmd, Ret } from "./api";
 
 // ponytail: S3/S4 ещё не дали этих команд — блоки на экранах скрыты (§ 5.4).
 // Убрать имя отсюда, когда владелец добавит команду.
-const MISSING = new Set<Cmd>(["tracker_feed", "inventory"]);
+const MISSING = new Set<Cmd>(["tracker_feed", "inventory", "title_details"]);
 
-// Мост до склейки с S1 (§ 5.2): в dev-сборке команду, которой ещё нет в
-// бэкенде, отдаёт фейк. В прод-сборке ветка вырезается (import.meta.env.DEV).
+// Мост до склейки с S1 (§ 5.2): команду, которой ещё нет в бэкенде, отдаёт
+// фейк — в dev-сборке и в сборке для E2E-стенда (VITE_S1_BRIDGE=1). В обычной
+// прод-сборке ветка вырезается. Убирается на этапе F.
+const BRIDGE = import.meta.env.DEV || import.meta.env.VITE_S1_BRIDGE === "1";
 async function bridge<K extends Cmd>(cmd: K, args: Args<K>, err: unknown): Promise<Ret<K>> {
-  if (!import.meta.env.DEV || !/not found/i.test(String(err))) throw err;
+  if (!BRIDGE || !/not found/i.test(String(err))) throw err;
   console.warn(`[ipc] ${cmd}: нет в бэкенде, отвечает фейк`);
   const { fakeAdapter } = await import("./fake");
   return fakeAdapter.call(cmd, args);

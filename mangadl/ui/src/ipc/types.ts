@@ -67,6 +67,8 @@ export interface ChapterInfo {
   name: string;
   team: string;
   branch_id: string | null;
+  /** Платная и не куплена — выбрать нельзя (ядро: этап B S2; есть не у всех сайтов). */
+  paid?: boolean;
 }
 
 export interface JobOpts {
@@ -288,6 +290,14 @@ export interface FeedItem {
 }
 
 /** Где лежат главы тайтла по устройствам (S4, D22). */
+/** Описание тайтла с сайта (предварительно: метода в ядре пока нет). */
+export interface TitleDetails {
+  genres: string[];
+  status: string;
+  author: string;
+  description: string;
+}
+
 export interface InventoryEntry {
   /** dir тайтла в библиотеке этого ПК или norm_title */
   title_key: string;
