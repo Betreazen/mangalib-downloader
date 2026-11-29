@@ -7,12 +7,14 @@ pub mod config;
 pub mod core;
 pub mod crypto;
 pub mod db;
+pub mod devices; // S4
 pub mod error;
 pub mod limits;
 pub mod modules;
 pub mod state;
 #[cfg(feature = "testkit")]
 pub mod testkit;
+pub mod update; // S4
 
 pub use auth::AuthUser;
 pub use error::ApiError;
