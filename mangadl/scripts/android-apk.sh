@@ -19,6 +19,8 @@ ACTION="${2:-install}"
 # PROFILE=release — рабочий APK (~10x меньше и быстрее); дефолт debug для
 # быстрого цикла разработки. APK при этом остаётся debug-подписанным.
 PROFILE="${PROFILE:-debug}"
+# EXTRA_FEATURES — доп. фичи крейта через запятую (E2E-стенд:
+# "devtools,tauri/devtools" — e2e.env и отладка WebView по CDP в release).
 
 case "$ARCH" in
   x86_64)  TARGET=x86_64-linux-android;    ABI=x86_64;    FLAVOR=X86_64; OUT=x86_64 ;;
@@ -51,7 +53,8 @@ npm --prefix "$ROOT/ui" run build
 
 echo "== .so ($TARGET, $PROFILE) =="
 cargo build --manifest-path "$ROOT/Cargo.toml" -p mangadl-tauri --lib \
-  --target "$TARGET" --no-default-features --features tauri/custom-protocol \
+  --target "$TARGET" --no-default-features \
+  --features "tauri/custom-protocol${EXTRA_FEATURES:+,$EXTRA_FEATURES}" \
   $([ "$PROFILE" = release ] && echo --release)
 
 mkdir -p "$GEN/app/src/main/jniLibs/$ABI"

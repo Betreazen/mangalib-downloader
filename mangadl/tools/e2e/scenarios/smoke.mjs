@@ -1,61 +1,40 @@
-// Смоук на текущем Svelte-UI против mock-сайта:
-// запуск → изоляция → поиск → тайтл → скачка → библиотека → читалка.
-import fs from "node:fs";
+// Смоук на текущем Svelte-UI против mock-сайта (ПК и эмулятор):
+// запуск → реестр из одного mock → поиск → тайтл → скачка → библиотека → читалка.
 import path from "node:path";
-
-const TITLE = "Тестовая манга E2E";
-const nav = (app, name) => app.page.locator("nav.top").getByRole("button", { name }).click();
+import { downloadAll, openReader, MOCK_TITLE } from "../lib/flows.mjs";
 
 export default async function smoke({ launch, journal, live }) {
   if (live) throw new Error("smoke рассчитан на mock-режим (без --live)");
   const app = await launch();
+  let outputRoot;
 
   await journal.step("Запуск: окно и реестр из одного mock", async () => {
-    await app.waitText("MangaDL");
+    await app.waitText("MangaDL", 30_000);
     const boot = await app.invoke("app_bootstrap");
     const ids = boot.sources.map((s) => s.id);
     if (ids.join() !== "mock") throw new Error(`реестр не mock: ${ids}`);
-    const out = await app.invoke("default_output_dir");
-    if (path.resolve(out) !== path.resolve(app.outputRoot)) throw new Error(`вывод не изолирован: ${out}`);
-    return { sources: ids, outputRoot: out };
+    outputRoot = await app.invoke("default_output_dir");
+    // На ПК вывод обязан лежать в изолированной папке; Android и так в песочнице.
+    if (app.outputRoot && path.resolve(outputRoot) !== path.resolve(app.outputRoot)) {
+      throw new Error(`вывод не изолирован: ${outputRoot}`);
+    }
+    return { platform: app.platform, sources: ids, outputRoot };
   });
 
-  await journal.step("Поиск по всем", async () => {
-    await app.fill("section.search input", "тестовая");
-    await app.click("Найти");
-    await app.waitText(TITLE);
+  await journal.step("Поиск → тайтл → скачать все главы", async () => {
+    const r = await downloadAll(app);
+    if (r.done !== 2 || r.locked !== 1) throw new Error(`отчёт ${JSON.stringify(r)}, ждали 2 скачано и 1 платную`);
+    return r;
   });
 
-  await journal.step("Открыть тайтл", async () => {
-    await app.click("Открыть →");
-    await app.waitText("глав 3");
+  await journal.step("Библиотека видит 2 главы на диске", async () => {
+    const titles = await app.invoke("library_list", { outputRoot });
+    const t = titles.find((x) => x.title === MOCK_TITLE);
+    if (t?.chapters !== 2) throw new Error(`в библиотеке: ${JSON.stringify(titles)}`);
+    return { dir: t.dir, chapters: t.chapters };
   });
 
-  await journal.step("Скачать все главы", async () => {
-    await app.click("Все");
-    await app.page.getByRole("button", { name: /Скачать 3 глав/ }).click();
-    await nav(app, /Загрузки/);
-    await app.waitText("готово", 60_000);
-    const done = await app.page.locator("tr", { hasText: "Скачано глав" }).locator("td.num").innerText();
-    if (done.trim() !== "2") throw new Error(`скачано глав ${done}, ждали 2 (третья платная)`);
-  });
-
-  await journal.step("Файлы легли в изолированную папку", async () => {
-    const lib = path.join(app.outputRoot, "Library");
-    const titles = fs.readdirSync(lib);
-    const chapters = fs.readdirSync(path.join(lib, titles[0])).filter((f) => !f.endsWith(".json"));
-    if (chapters.length !== 2) throw new Error(`глав на диске ${chapters.length}: ${chapters}`);
-    return { titles, chapters };
-  });
-
-  await journal.step("Библиотека → читалка", async () => {
-    await nav(app, /Библиотека/);
-    await app.page.locator("button.card", { hasText: TITLE }).click();
-    await app.click("▶ Читать");
-    const img = app.page.locator('img[alt="стр. 1"]');
-    await img.waitFor();
-    await app.page.waitForFunction((el) => el.complete && el.naturalWidth > 0, await img.elementHandle());
-  });
+  await journal.step("Библиотека → читалка", () => openReader(app));
 
   await journal.step("Без ошибок страницы", async () => {
     if (app.errors.length) throw new Error(app.errors.map((e) => e.text).join("\n"));

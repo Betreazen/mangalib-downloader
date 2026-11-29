@@ -271,6 +271,20 @@ pub fn run() {
             Ok(dir) => mangadl_core::tokens::set_config_dir(dir),
             Err(e) => tracing::warn!(error = %e, "нет app-config-dir: логины не сохранятся"),
         }
+        // E2E-стенд (tools/e2e --android): env в процесс приложения не передать,
+        // поэтому стенд кладёт `<app_data>/e2e.env` (KEY=value по строкам) через
+        // `adb shell run-as`. Только devtools-сборка; до первого IPC (реестр ещё
+        // не собран). На Android app_data = activity.dataDir = cwd `run-as`.
+        #[cfg(feature = "devtools")]
+        if let Ok(text) = app
+            .path()
+            .app_data_dir()
+            .and_then(|d| Ok(std::fs::read_to_string(d.join("e2e.env"))?))
+        {
+            for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
+                std::env::set_var(k.trim(), v.trim());
+            }
+        }
         Ok(())
     });
 
