@@ -2,6 +2,10 @@
 // (getByRole/getByLabel), а не классы: вёрстка меняется, доступность — нет.
 // Мобильная раскладка (нижние вкладки) появится в S5 — тогда `go` расширится.
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 export const MOCK_TITLE = "Тестовая манга E2E";
 /** Раздел «Моё» (библиотека + кабинет v2). */
 export const LIBRARY = /Моё/;
@@ -57,4 +61,41 @@ export async function openReader(app, title = MOCK_TITLE) {
   const img = app.page.getByRole("img", { name: /^стр\. \d+$/ }).first();
   await img.waitFor();
   await app.page.waitForFunction((el) => el.complete && el.naturalWidth > 0, await img.elementHandle());
+}
+
+// ---- Вход без Google (S1 dev-session) ----
+
+
+/** Дом экземпляра с уже выполненным входом (раскладка S1: accounts/last.json + session). */
+function seedHome({ userId, deviceId, token, server }) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "mangadl-e2e-s2-"));
+  const dir = path.join(home, "app-data", "accounts", userId);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(home, "app-data", "accounts", "last.json"), JSON.stringify({ user_id: userId, server }));
+  fs.writeFileSync(path.join(dir, "device_id"), deviceId);
+  fs.writeFileSync(path.join(dir, "session"), token);
+  return home;
+}
+
+/**
+ * Локальный mangadl-server стенда + dev-session + ник → вошедший экземпляр
+ * на Главной (без онбординга). → { app, srv, home, env } — `home` и `env`
+ * нужны для перезапуска того же «устройства».
+ */
+export async function launchSignedIn({ launch, server }, { device = "e2e-pc", nick = "e2e", ...opts } = {}) {
+  const srv = await server();
+  const email = `${device}@example.com`;
+  const token = await srv.devSession(email, device);
+  const r = await fetch(`${srv.url}/v1/me`, { headers: { authorization: `Bearer ${token}`, "x-mangadl-version": "99.0.0" } });
+  if (!r.ok) throw new Error(`/v1/me → ${r.status}`);
+  const me = await r.json();
+  const home = seedHome({ userId: me.id, deviceId: device, token, server: srv.url });
+  const env = { MANGADL_SERVER: srv.url };
+  const app = await launch({ home, env, ...opts });
+  if (!me.nick) {
+    await app.invoke("set_nick", { nick });
+    await app.page.reload();
+  }
+  await waitReady(app);
+  return { app, srv, home, env };
 }

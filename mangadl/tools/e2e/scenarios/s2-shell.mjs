@@ -1,11 +1,14 @@
 // S2 этап A: React-каркас в настоящем .exe против mock-сайта.
-// Сборка фронта с мостом к S1 (команд S1 в бэкенде ещё нет):
-//   VITE_S1_BRIDGE=1 node tools/e2e/build.mjs && node tools/e2e/run.mjs s2-shell --port 9222
-// Проверяет: React грузится под custom-protocol и CSP, v2-команды ходят в
-// настоящее ядро (изолированная пустая библиотека), каркас и Ctrl K живы.
-export default async function s2Shell({ launch, journal, live }) {
+// Вход dev-session на локальном mangadl-server (S1), без Google:
+//   cargo build -p mangadl-server && node tools/e2e/build.mjs
+//   node tools/e2e/run.mjs s2-shell --port 9222
+// Проверяет: React грузится под custom-protocol и CSP, настоящий IPC S1 и v2
+// (изолированная пустая библиотека), каркас и Ctrl K живы.
+import { launchSignedIn } from "../lib/flows.mjs";
+
+export default async function s2Shell({ launch, server, journal, live }) {
   if (live) throw new Error("s2-shell рассчитан на mock-режим (без --live)");
-  const app = await launch();
+  const { app } = await launchSignedIn({ launch, server });
 
   await journal.step("Главная React открылась", async () => {
     await app.page.getByRole("heading", { level: 1, name: "Главная" }).waitFor();

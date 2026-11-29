@@ -4,11 +4,12 @@
 // Шаг «тема переживает перезапуск» нашёл баг v2 (S5-03): $effect сохранения в
 // App.svelte при монтировании пишет дефолты поверх localStorage раньше, чем
 // app_bootstrap их прочтёт, — тема, CBZ и ВЫБРАННАЯ ПАПКА сбрасываются.
-import { downloadAll, go, openReader, MOCK_TITLE, waitReady, LIBRARY } from "../lib/flows.mjs";
+import { downloadAll, go, openReader, MOCK_TITLE, waitReady, LIBRARY, launchSignedIn } from "../lib/flows.mjs";
 
-export default async function v2regression({ launch, journal, android }) {
+export default async function v2regression({ launch, server, journal, android }) {
   if (android) throw new Error("v2-regression — сценарий ПК (перезапуск с той же папкой данных)");
-  let app = await launch();
+  const signed = await launchSignedIn({ launch, server });
+  let app = signed.app;
   let outputRoot, dir;
 
   await journal.step("Скачать тайтл", async () => {
@@ -58,7 +59,7 @@ export default async function v2regression({ launch, journal, android }) {
     if (after === before) throw new Error("тема не переключилась");
     const home = app.home;
     await app.close({ keepHome: true });
-    app = await launch({ device: 1, home });
+    app = await launch({ device: 1, home, env: signed.env });
     await waitReady(app);
     // Настройки применяются после app_bootstrap — даём им секунду-другую.
     await app.page

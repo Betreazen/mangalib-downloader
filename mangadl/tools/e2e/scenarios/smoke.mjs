@@ -1,11 +1,13 @@
-// Смоук на текущем Svelte-UI против mock-сайта (ПК и эмулятор):
-// запуск → реестр из одного mock → поиск → тайтл → скачка → библиотека → читалка.
+// Смоук на React-UI (S2) против mock-сайта: вход dev-session на локальном
+// mangadl-server → реестр из одного mock → поиск → тайтл → скачка → Моё → читалка.
+//   cargo build -p mangadl-server && node tools/e2e/build.mjs
+// На эмуляторе вход без Google — забота S5 (сервер хоста ему не виден).
 import path from "node:path";
-import { downloadAll, openReader, MOCK_TITLE, waitReady, LIBRARY } from "../lib/flows.mjs";
+import { downloadAll, openReader, MOCK_TITLE, waitReady, launchSignedIn } from "../lib/flows.mjs";
 
-export default async function smoke({ launch, journal, live }) {
+export default async function smoke({ launch, server, journal, live, android }) {
   if (live) throw new Error("smoke рассчитан на mock-режим (без --live)");
-  const app = await launch();
+  const app = android ? await launch() : (await launchSignedIn({ launch, server })).app;
   let outputRoot;
 
   await journal.step("Запуск: окно и реестр из одного mock", async () => {
