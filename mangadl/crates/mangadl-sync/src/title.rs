@@ -114,14 +114,14 @@ pub fn records_to_state(records: &[Record]) -> TitleState {
 }
 
 /// Значение записи `title` из manga.json (склейка дублей на сервере, спека §4).
-/// ponytail: `adult` = false, пока S2 не вольёт поле в MangaMeta (D14).
+/// `adult` — метка 18+ из manga.json (D14); неизвестно = false.
 pub fn title_value(meta: &MangaMeta) -> Value {
     json!({
         "title": meta.title,
         "norm_title": meta.norm_title,
         "sources": meta.sources,
         "cover_url": meta.cover_url,
-        "adult": false,
+        "adult": meta.adult.unwrap_or(false),
     })
 }
 
