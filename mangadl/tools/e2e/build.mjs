@@ -32,7 +32,11 @@ if (o.installer) {
   const confPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "mangadl-e2e-conf-")), "e2e.conf.json");
   fs.writeFileSync(confPath, JSON.stringify(conf));
   // cargo tauri build сам собирает фронт (beforeBuildCommand) и ставит custom-protocol.
-  sh(`cargo tauri build -c "${confPath}" --bundles nsis`, path.join(MANGADL_ROOT, "crates/mangadl-tauri"));
+  try {
+    sh(`cargo tauri build -c "${confPath}" --bundles nsis`, path.join(MANGADL_ROOT, "crates/mangadl-tauri"));
+  } finally {
+    fs.rmSync(path.dirname(confPath), { recursive: true, force: true });
+  }
   const dir = path.join(MANGADL_ROOT, "target/release/bundle/nsis");
   const setup = fs
     .readdirSync(dir)

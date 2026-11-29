@@ -1,17 +1,14 @@
 // S4: тост доходит до Windows (установленная E2E-сборка, AUMID с ярлыком).
-import { execFileSync } from "node:child_process";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-const HERE = path.dirname(fileURLToPath(import.meta.url));
+// Проверка — по базе уведомлений Windows (lib/toasts.mjs).
+import { waitToast, E2E_AUMID } from "../lib/toasts.mjs";
 
 export default async function notify({ launch, journal }) {
   const app = await launch();
   const token = `E2E-${Date.now()}`;
   await journal.step("notify_show → запись в базе уведомлений", async () => {
+    const since = Date.now() - 1000;
     await app.invoke("notify_show", { note: { title: "MangaDL E2E", body: token } });
-    execFileSync("node", [path.join(HERE, "../wpn-check.mjs"), "dev.mangadl.app.e2e", token, "20"], {
-      stdio: "inherit",
-    });
+    const t = await waitToast({ aumid: E2E_AUMID, text: token, since }, 20_000);
+    return { at: t.at.toISOString(), text: t.text };
   });
 }

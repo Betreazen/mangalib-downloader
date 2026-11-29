@@ -332,8 +332,8 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
 - **Окно стартует скрытым** на Windows (`tauri.windows.conf.json`), его
   показывает `tray::setup`, если запуск не из автозапуска.
 - **Релизы:** `scripts/release.ps1` → каталог `latest.json` + `files/`
-  (та же раскладка у сервера и у `tools/s4/serve.mjs`). Порядок выпуска и
-  ключ — [RELEASE.md](RELEASE.md). E2E — `tools/s4/`.
+  (та же раскладка у сервера и у `tools/e2e/lib/serve-releases.mjs`). Порядок выпуска и
+  ключ — [RELEASE.md](RELEASE.md). E2E — `tools/e2e/` (сценарии tray, notify, updater, installed-e2e.ps1).
 
 ### Сервер v3 (`mangadl-server`) — as-built, каркас
 
