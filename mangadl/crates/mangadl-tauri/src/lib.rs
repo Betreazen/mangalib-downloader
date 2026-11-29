@@ -49,6 +49,25 @@ pub mod token_capture {
 #[cfg(desktop)]
 pub mod headless_bridge;
 
+// Настройки устройства (device.json, S4) — на всех платформах (install_id).
+pub mod device_config;
+
+// Трей, автозапуск, уведомления, обновления — только ПК (S4). На мобиле
+// одноимённые заглушки из одного файла, чтобы списки команд были общими.
+#[cfg(desktop)]
+pub mod notify;
+#[cfg(desktop)]
+pub mod tray;
+#[cfg(not(desktop))]
+#[path = "pc_stubs.rs"]
+pub mod tray;
+#[cfg(desktop)]
+pub mod updater;
+#[cfg(not(desktop))]
+pub use tray as notify;
+#[cfg(not(desktop))]
+pub use tray as updater;
+
 #[cfg(feature = "devtools")]
 pub use dev::RecordResponse;
 
@@ -187,7 +206,10 @@ fn init_tracing() {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     init_tracing();
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default();
+    #[cfg(desktop)]
+    let builder = desktop_plugins(builder);
+    let builder = builder.plugin(tauri_plugin_dialog::init()).setup(setup_app);
     #[cfg(feature = "devtools")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         app_bootstrap,
@@ -216,6 +238,18 @@ pub fn run() {
         commands::plan_restore,
         commands::top_get,
         commands::top_refresh,
+        tray::tray_get,
+        tray::tray_set,
+        tray::tray_status,
+        tray::autostart_get,
+        tray::autostart_set,
+        notify::notify_show,
+        updater::update_status,
+        updater::update_check,
+        updater::update_install,
+        tray::debug::tray_debug_state,
+        tray::debug::tray_debug_click,
+        tray::debug::tray_debug_close,
         dev::dev_run_site_test,
         dev::dev_record,
         dev::dev_doctor,
@@ -223,14 +257,6 @@ pub fn run() {
         token_capture::open_login,
         token_capture::token_found
     ]);
-    // Мост доступен всем адаптерам через bridge::global() (registry не меняется).
-    #[cfg(desktop)]
-    let builder = builder.setup(|app| {
-        mangadl_core::bridge::set_global(std::sync::Arc::new(headless_bridge::WebviewBridge::new(
-            app.handle().clone(),
-        )));
-        Ok(())
-    });
     #[cfg(not(feature = "devtools"))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         app_bootstrap,
@@ -258,37 +284,89 @@ pub fn run() {
         commands::state_import,
         commands::plan_restore,
         commands::top_get,
-        commands::top_refresh
+        commands::top_refresh,
+        tray::tray_get,
+        tray::tray_set,
+        tray::tray_status,
+        tray::autostart_get,
+        tray::autostart_set,
+        notify::notify_show,
+        updater::update_status,
+        updater::update_check,
+        updater::update_install
     ]);
+
+    builder
+        .run(tauri::generate_context!())
+        .expect("Tauri-приложение запускается");
+}
+
+/// Плагины ПК. Один экземпляр — первым: иначе ярлык при работающем в трее
+/// процессе запустит второй над той же Library/ (DOWNLOAD_BUSY у каждого
+/// свой). Стенд E2E запускает по экземпляру на «устройство» (MANGADL_HOME),
+/// там плагин включает только MANGADL_SINGLE_INSTANCE=1 — для его же проверки.
+#[cfg(desktop)]
+fn desktop_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    let single = mangadl_core::tokens::home_override().is_none()
+        || std::env::var_os("MANGADL_SINGLE_INSTANCE").is_some();
+    let builder = if single {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main(app)
+        }))
+    } else {
+        builder
+    };
+    builder
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name(tray::autostart_name())
+                .arg(tray::AUTOSTART_ARG)
+                .build(),
+        )
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .on_window_event(tray::on_window_event)
+}
+
+/// Единый setup (у Builder он один: второй `.setup` заменил бы первый).
+fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    use tauri::Manager;
+    // Мост доступен всем адаптерам через bridge::global() (registry не меняется).
+    #[cfg(desktop)]
+    mangadl_core::bridge::set_global(std::sync::Arc::new(headless_bridge::WebviewBridge::new(
+        app.handle().clone(),
+    )));
     // Android: каталог для tokens.json задаём явно. `directories` эту платформу
     // не знает, а `HOME` у процесса приложения не задан — без этого сохранение
     // токена падало с «нет домашней папки» (не работали ни ручная вставка, ни
     // перенос логинов). На desktop путь прежний, из ядра.
     #[cfg(not(desktop))]
-    let builder = builder.setup(|app| {
-        use tauri::Manager;
-        match app.path().app_config_dir() {
-            Ok(dir) => mangadl_core::tokens::set_config_dir(dir),
-            Err(e) => tracing::warn!(error = %e, "нет app-config-dir: логины не сохранятся"),
+    match app.path().app_config_dir() {
+        Ok(dir) => mangadl_core::tokens::set_config_dir(dir),
+        Err(e) => tracing::warn!(error = %e, "нет app-config-dir: логины не сохранятся"),
+    }
+    // E2E-стенд (tools/e2e --android): env в процесс приложения не передать,
+    // поэтому стенд кладёт `<app_data>/e2e.env` (KEY=value по строкам) через
+    // `adb shell run-as`. Только devtools-сборка; до первого IPC (реестр ещё
+    // не собран). На Android app_data = activity.dataDir = cwd `run-as`.
+    #[cfg(all(not(desktop), feature = "devtools"))]
+    if let Ok(text) = app
+        .path()
+        .app_data_dir()
+        .and_then(|d| Ok(std::fs::read_to_string(d.join("e2e.env"))?))
+    {
+        for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
+            std::env::set_var(k.trim(), v.trim());
         }
-        // E2E-стенд (tools/e2e --android): env в процесс приложения не передать,
-        // поэтому стенд кладёт `<app_data>/e2e.env` (KEY=value по строкам) через
-        // `adb shell run-as`. Только devtools-сборка; до первого IPC (реестр ещё
-        // не собран). На Android app_data = activity.dataDir = cwd `run-as`.
-        #[cfg(feature = "devtools")]
-        if let Ok(text) = app
-            .path()
-            .app_data_dir()
-            .and_then(|d| Ok(std::fs::read_to_string(d.join("e2e.env"))?))
-        {
-            for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
-                std::env::set_var(k.trim(), v.trim());
-            }
-        }
-        Ok(())
-    });
-
-    builder
-        .run(tauri::generate_context!())
-        .expect("Tauri-приложение запускается");
+    }
+    app.manage(device_config::DeviceState::new(device_config::path(
+        app.path().app_config_dir().ok(),
+    )));
+    #[cfg(desktop)]
+    {
+        tray::setup(app)?;
+        notify::init(app);
+        updater::init(app);
+    }
+    Ok(())
 }
