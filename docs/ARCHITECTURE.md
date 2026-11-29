@@ -340,7 +340,7 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
 - **Модули.** Сервер = `modules()` в `src/modules.rs`. Модуль — `Module {
   name, migrations, routes, public_routes, start, on_device_revoked }`;
   встроить свой: `pub const MODULE = Module { name, routes, ..Module::EMPTY }`
-  + одна строка в `modules()` (core — первым: на его таблицы ссылаются FK).
+  и одна строка в `modules()` (core — первым: на его таблицы ссылаются FK).
 - **Миграции** — именованные шаги по модулям (`_migrations(module, name)`).
   Применённый шаг не редактируют, только добавляют новый.
 - **Маршруты:** `routes` идут под проверкой версии (`X-MangaDL-Version` →
@@ -375,6 +375,31 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
   времени) зовут его с фейковыми сайтами.
 - **Деплой** — `deploy/` (README): musl в Docker, systemd на 127.0.0.1:8788,
   блок в Caddy rustcraft-web на tidewill, домен `193-181-219-218.sslip.io`.
+
+### Аккаунт и синхронизация v3 — as-built (S1)
+
+- **Записи.** Всё мутабельное состояние — `mangadl_sync::Record {kind, scope,
+  key, value?, updated_at мс, device}`; `merge` (LWW: время, потом device;
+  у `title` объединяются `sources`) общий для клиента и сервера.
+  `TitleState` — проекция (`mangadl_sync::title`), IPC-формы v2 прежние.
+- **Клиент** `mangadl-account`: `<data>/accounts/<user_id>/account.db`
+  (records, outbox, aliases, meta) + `tokens.json` (эффективные токены:
+  личный, иначе мастер). `put_local` ставит время сам (`max(now, текущее+1)`),
+  `merge_in` — чистый LWW (пулл, импорт v2). `SyncClient::sync` — цикл, пока
+  есть outbox или `more`; алиасы склейки переписывают uid в БД, а
+  `account_hub` — в `manga.json` (`Library::set_uid`).
+- **Тайтл = `uid`** (UUIDv7) в `manga.json`; v2-тайтлы получают его
+  `Library::ensure_uids` / при первом обращении. Папка не переименовывается.
+- **Tauri** (`account_hub.rs`): глобальный активный аккаунт, `tokens()` для
+  источников, цикл синка (старт, правка + 2 с, фокус, 2 мин, пауза до 5 мин
+  при ошибке → `sync://done`). Без входа state-команды и токены работают по
+  v2 (`state.json`, `~/.mangalib_downloader/tokens.json`).
+- **Вход** (`auth.rs`): системный браузер + loopback `127.0.0.1:0` + PKCE →
+  id_token → `/v1/auth/google`. Сессия — `session_store` (Credential
+  Manager; под `MANGADL_HOME` — файл в папке аккаунта).
+- **ENV клиента:** `MANGADL_SERVER` (адрес сервера), `MANGADL_HOME`
+  (изоляция данных), `MANGADL_GOOGLE_CLIENT_ID`/`_SECRET` (runtime или при сборке).
+- Ручной прогон двух клиентов против локального сервера — [v3/S1-SIM.md](v3/S1-SIM.md).
 
 ## Как добавить источник
 

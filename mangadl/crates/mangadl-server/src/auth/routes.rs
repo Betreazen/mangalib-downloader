@@ -1,11 +1,13 @@
 //! /v1/auth/google, /v1/auth/logout, /v1/me, /v1/me/nick (спека §6–§8).
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::{HeaderMap, StatusCode},
     routing::{get, post, put},
     Json, Router,
 };
-use mangadl_sync::{AuthResponse, GoogleAuthRequest, Me, NickRequest, UserInfo};
+use mangadl_sync::{
+    AuthResponse, GoogleAuthRequest, Me, NickAvailability, NickRequest, UserInfo, NICK_RULES,
+};
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::auth::{create_session, revoke_device, AuthUser, RevokeCtx};
@@ -25,6 +27,7 @@ fn routes() -> Router<AppState> {
         .route("/v1/auth/logout", post(logout))
         .route("/v1/me", get(me))
         .route("/v1/me/nick", put(set_nick))
+        .route("/v1/nick/available", get(nick_available))
 }
 
 type UserRow = (String, Option<String>);
@@ -194,7 +197,7 @@ async fn set_nick(
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "bad_nick",
-            "ник: 3–24 символа, буквы, цифры и _",
+            NICK_RULES,
         ));
     }
     st.db
@@ -217,6 +220,43 @@ async fn set_nick(
                 }
                 Err(e) => Err(e.into()),
             }
+        })
+        .await
+}
+
+#[derive(serde::Deserialize)]
+struct NickQuery {
+    nick: String,
+}
+
+/// Проверка ника на лету (онбординг): те же правила D20 и `nick_lower`;
+/// свой текущий ник считается свободным.
+async fn nick_available(
+    State(st): State<AppState>,
+    u: AuthUser,
+    Query(q): Query<NickQuery>,
+) -> Result<Json<NickAvailability>, ApiError> {
+    let nick = q.nick.trim().to_string();
+    if !mangadl_sync::valid_nick(&nick) {
+        return Ok(Json(NickAvailability {
+            available: false,
+            reason: Some("bad_nick".into()),
+        }));
+    }
+    st.db
+        .call(move |c| {
+            let owner: Option<String> = c
+                .query_row(
+                    "SELECT id FROM users WHERE nick_lower=?1",
+                    [nick.to_lowercase()],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let available = owner.is_none_or(|id| id == u.user_id);
+            Ok(Json(NickAvailability {
+                available,
+                reason: (!available).then(|| "nick_taken".into()),
+            }))
         })
         .await
 }

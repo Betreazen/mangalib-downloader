@@ -50,9 +50,13 @@ mangadl/
     convert.rs / package.rs  формат/AVIF→JPG (фича avif) / CBZ
     tokens.rs / storage.rs   tokens.json (~/.mangalib_downloader) / OutputStorage
     devtools.rs / record.rs  per-site прогоны (QA) / запись живых фикстур
-  crates/mangadl-cli      sources|search|test-source|test-all|record|doctor
+  crates/mangadl-sync     v3: Record/Kind, LWW merge, DTO API v1, проекция TitleState, формы IPC S1
+  crates/mangadl-server   v3: axum+rusqlite из модулей (modules.rs), вход Google, синк, CLI admin/backup, testkit
+  crates/mangadl-account  v3: account.db, outbox, синк-клиент, импорт v2, симулятор сходимости
+  crates/mangadl-cli      sources|search|test-source|test-all|record|doctor|sim
   crates/mangadl-tauri    оболочка Tauri 2: commands.rs (IPC), headless_bridge.rs
-                          (WebviewBridge), token_capture.rs (окно логина; devtools),
+                          (WebviewBridge), token_capture.rs (окно логина сайтов),
+                          S1: account_hub.rs, auth.rs, commands_s1.rs, session_store.rs;
                           S4: tray.rs, notify.rs, updater.rs, device_config.rs
                           (device.json), pc_stubs.rs (заглушки для мобилы)
   ui/                     Svelte 5: Поиск/Тайтл/Библиотека/Читалка/Кабинет/

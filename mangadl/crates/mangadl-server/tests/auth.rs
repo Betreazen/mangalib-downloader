@@ -204,3 +204,36 @@ async fn nick_rules_uniqueness_and_change() {
     let freed = cb.put("/v1/me/nick", &json!({"nick": "луффи"})).await;
     assert_eq!(freed.status(), 200, "старый ник освободился");
 }
+
+#[tokio::test]
+async fn nick_available_checks_rules_case_and_own_nick() {
+    let srv = TestServer::start().await;
+    let a = srv.session("a@x.io", "pc");
+    let b = srv.session("b@x.io", "pc");
+    let (ca, cb) = (srv.client(&a.token), srv.client(&b.token));
+    ca.put("/v1/me/nick", &json!({"nick": "Луффи"})).await;
+    let taken = check(&cb, "ЛУФФИ").await;
+    assert_eq!(
+        (taken.available, taken.reason.as_deref()),
+        (false, Some("nick_taken"))
+    );
+    assert!(check(&ca, "луффи").await.available, "свой ник — свободен");
+    assert!(check(&cb, "Зоро").await.available);
+    let bad = check(&cb, "ab").await;
+    assert_eq!(
+        (bad.available, bad.reason.as_deref()),
+        (false, Some("bad_nick"))
+    );
+}
+
+async fn check(
+    c: &mangadl_server::testkit::TestClient,
+    nick: &str,
+) -> mangadl_sync::NickAvailability {
+    let path = format!("/v1/nick/available?nick={}", urlencode(nick));
+    c.get(&path).await.json().await.unwrap()
+}
+
+fn urlencode(s: &str) -> String {
+    s.bytes().map(|b| format!("%{b:02X}")).collect()
+}

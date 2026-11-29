@@ -1,0 +1,26 @@
+# Клиент аккаунта v3: локальная БД, outbox, синк-клиент, импорт v2,
+# симулятор сходимости (спека S1 §5, §9, §13). Собирается и под Android:
+# никаких десктоп-зависимостей (keyring, opener — только в mangadl-tauri),
+# HTTP — через mangadl_core::http::client_builder() (свой TLS на Android).
+[package]
+name = "mangadl-account"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+mangadl-core = { path = "../mangadl-core" }
+mangadl-sync = { path = "../mangadl-sync" }
+rusqlite = { version = "0.37", features = ["bundled"] }
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls", "json", "query"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2.0.18"
+tracing = "0.1.44"
+chrono = "0.4.45"
+
+[dev-dependencies]
+mangadl-server = { path = "../mangadl-server", features = ["testkit"] }
+tempfile = "3"
+tokio = { version = "1.53.0", features = ["macros", "rt-multi-thread"] }
