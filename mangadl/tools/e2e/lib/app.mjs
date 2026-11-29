@@ -91,6 +91,8 @@ export async function launchApp({ cdpPort, bin = DEFAULT_BIN, home, mockUrl, env
     return new App({ proc, browser, page, home, cdpPort });
   } catch (e) {
     proc.kill();
+    // Папку не удаляем: в ней stderr.log и mangadl.log для разбора.
+    e.message += `\nданные экземпляра (логи; удалить вручную): ${home}`;
     throw e;
   }
 }
