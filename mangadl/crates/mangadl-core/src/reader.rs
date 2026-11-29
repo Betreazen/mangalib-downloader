@@ -134,6 +134,15 @@ pub fn chapter_list(title_dir: &Path) -> Vec<ReaderChapter> {
     chapters_of(title_dir, true)
 }
 
+/// Ключи скачанных глав без подсчёта страниц — для инвентаря (S4): глава
+/// есть, если в её папке ≥1 картинка; листинг папки обрывается на первой.
+pub fn chapter_keys(title_dir: &Path) -> Vec<String> {
+    chapters_of(title_dir, false)
+        .into_iter()
+        .map(|c| c.key)
+        .collect()
+}
+
 /// Есть ли в папке хоть одна картинка — листинг обрывается на первой.
 fn has_image(dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|rd| {

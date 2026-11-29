@@ -480,3 +480,29 @@ fn restore_plan_shape_matches_cabinet() {
         assert!(keys(&v["jobs"][0]).iter().any(|x| x == k), "нет поля {k}");
     }
 }
+
+#[test]
+fn inventory_record_shape() {
+    use mangadl_core::inventory::{AutoMode, Inventory};
+    let v = serde_json::to_value(Inventory::from_keys(["-1", "-2", "-2.5"])).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({"count": 3, "vols": {"": {"runs": [[1, 2]], "other": ["2.5"]}}})
+    );
+    assert_eq!(serde_json::to_value(AutoMode::Notify).unwrap(), "notify");
+}
+
+#[test]
+fn remote_command_shape() {
+    use mangadl_core::remote::{RemoteCommand, Select};
+    let raw = r#"{"target":"d2","from":"d1","uid":"u","title":"T","source_id":"mangalib",
+                  "manga_id":"1","select":{"kind":"keys","keys":["-1"]},"created_at":5}"#;
+    let c: RemoteCommand = serde_json::from_str(raw).expect("фронт шлёт такую форму");
+    assert_eq!(
+        c.select,
+        Select::Keys {
+            keys: vec!["-1".into()]
+        }
+    );
+    assert_eq!(c.branch_id, None);
+}
