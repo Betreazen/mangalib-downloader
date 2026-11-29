@@ -99,16 +99,13 @@ pub fn normalize_title(s: &str) -> String {
     out.trim_end().to_string()
 }
 
-/// Совпадение по полному равенству любого из нормализованных названий
-/// (favors recall — см. заметку ponytail в Python-оригинале).
-fn titles_match(a: &SearchResult, b: &SearchResult) -> bool {
-    let keys = |r: &SearchResult| -> HashSet<String> {
-        r.all_titles()
-            .filter(|t| !t.is_empty())
-            .map(normalize_title)
-            .collect()
-    };
-    !keys(a).is_disjoint(&keys(b))
+/// Нормализованные названия результата. Совпадение тайтлов — полное равенство
+/// любого из них (favors recall — см. заметку ponytail в Python-оригинале).
+fn title_keys(r: &SearchResult) -> HashSet<String> {
+    r.all_titles()
+        .filter(|t| !t.is_empty())
+        .map(normalize_title)
+        .collect()
 }
 
 /// Ошибка одного источника при поиске/уточнении: (source_id, сообщение).
@@ -216,23 +213,32 @@ impl Aggregator {
     /// Склейка результатов по нормализованному названию — порт `_group`.
     pub fn group(results: Vec<SearchResult>) -> Vec<AggregatedTitle> {
         let mut groups: Vec<AggregatedTitle> = Vec::new();
+        // Ключи группы = объединение ключей её членов: «пересекается с любым
+        // членом» ⇔ «пересекается с объединением». Нормализация (NFKD +
+        // аллокации) — раз на результат, а не на каждую пару сравнения.
+        let mut group_keys: Vec<HashSet<String>> = Vec::new();
         for r in results {
             let chapters_count = r.chapters_count;
-            let placed = groups
-                .iter()
-                .position(|g| g.matches.iter().any(|m| titles_match(&r, &m.result)));
+            let keys = title_keys(&r);
+            let placed = group_keys.iter().position(|g| !g.is_disjoint(&keys));
             match placed {
-                Some(i) => groups[i].matches.push(SourceMatch {
-                    result: r,
-                    chapters_count,
-                }),
-                None => groups.push(AggregatedTitle {
-                    key_title: r.title.clone(),
-                    matches: vec![SourceMatch {
+                Some(i) => {
+                    group_keys[i].extend(keys);
+                    groups[i].matches.push(SourceMatch {
                         result: r,
                         chapters_count,
-                    }],
-                }),
+                    });
+                }
+                None => {
+                    group_keys.push(keys);
+                    groups.push(AggregatedTitle {
+                        key_title: r.title.clone(),
+                        matches: vec![SourceMatch {
+                            result: r,
+                            chapters_count,
+                        }],
+                    });
+                }
             }
         }
         groups
