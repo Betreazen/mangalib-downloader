@@ -1,10 +1,6 @@
 //! Детекция формата по сигнатуре + конвертация в JPEG.
 //! Порт `_detect_ext` из downloader.py; AVIF-декод — за фичей `avif`.
 
-use std::io::Cursor;
-
-use image::codecs::jpeg::JpegEncoder;
-
 use crate::error::SourceError;
 
 /// Определяет реальное расширение по magic-байтам (порт `_detect_ext`).
@@ -34,7 +30,6 @@ pub fn detect_ext(data: &[u8]) -> &'static str {
 pub fn to_jpeg(data: &[u8], quality: u8) -> Result<Vec<u8>, SourceError> {
     let img = image::load_from_memory(data)
         .map_err(|e| SourceError::Parse("convert".into(), e.to_string()))?;
-    let mut out = Cursor::new(Vec::new());
     let rgb = if img.color().has_alpha() {
         // JPEG без альфы: прозрачное иначе станет чёрным — кладём на белый фон.
         let mut rgba = img.into_rgba8();
@@ -48,15 +43,35 @@ pub fn to_jpeg(data: &[u8], quality: u8) -> Result<Vec<u8>, SourceError> {
     } else {
         img.into_rgb8()
     };
-    rgb.write_with_encoder(JpegEncoder::new_with_quality(&mut out, quality))
+    // jpeg-encoder вместо JpegEncoder из image: вдвое быстрее (SIMD с выбором
+    // в рантайме) при том же размере и качестве (см. docs/perf-log.md, H4).
+    // Сторона > 65535 px — предел самого формата JPEG, не этого энкодера.
+    let (w, h) = rgb.dimensions();
+    let side = |v: u32| {
+        u16::try_from(v).map_err(|_| {
+            SourceError::Parse(
+                "convert".into(),
+                format!("сторона {v} px больше предела JPEG"),
+            )
+        })
+    };
+    let mut out = Vec::new();
+    jpeg_encoder::Encoder::new(&mut out, quality)
+        .encode(
+            rgb.as_raw(),
+            side(w)?,
+            side(h)?,
+            jpeg_encoder::ColorType::Rgb,
+        )
         .map_err(|e| SourceError::Parse("convert".into(), e.to_string()))?;
-    Ok(out.into_inner())
+    Ok(out)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::config;
+    use std::io::Cursor;
 
     #[test]
     fn detects_magic_bytes() {
