@@ -99,7 +99,7 @@ pub fn scan(lib: &Library) -> Vec<LibraryTitle> {
         }
         let path = e.path();
         let dir = e.file_name().to_string_lossy().into_owned();
-        let chapters = chapter_list(&path);
+        let chapters = chapters_of(&path, false);
         let meta: Option<MangaMeta> = lib.read_meta(&dir);
         if chapters.is_empty() && meta.is_none() {
             continue; // чужая папка без глав и метаданных
@@ -125,6 +125,20 @@ pub fn scan(lib: &Library) -> Vec<LibraryTitle> {
 /// Скачанные главы тайтла, отсортированные по (том, номер) числом.
 /// Глава «скачана» = папка существует и содержит ≥1 страницу (инвариант ТЗ).
 pub fn chapter_list(title_dir: &Path) -> Vec<ReaderChapter> {
+    chapters_of(title_dir, true)
+}
+
+/// Есть ли в папке хоть одна картинка — листинг обрывается на первой.
+fn has_image(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|rd| {
+        rd.filter_map(Result::ok)
+            .any(|e| is_kind(&e, false) && is_image(&e.path()))
+    })
+}
+
+/// `count_pages = false` — для сетки библиотеки: нужны лишь число глав и
+/// обложка, поэтому страницы не считаются (`pages` = 1 при ≥1 картинке).
+fn chapters_of(title_dir: &Path, count_pages: bool) -> Vec<ReaderChapter> {
     let Ok(rd) = std::fs::read_dir(title_dir) else {
         return Vec::new();
     };
@@ -139,7 +153,11 @@ pub fn chapter_list(title_dir: &Path) -> Vec<ReaderChapter> {
         if dir.ends_with(crate::storage::PART_SUFFIX) {
             continue;
         }
-        let pages = image_files(&path).len();
+        let pages = if count_pages {
+            image_files(&path).len()
+        } else {
+            usize::from(has_image(&path))
+        };
         if pages == 0 {
             continue;
         }
