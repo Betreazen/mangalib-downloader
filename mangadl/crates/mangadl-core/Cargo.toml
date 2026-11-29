@@ -12,7 +12,7 @@ license.workspace = true
 avif = ["image/avif", "image/avif-native"]
 
 [dependencies]
-async-trait = "0.1.89"
+async-trait = "0.1.92"
 base64 = "0.22"
 chrono = "0.4.45"
 futures = "0.3"

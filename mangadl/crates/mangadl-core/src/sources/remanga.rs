@@ -35,12 +35,13 @@ fn parse_json(raw: &str) -> Result<Value, SourceError> {
     serde_json::from_str(raw).map_err(|e| SourceError::Parse(NAME.into(), e.to_string()))
 }
 
-/// Элементы списочного ответа v2 (`results`).
-fn results(v: &Value) -> &[Value] {
+/// Элементы списочного ответа v2 (`results`). Нет ключа — схема снова
+/// поменялась: ошибка, а не тихие «0 тайтлов» (так прошла миграция на v2).
+fn results(v: &Value) -> Result<&[Value], SourceError> {
     v.get("results")
         .and_then(Value::as_array)
         .map(Vec::as_slice)
-        .unwrap_or_default()
+        .ok_or_else(|| SourceError::Parse(NAME.into(), "в ответе нет `results`".into()))
 }
 
 /// Есть ли следующая страница: v2 кладёт в `next` номер или URL, в конце — null.
@@ -52,7 +53,7 @@ fn has_next(v: &Value) -> bool {
 pub fn parse_search(raw: &str, limit: usize) -> Result<Vec<SearchResult>, SourceError> {
     let v = parse_json(raw)?;
     let mut out = Vec::new();
-    for it in results(&v).iter().take(limit) {
+    for it in results(&v)?.iter().take(limit) {
         // Обложка: dict с high/mid/low, путь относительный к сайту.
         let cover = match it.get("cover") {
             Some(Value::Object(c)) => {
@@ -100,7 +101,7 @@ pub fn parse_search(raw: &str, limit: usize) -> Result<Vec<SearchResult>, Source
 pub fn parse_catalog(raw: &str) -> Result<(Vec<CatalogEntry>, bool), SourceError> {
     let v = parse_json(raw)?;
     let mut out = Vec::new();
-    for it in results(&v) {
+    for it in results(&v)? {
         let dir = str_or_empty(it.get("dir"));
         if dir.is_empty() {
             continue;
@@ -182,7 +183,7 @@ pub fn parse_chapters_page(
     branch_id: i64,
 ) -> Result<(Vec<ChapterInfo>, bool), SourceError> {
     let v = parse_json(raw)?;
-    let chapters = results(&v)
+    let chapters = results(&v)?
         .iter()
         .filter_map(Value::as_object)
         .map(|ch| ChapterInfo {
@@ -316,8 +317,10 @@ impl MangaSource for ReMangaSource {
                     .get_text(&format!("{API}/titles/chapters/"), &q)
                     .await?;
                 let (chunk, more) = parse_chapters_page(&raw, &team, bid)?;
+                // Пустая страница при живом `next` — защита от зацикленного API.
+                let done = !more || chunk.is_empty();
                 out.extend(chunk);
-                if !more {
+                if done {
                     break;
                 }
                 page += 1;
@@ -354,8 +357,9 @@ impl MangaSource for ReMangaSource {
             ];
             let raw = self.get_text(&format!("{API}/search/catalog/"), &q).await?;
             let (chunk, more) = parse_catalog(&raw)?;
+            let done = !more || chunk.is_empty();
             out.extend(chunk);
-            if !more {
+            if done {
                 break;
             }
             page += 1;
@@ -420,5 +424,12 @@ mod tests {
         let (chapters, more) =
             parse_chapters_page(r#"{"next":null,"results":[]}"#, "", 1).expect("разобрано");
         assert!(chapters.is_empty() && !more);
+    }
+
+    #[test]
+    fn missing_results_is_parse_error_not_empty_list() {
+        // Старая схема v1 (`content`) — так выглядит следующий дрейф API.
+        let raw = r#"{"content":[{"dir":"x"}]}"#;
+        assert!(matches!(parse_search(raw, 5), Err(SourceError::Parse(..))));
     }
 }

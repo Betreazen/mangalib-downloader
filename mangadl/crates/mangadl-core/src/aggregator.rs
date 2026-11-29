@@ -19,7 +19,8 @@ const SOURCE_OP_TIMEOUT: Duration = Duration::from_secs(30);
 /// ломает доставку ответа в главное окно (UI виснет на «Ищу…», хотя ядро
 /// отработало). Такие источники доступны в поштучном тесте/по прямому запросу.
 /// inkstory — там же: с 2026-11 api.inkstory.net снят с DNS, сайт за
-/// DDoS-Guard + Anubis; мёртвый хост держал бы каждый поиск до таймаута.
+/// DDoS-Guard + Anubis; мёртвый хост тормозил бы каждый поиск ретраями
+/// (за HTTP-прокси — до таймаута соединения).
 const SKIP_IN_AGGREGATE_SEARCH: &[&str] = &["newmanga", "inkstory"];
 
 use crate::registry;

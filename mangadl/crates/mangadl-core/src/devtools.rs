@@ -212,25 +212,44 @@ pub async fn run_site_test(
 
     // 2–4 по тайтлам-кандидатам: сайты держат в выдаче тайтлы, которые сами
     // же удалили (страница 404) или закрыли. Смоук проверяет адаптер, а не
-    // конкретный тайтл, — берём первый, что проходит целиком; иначе отчёт
-    // последней попытки.
-    let mut probe = SiteTestReport::new(source_id);
-    for title in &results {
-        probe = probe_title(src.as_ref(), &title.manga_id, opts).await;
+    // конкретный тайтл: берём первый, что проходит целиком, пропущенные
+    // называем шагом «title». Провал всех — отчёт первого (самого релевантного).
+    // ponytail: не больше 3 попыток — у мёртвого сайта каждая стоит ретраев.
+    let t = Instant::now();
+    let mut skipped = Vec::new();
+    let mut first_fail = None;
+    let mut passed = None;
+    for title in results.iter().take(MAX_TITLE_PROBES) {
+        let probe = probe_title(src.as_ref(), &title.manga_id, opts).await;
         if probe.is_ok() {
+            passed = Some(probe);
             break;
         }
+        let err = probe.error.as_deref().unwrap_or("не ок");
+        skipped.push(format!("{}: {err}", title.manga_id));
+        first_fail.get_or_insert(probe);
+    }
+    let Some(probe) = passed.or(first_fail) else {
+        return report; // results непуст — недостижимо
+    };
+    if probe.is_ok() && !skipped.is_empty() {
+        report.step(
+            "title",
+            t,
+            true,
+            format!("пропущены — {}", skipped.join("; ")),
+        );
     }
     report.steps.extend(probe.steps);
-    report.chapters_found = probe.chapters_found;
-    report.pages_found = probe.pages_found;
-    report.sample_page_urls = probe.sample_page_urls;
-    report.first_page_preview_b64 = probe.first_page_preview_b64;
-    report.detected_format = probe.detected_format;
-    report.branches = probe.branches;
-    report.error = probe.error;
-    report
+    SiteTestReport {
+        steps: report.steps,
+        titles_found: report.titles_found,
+        ..probe
+    }
 }
+
+/// Сколько тайтлов выдачи смоук пробует, прежде чем признать сайт сломанным.
+const MAX_TITLE_PROBES: usize = 3;
 
 /// Шаги 2–4 (главы → страницы → скачка) для одного тайтла — частичный отчёт.
 async fn probe_title(
