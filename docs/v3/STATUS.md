@@ -5,15 +5,19 @@
 
 | Сессия | Сейчас | Ждёт | Последний отчёт |
 | --- | --- | --- | --- |
-| S1 | план S1 | — | — |
+| S1 | задачи 1–3: `mangadl-sync` + каркас сервера (→ S1-02) | — | S1-01 план (принят, D49) |
 | S2 | этап A: каркас, токены, фейк IPC, Главная, `adult` в ядре | — | S2-01 спека (одобрена, D44) |
-| S3 | замер серверов tvd / tidewill (Q-SRV-1) | — | — |
+| S3 | спека S3 (трекер + SSE) + починка адаптеров inkstory/comx/hentailib/mangabuff | S1 каркас — для кода трекера; пользователь — сервер, домен, sudo | S3-01 замер (рекомендация tidewill) |
 | S4 | план S4 → инвентарь, трей, уведомления, updater-клиент | S1 каркас — для серверной части | S4-01 спека (одобрена, D46) |
 | S5 | подэтап 3: стенд для S4, стенд на эмуляторе, спайки Android | S1 клиент синка — для device-sim | S5-02 спека (одобрена, D48) |
 
 ## Ждёт решения пользователя
 
-- Google OAuth client (Desktop, Testing) — инструкция [GOOGLE-OAUTH.md](GOOGLE-OAUTH.md); нужен S1 для живого входа
+- Google OAuth client Desktop — **готов и проверен** (проект `mangadl-516216`,
+  секрет в `C:/Users/ampro/.mangadl-secrets/google-oauth-desktop.json`).
+  Нужен Google-email для allowlist.
+- Q-SRV-1: сервер (рекомендация S3 — tidewill), домен, кто запускает sudo
+  на tidewill, можно ли добавить блок в Caddyfile rustcraft-web.
 
 ## Журнал слияний в `v3`
 
