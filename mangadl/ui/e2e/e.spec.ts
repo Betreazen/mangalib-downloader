@@ -37,7 +37,7 @@ test.describe("Загрузки", () => {
 test.describe("Настройки", () => {
   test("подразделы, смена ника, синхронизация", async ({ page }) => {
     await page.goto("/?fake=default#/");
-    await page.getByRole("link", { name: /kuro/ }).click();
+    await page.getByRole("complementary").getByRole("link", { name: /kuro/ }).click();
     await expect(page).toHaveURL(/#\/settings\/account$/);
     await page.getByRole("button", { name: "Сменить ник" }).click();
     await page.getByLabel("Новый ник").fill("kuro_2");
@@ -59,9 +59,9 @@ test.describe("Настройки", () => {
 
   test("сайты: 18+ прячет HentaiLib/YaoiLib, вход через окно, NewManga", async ({ page }) => {
     await page.goto("/?fake=default#/settings/sites");
-    await expect(page.getByText("HentaiLib")).toHaveCount(0);
+    await expect(page.getByText("HentaiLib", { exact: true })).toHaveCount(0);
     await page.getByRole("switch", { name: "Показывать 18+" }).click();
-    await expect(page.getByText("HentaiLib").first()).toBeVisible();
+    await expect(page.getByText("HentaiLib", { exact: true }).first()).toBeVisible();
     const row = page.locator("div", { has: page.getByText("ReadManga", { exact: true }) }).last();
     await row.getByRole("button", { name: "Войти", exact: true }).click();
     await expect(page.getByText("ReadManga: вход сохранён")).toBeVisible();
@@ -96,4 +96,36 @@ test("QA-панель: Ctrl+Shift+D и doctor", async ({ page }) => {
   await page.getByRole("button", { name: "Per-site тест" }).click();
   await page.getByRole("button", { name: "Search only" }).click();
   await expect(page.getByText("3 тайтла")).toBeVisible();
+});
+
+test("О программе: проверка и установка обновления (S4)", async ({ page }) => {
+  await page.goto("/?fake=default#/settings/about");
+  await expect(page.getByText(/MangaDL 3\.0\.0/)).toBeVisible();
+  await expect(page.getByText(/последняя/)).toBeVisible();
+  await page.getByRole("button", { name: "Проверить обновления" }).click();
+  await expect(page.getByText(/доступна 3\.0\.1/)).toBeVisible();
+  await page.getByRole("button", { name: "Обновить до 3.0.1" }).click();
+  await expect(page.getByRole("button", { name: /Скачиваю \d+%/ })).toBeVisible();
+});
+
+test("трей и автозапуск в настройках пишут в S4", async ({ page }) => {
+  await page.goto("/?fake=default#/settings/download");
+  const auto = page.getByRole("switch", { name: "Запускать вместе с Windows" });
+  await expect(auto).toHaveAttribute("data-state", "unchecked");
+  await auto.click();
+  await expect(auto).toHaveAttribute("data-state", "checked");
+});
+
+test("S1: «общий» вход с «Войти своим», маска email, ник проверяется на лету", async ({ page }) => {
+  await page.goto("/?fake=default#/settings/sites");
+  await page.getByRole("switch", { name: "Показывать 18+" }).click();
+  await expect(page.getByText("общий").first()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Войти своим" }).first()).toBeVisible();
+  await page.goto("/?fake=default#/settings/account");
+  await expect(page.getByText("вход через Google · k***@gmail.com")).toBeVisible();
+  await page.goto("/?fake=new-user#/welcome/nick");
+  await page.getByLabel("Ник").fill("admin");
+  await expect(page.getByText(/этот ник уже занят/)).toBeVisible();
+  await page.getByLabel("Ник").fill("kuro");
+  await expect(page.getByText(/свободен/)).toBeVisible();
 });

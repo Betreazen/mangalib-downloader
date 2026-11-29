@@ -71,6 +71,7 @@ let auth: T.AuthStatus = {
   signed_in: signedIn,
   user: signedIn ? { id: "u1", nick: "kuro" } : null,
   nick: signedIn ? "kuro" : null,
+  email: signedIn ? "kuro.reader@gmail.com" : null,
   server: "https://mangadl.local",
   last_sync: signedIn ? now() - 60_000 : null,
   pending: scenario === "offline" ? 3 : 0,
@@ -89,6 +90,9 @@ const history: Record<T.HistoryKind, T.HistoryItem[]> = {
   recent: emptyLib ? [] : (D.recent(now()) as unknown as T.HistoryItem[]),
 };
 let cancel = false;
+const prefs = { tray: true, autostart: false };
+const V2_FOUND: T.ImportSummary = { titles: 42, read: 1318, bookmarks: 27, logins: 4, settings: 5, tracked: 12, sites: ["mangalib", "remanga", "readmanga", "comx"], path: "D:\Manga\Library", last_used_ms: Date.parse("2026-11-26T20:00:00+03:00") };
+const V2_EMPTY: T.ImportSummary = { titles: 0, read: 0, bookmarks: 0, logins: 0, settings: 0, tracked: 0, sites: [], path: "", last_used_ms: null };
 const tokens = new Set(["mangalib", "remanga"]);
 
 function chaptersOf(t: FakeTitle): T.ReaderChapter[] {
@@ -134,8 +138,24 @@ const handlers: Handlers = {
   pick_output_dir: () => D.FAKE_ROOT,
   set_output_root: () => null,
   disk_free: () => 412 * 1024 ** 3,
-  set_tray: () => null,
-  set_autostart: () => null,
+  tray_get: () => prefs.tray,
+  tray_set: ({ enabled }) => ((prefs.tray = enabled), null),
+  tray_status: () => null,
+  autostart_get: () => prefs.autostart,
+  autostart_set: ({ enabled }) => ((prefs.autostart = enabled), null),
+  notify_show: () => null,
+  update_status: () => ({ current: "3.0.0", available: null, checked_at: now() - 3 * 3_600_000, configured: true }),
+  update_check: async () => {
+    await delay(600);
+    return { current: "3.0.0", available: "3.0.1", notes: "Исправления читалки", checked_at: now(), configured: true };
+  },
+  update_install: async () => {
+    for (const d of [30, 70, 100]) {
+      emit("update://progress", { downloaded: d, total: 100 });
+      await delay(200);
+    }
+    return null;
+  },
 
   library_list: async () => {
     await delay(60);
@@ -320,15 +340,25 @@ const handlers: Handlers = {
     history[kind] = [{ key, value: value as Record<string, unknown>, updated_at: now() }, ...history[kind].filter((h) => h.key !== key)].slice(0, 50);
     return null;
   },
-  import_v2_scan: () =>
-    scenario === "new-user-clean" ? { titles: 0, read: 0, bookmarks: 0, logins: 0, settings: 0 } : { titles: 42, read: 1318, bookmarks: 27, logins: 4, settings: 5 },
+  import_v2_scan: () => (scenario === "new-user-clean" ? V2_EMPTY : V2_FOUND),
+  nick_check: async ({ nick }) => {
+    await delay(150);
+    if (!/^[A-Za-zА-Яа-яЁё0-9_]{3,24}$/.test(nick)) return { available: false, error: "3–24 символа: буквы, цифры и _" };
+    return nick.toLowerCase() === "admin" ? { available: false, error: "этот ник уже занят" } : { available: true, error: null };
+  },
+  history_clear: ({ kind }) => {
+    const n = history[kind].length;
+    history[kind] = [];
+    return n;
+  },
+  token_sources: () => D.SOURCES.map((s) => ({ source_id: s.id, origin: tokens.has(s.id) ? ("personal" as const) : s.id === "remanga" || s.id === "yaoilib" ? ("master" as const) : ("none" as const) })),
   import_v2_file: async () => {
     await delay(400);
-    return { titles: 3, read: 120, bookmarks: 2, logins: 0, settings: 0 };
+    return { ...V2_EMPTY, titles: 3, read: 120, bookmarks: 2, path: "D:\mangadl-state.json" };
   },
   import_v2_apply: async () => {
     await delay(900);
-    return { titles: 42, read: 1830, bookmarks: 17, logins: 4, settings: 5 };
+    return V2_FOUND;
   },
   list_tokens: () => [...tokens],
   save_token: ({ sourceId }) => {

@@ -217,6 +217,18 @@ export interface TopCache {
   errors: string[];
 }
 
+/** Состояние обновлений (S4, Tauri updater). */
+export interface UpdateStatus {
+  current: string;
+  available?: string | null;
+  notes?: string | null;
+  /** мс */
+  checked_at?: number | null;
+  error?: string | null;
+  /** false — сборка без ключа/адреса обновлений */
+  configured: boolean;
+}
+
 // ---- devtools ----
 
 export interface SiteTestReport {
@@ -248,6 +260,8 @@ export interface AuthStatus {
   signed_in: boolean;
   user: { id: string; nick: string | null } | null;
   nick: string | null;
+  /** null до первого синка */
+  email: string | null;
   server: string;
   /** мс */
   last_sync: number | null;
@@ -272,7 +286,15 @@ export interface ImportSummary {
   bookmarks: number;
   logins: number;
   settings: number;
+  tracked: number;
+  /** source_id сайтов с логином */
+  sites: string[];
+  path: string;
+  /** мс, последний запуск v2 */
+  last_used_ms: number | null;
 }
+
+export type TokenOrigin = "personal" | "master" | "none";
 
 export type HistoryKind = "search" | "recent";
 

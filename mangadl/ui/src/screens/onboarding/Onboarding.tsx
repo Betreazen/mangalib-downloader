@@ -8,10 +8,10 @@ import { useLocation, useRoute } from "wouter";
 import { queryClient } from "../../app/runtime";
 import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
-import { Switch } from "../../components/Switch";
-import { call, has, on } from "../../ipc/api";
-import { useAuth, useOutputRoot, usePatchSettings, useSettings } from "../../ipc/queries";
-import { device, useDevice } from "../../state/device";
+import { TrayAutostart } from "../../components/TrayAutostart";
+import { call, on } from "../../ipc/api";
+import { useAuth, useBootstrap, useOutputRoot, usePatchSettings, useSettings } from "../../ipc/queries";
+import { device } from "../../state/device";
 
 export const NICK_RE = /^[A-Za-zА-Яа-яЁё0-9_]{3,24}$/;
 const V2_SETTINGS = "mangadl.settings.v2";
@@ -202,6 +202,18 @@ function Nick() {
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const ok = NICK_RE.test(nick);
+  // Занятость — на лету (nick_check S1), с паузой 300 мс после ввода.
+  const [free, setFree] = useState<{ nick: string; available: boolean; error: string | null } | null>(null);
+  useEffect(() => {
+    if (!ok) return;
+    const t = setTimeout(() => {
+      void call("nick_check", { nick })
+        .then((r) => setFree({ nick, ...r }))
+        .catch(() => {});
+    }, 300);
+    return () => clearTimeout(t);
+  }, [nick, ok]);
+  const check = free?.nick === nick ? free : null;
 
   const next = async () => {
     if (!ok) return setErr("3–24 символа: буквы, цифры и _");
@@ -239,8 +251,8 @@ function Nick() {
           </label>
         </div>
         {/* Свободен ли ник, знает только сервер: проверка при «Дальше» (set_nick). */}
-        <span id="nick-hint" className={clsx("text-[13px]", err ? "text-crit" : ok ? "text-ok" : "text-dim")}>
-          {err || (ok ? "подходит" : "3–24 символа: буквы, цифры и _")} · сменить можно в настройках
+        <span id="nick-hint" aria-live="polite" className={clsx("text-[13px]", err || (check && !check.available) ? "text-crit" : ok ? "text-ok" : "text-dim")}>
+          {err || (check ? (check.available ? "свободен" : (check.error ?? "занят")) : ok ? "подходит" : "3–24 символа: буквы, цифры и _")} · сменить можно в настройках
         </span>
       </section>
       <section className="flex flex-col gap-3" aria-labelledby="adult-h">
@@ -279,6 +291,8 @@ function Nick() {
 function Import() {
   const [, navigate] = useLocation();
   const scan = useV2Scan();
+  const boot = useBootstrap();
+  const siteName = (id: string) => boot.data?.sources.find((x) => x.id === id)?.name ?? id;
   const [busy, setBusy] = useState(false);
   const s = scan.data;
   if (!s) return <p className="text-dim">Смотрю прошлую версию…</p>;
@@ -307,7 +321,10 @@ function Import() {
     <>
       <section className="flex flex-col gap-2">
         <h1 className="font-display m-0 text-[30px] font-normal">Нашли библиотеку прошлой версии</h1>
-        <span className="num text-[13px] text-dim">{s.outputRoot}</span>
+        <span className="num text-[13px] text-dim">
+          {s.path || s.outputRoot}
+          {s.last_used_ms != null && ` · последний запуск v2: ${new Date(s.last_used_ms).toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}`}
+        </span>
       </section>
       <div className="grid grid-cols-4 border-2 border-rule shadow-[6px_6px_0_var(--accent-2)]">
         {stats.map(([n, l]) => (
@@ -320,8 +337,8 @@ function Import() {
       <section className="flex flex-col gap-2 text-[14px]" aria-label="Что перенесётся">
         <span className="eyebrow">Что перенесётся в аккаунт</span>
         <span>✓ Где остановился в каждом тайтле, прочитанные главы, закладки с заметками</span>
-        <span>✓ Отслеживаемые тайтлы и настройки читалки</span>
-        <span>✓ Входы на сайты ({s.logins})</span>
+        <span>✓ Отслеживаемые тайтлы{s.tracked ? ` (${s.tracked})` : ""} и настройки читалки</span>
+        {s.logins > 0 && <span>✓ Входы на {s.sites.length ? s.sites.map(siteName).join(", ") : `сайты (${s.logins})`}</span>}
         <span className="text-dim">— Скачанные главы остаются на месте, копировать ничего не нужно. Файлы прошлой версии не удаляются.</span>
       </section>
       <Nav
@@ -342,17 +359,7 @@ function Setup() {
   const root = useOutputRoot();
   const theme = useSettings().data?.theme ?? "dark";
   const patch = usePatchSettings();
-  const tray = useDevice((d) => d.tray);
-  const autostart = useDevice((d) => d.autostart);
   const free = useQuery({ queryKey: ["disk-free", root], queryFn: () => call("disk_free", { path: root }), enabled: !!root, retry: false });
-  const setTray = (v: boolean) => {
-    device.setState({ tray: v });
-    void call("set_tray", { enabled: v }).catch(() => {});
-  };
-  const setAutostart = (v: boolean) => {
-    device.setState({ autostart: v });
-    void call("set_autostart", { enabled: v }).catch(() => {});
-  };
 
   const pick = async () => {
     const dir = await call("pick_output_dir");
@@ -395,15 +402,7 @@ function Setup() {
           </Card>
         </div>
       </section>
-      {/* Трей и автозапуск — команды S4 (D26); пока их нет, блок скрыт (§ 5.4). */}
-      {has("set_tray") && (
-      <section className="flex flex-col gap-3">
-        <Switch checked={tray} onChange={setTray} label="Работать в трее" />
-        <span className="-mt-2 pl-[50px] text-[12px] text-dim">Закрытие окна не выключает приложение: новые главы докачиваются, команды с телефона доходят</span>
-        <Switch checked={autostart} onChange={setAutostart} label="Запускать вместе с Windows" />
-        <span className="-mt-2 pl-[50px] text-[12px] text-dim">Свёрнутым в трей</span>
-      </section>
-      )}
+      <TrayAutostart compact />
       <Nav back={() => navigate(found(scan.data) ? "/welcome/import" : "/welcome/nick")} next={done} nextLabel="Готово" />
     </>
   );

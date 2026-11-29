@@ -13,6 +13,7 @@ import { Avatar } from "../components/Avatar";
 import { Button } from "../components/Button";
 import { Chip } from "../components/Chip";
 import { Switch } from "../components/Switch";
+import { TrayAutostart } from "../components/TrayAutostart";
 import { call, has, on } from "../ipc/api";
 import { useAuth, useBootstrap, useOutputRoot, usePatchSettings, useSettings } from "../ipc/queries";
 import { ago } from "../lib/format";
@@ -86,6 +87,9 @@ function Row({ title, hint, children }: { title: string; hint?: string; children
   );
 }
 
+/** k***@gmail.com: первая буква и домен (почту целиком видит только админ). */
+export const maskEmail = (e: string) => e.replace(/^(.)[^@]*(@.*)$/, "$1***$2");
+
 function Account() {
   const auth = useAuth();
   const [, navigate] = useLocation();
@@ -153,7 +157,7 @@ function Account() {
             ) : (
               <b className="text-[18px]">{a?.nick}</b>
             )}
-            <span className="text-[13px] text-dim">вход через Google</span>
+            <span className="text-[13px] text-dim">вход через Google{a?.email && ` · ${maskEmail(a.email)}`}</span>
           </div>
           {!editing && (
             <Button
@@ -226,7 +230,8 @@ function Sites() {
   const boot = useBootstrap();
   const adult = useSettings().data?.adult ?? false;
   const patch = usePatchSettings();
-  const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => call("list_tokens") });
+  // Откуда эффективный токен (S1): личный / общий мастер-аккаунт админа / нет.
+  const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => call("token_sources") });
   const logins = useQuery({ queryKey: ["login-sources"], queryFn: () => call("login_sources") });
   const [nm, setNm] = useState({ login: "", pass: "" });
 
@@ -240,9 +245,11 @@ function Sites() {
   );
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["tokens"] });
   const sources = (boot.data?.sources ?? []).filter((s) => adult || !s.adult);
-  const have = new Set(tokens.data ?? []);
+  const origin = new Map((tokens.data ?? []).map((t) => [t.source_id, t.origin]));
+  const have = new Set([...origin].filter(([, o]) => o === "personal").map(([id]) => id));
+  const master = new Set([...origin].filter(([, o]) => o === "master").map(([id]) => id));
   const canLogin = new Set(logins.data ?? []);
-  const needs = sources.filter((s) => have.has(s.id) || canLogin.has(s.id) || s.id === "newmanga");
+  const needs = sources.filter((s) => have.has(s.id) || master.has(s.id) || canLogin.has(s.id) || s.id === "newmanga");
   const free = sources.filter((s) => !needs.includes(s));
 
   return (
@@ -254,9 +261,9 @@ function Sites() {
       </Card>
       <Card title="Входы на сайты">
         {needs.map((s) => (
-          <Row key={s.id} title={s.name} hint={have.has(s.id) ? "твой вход" : s.id === "newmanga" ? "для платных глав: логин и пароль сайта" : "без входа часть глав не качается"}>
+          <Row key={s.id} title={s.name} hint={have.has(s.id) ? "твой вход" : master.has(s.id) ? "работает через общий аккаунт администратора" : s.id === "newmanga" ? "для платных глав: логин и пароль сайта" : "без входа часть глав не качается"}>
             <span className="flex items-center gap-2">
-              {have.has(s.id) ? <Chip tone="ok">личный</Chip> : <Chip tone="lock">{s.id === "newmanga" ? "не задан" : "нужен вход"}</Chip>}
+              {have.has(s.id) ? <Chip tone="ok">личный</Chip> : master.has(s.id) ? <Chip tone="m">общий</Chip> : <Chip tone="lock">{s.id === "newmanga" ? "не задан" : "нужен вход"}</Chip>}
               {have.has(s.id) ? (
                 <>
                   {canLogin.has(s.id) && (
@@ -271,7 +278,7 @@ function Sites() {
               ) : (
                 canLogin.has(s.id) && (
                   <Button size="sm" onClick={() => void call("open_login", { sourceId: s.id })}>
-                    Войти
+                    {master.has(s.id) ? "Войти своим" : "Войти"}
                   </Button>
                 )
               )}
@@ -369,19 +376,7 @@ function Download() {
           className="num w-20 border-2 border-rule-soft bg-bg-deep px-2 py-1 text-fg"
         />
       </Row>
-      {has("set_tray") && (
-        <Row title="Работать в трее" hint="Закрытие окна не выключает приложение">
-          <Switch
-            checked={device.getState().tray}
-            onChange={(v) => {
-              device.setState({ tray: v });
-              void call("set_tray", { enabled: v });
-            }}
-            label="Работать в трее"
-            hideLabel
-          />
-        </Row>
-      )}
+      <TrayAutostart />
     </Card>
   );
 }
@@ -439,11 +434,42 @@ function About() {
     queryFn: () => (import.meta.env.VITE_IPC === "fake" ? Promise.resolve("3.0.0") : getVersion()),
     staleTime: Infinity,
   });
+  const upd = useQuery({ queryKey: ["update"], queryFn: () => call("update_status"), enabled: has("update_status") });
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
+  useEffect(() => on("update://progress", (p) => setProgress(p.total ? Math.round((p.downloaded / p.total) * 100) : null)), []);
+  const check = async () => {
+    setBusy(true);
+    try {
+      queryClient.setQueryData(["update"], await call("update_check"));
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const u = upd.data;
+  const state = !u ? "" : u.error ? u.error : u.available ? `доступна ${u.available}` : "последняя";
   return (
     <Card title="О программе">
-      <Row title={`MangaDL ${version.data ?? ""}`} hint={`сервер: ${auth.data?.server ?? "—"}`}>
-        {null}
+      <Row
+        title={`MangaDL ${u?.current ?? version.data ?? ""}`}
+        hint={[state, u?.checked_at ? `проверено ${ago(u.checked_at)}` : "", `сервер: ${auth.data?.server ?? "—"}`].filter(Boolean).join(" · ")}
+      >
+        {u?.configured && (
+          <span className="flex gap-2">
+            <Button disabled={busy} onClick={() => void check()}>
+              {busy ? "Проверяю…" : "Проверить обновления"}
+            </Button>
+            {u.available && (
+              <Button variant="primary" disabled={progress != null} onClick={() => void call("update_install").catch((e) => toast.error(String(e)))}>
+                {progress != null ? `Скачиваю ${progress}%` : `Обновить до ${u.available}`}
+              </Button>
+            )}
+          </span>
+        )}
       </Row>
+      {u?.notes && <p className="m-0 text-[13px] text-fg-2">{u.notes}</p>}
     </Card>
   );
 }

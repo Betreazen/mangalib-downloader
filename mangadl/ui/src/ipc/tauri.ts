@@ -5,7 +5,7 @@ import type { Adapter, Args, Cmd, Ret } from "./api";
 
 // ponytail: S3/S4 ещё не дали этих команд — блоки на экранах скрыты (§ 5.4).
 // Убрать имя отсюда, когда владелец добавит команду.
-const MISSING = new Set<Cmd>(["tracker_feed", "inventory", "title_details", "history_remove", "set_tray", "set_autostart"]);
+const MISSING = new Set<Cmd>(["tracker_feed", "inventory", "title_details"]);
 
 // Мост до склейки с S1 (§ 5.2): команду, которой ещё нет в бэкенде, отдаёт
 // фейк — в dev-сборке и в сборке для E2E-стенда (VITE_S1_BRIDGE=1). В обычной

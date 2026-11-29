@@ -53,6 +53,9 @@ export interface Commands {
   auth_cancel: [void, null];
   auth_logout: [{ force: boolean }, null];
   set_nick: [{ nick: string }, string];
+  nick_check: [{ nick: string }, { available: boolean; error: string | null }];
+  history_clear: [{ kind: T.HistoryKind }, number];
+  token_sources: [void, { source_id: string; origin: T.TokenOrigin }[]];
   sync_now: [void, null];
   set_output_root: [{ outputRoot: string }, null];
   import_v2_scan: [{ outputRoot: string; settings: object | null }, T.ImportSummary];
@@ -60,16 +63,23 @@ export interface Commands {
   import_v2_file: [{ outputRoot: string }, T.ImportSummary | null];
   history_push: [{ kind: T.HistoryKind; key: string; value: object }, null];
   history_list: [{ kind: T.HistoryKind }, T.HistoryItem[]];
-  // Предварительная (нет в плане S1): удалить запрос / очистить историю (key не задан).
+  // Удалить запрос / очистить историю (без key) — S1-05.
   history_remove: [{ kind: T.HistoryKind; key?: string }, null];
   settings_get: [void, T.SyncedSettings];
   settings_patch: [{ patch: T.SyncedSettings }, T.SyncedSettings];
   // S3/S4 — предварительные формы, есть только в фейке (§ 5.4)
   tracker_feed: [void, T.FeedItem[]];
   inventory: [void, T.InventoryEntry[]];
-  // Трей и автозапуск (D26) — команды пишет S4; до них переключатели скрыты.
-  set_tray: [{ enabled: boolean }, null];
-  set_autostart: [{ enabled: boolean }, null];
+  // S4: трей, автозапуск, уведомления, обновления (отчёт S4-02).
+  tray_get: [void, boolean];
+  tray_set: [{ enabled: boolean }, null];
+  tray_status: [{ text: string }, null];
+  autostart_get: [void, boolean];
+  autostart_set: [{ enabled: boolean }, null];
+  notify_show: [{ note: { title: string; body: string; route?: string } }, null];
+  update_status: [void, T.UpdateStatus];
+  update_check: [void, T.UpdateStatus];
+  update_install: [void, null];
   // Описание тайтла: жанры, статус, автор — у ядра v2 такого метода нет.
   title_details: [{ sourceId: string; mangaId: string }, T.TitleDetails];
 }
@@ -80,6 +90,10 @@ export interface Events {
   "token://captured": string;
   "auth://done": T.AuthDone;
   "sync://done": T.SyncDone;
+  "tray://check-now": unknown;
+  "notify://open": { route: string };
+  "update://available": { version: string };
+  "update://progress": { downloaded: number; total?: number };
 }
 
 export type Cmd = keyof Commands;
