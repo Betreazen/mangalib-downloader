@@ -19,9 +19,13 @@ LOG=/var/log/mangadl-deploy.log
 
 log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$LOG"; }
 
+# Вывод validate (JSON-лог Caddy) показываем только при ошибке.
 caddy_validate() {
-    sudo -u "$CADDY_USER" env XDG_DATA_HOME="$CADDY_HOME" XDG_CONFIG_HOME="$CADDY_HOME" \
-        "$CADDY_BIN" validate --config "$1" --adapter caddyfile >/dev/null
+    out=$(sudo -u "$CADDY_USER" env XDG_DATA_HOME="$CADDY_HOME" XDG_CONFIG_HOME="$CADDY_HOME" \
+        "$CADDY_BIN" validate --config "$1" --adapter caddyfile 2>&1) || {
+        echo "$out" >&2
+        return 1
+    }
 }
 
 neighbor_ok() { curl -fsS -o /dev/null -m 15 "$NEIGHBOR_URL"; }

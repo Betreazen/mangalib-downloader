@@ -414,12 +414,15 @@ pub struct DoctorRow {
 const DOCTOR_FALLBACK_QUERY: &str = "ван пис";
 
 /// Пробный поиск doctor: пустой ответ → ещё один запрос. Ошибка сайта — сразу.
-async fn doctor_probe(
-    search: impl AsyncFn(&str) -> Result<usize, SourceError>,
-    query: &str,
-) -> Result<String, String> {
+/// Запрос передаётся владеющей строкой: с `&str` future замыкания получает
+/// HRTB-время жизни и перестаёт быть Send (ломает Tauri-команду doctor).
+async fn doctor_probe<F, Fut>(search: F, query: &str) -> Result<String, String>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = Result<usize, SourceError>>,
+{
     for q in [query, DOCTOR_FALLBACK_QUERY] {
-        match search(q).await {
+        match search(q.to_string()).await {
             Ok(0) => continue,
             Ok(n) if q == query => return Ok(format!("ok ({n} тайтл)")),
             Ok(n) => return Ok(format!("ok ({n} тайтл, по «{q}»)")),
@@ -449,7 +452,10 @@ pub async fn run_doctor(tokens: &HashMap<String, String>, query: &str) -> Vec<Do
             .expect("id из реестра создаётся");
         let started = Instant::now();
         let outcome = doctor_probe(
-            async |q: &str| src.search(q, 1).await.map(|r| r.len()),
+            |q: String| {
+                let src = &src;
+                async move { src.search(&q, 1).await.map(|r| r.len()) }
+            },
             query,
         )
         .await;
@@ -493,20 +499,21 @@ mod tests {
     #[tokio::test]
     async fn doctor_probe_falls_back_only_on_empty_result() {
         // Основной запрос пуст → запасной находит: ok с пометкой запроса.
-        let empty_then_found = async |q: &str| Ok(usize::from(q == DOCTOR_FALLBACK_QUERY));
+        let empty_then_found =
+            |q: String| async move { Ok(usize::from(q == DOCTOR_FALLBACK_QUERY)) };
         assert_eq!(
             doctor_probe(empty_then_found, "naruto").await,
             Ok(format!("ok (1 тайтл, по «{DOCTOR_FALLBACK_QUERY}»)"))
         );
         // Оба пусты → «пустой ответ»; ошибка сайта не маскируется запасным запросом.
         assert_eq!(
-            doctor_probe(async |_: &str| Ok(0), "naruto").await,
+            doctor_probe(|_| async { Ok(0) }, "naruto").await,
             Err("пустой ответ поиска".into())
         );
         let calls = std::sync::atomic::AtomicUsize::new(0);
-        let failing = async |_: &str| {
+        let failing = |_| {
             calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            Err(SourceError::Http("x".into(), "HTTP 404".into()))
+            async { Err(SourceError::Http("x".into(), "HTTP 404".into())) }
         };
         assert_eq!(
             doctor_probe(failing, "naruto").await,
@@ -514,7 +521,7 @@ mod tests {
         );
         assert_eq!(calls.into_inner(), 1);
         assert_eq!(
-            doctor_probe(async |_: &str| Ok(2), "naruto").await,
+            doctor_probe(|_| async { Ok(2) }, "naruto").await,
             Ok("ok (2 тайтл)".into())
         );
     }

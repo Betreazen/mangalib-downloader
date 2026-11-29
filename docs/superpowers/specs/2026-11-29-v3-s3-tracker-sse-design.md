@@ -91,6 +91,7 @@ CREATE TABLE tracker_sites(
   state TEXT NOT NULL,       -- ok | down | client
   strikes INTEGER NOT NULL DEFAULT 0,  -- подряд 403/429
   until INTEGER,             -- down до (мс)
+  down_ms INTEGER NOT NULL DEFAULT 0,  -- длина текущего простоя (следующий ×2, до 24 ч)
   last_ok_at INTEGER, last_error TEXT);
 ```
 

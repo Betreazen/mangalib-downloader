@@ -32,7 +32,7 @@ if grep -q '^# mangadl begin' "$CADDYFILE"; then
     new="$CADDYFILE.mangadl-new"
     awk '/^# mangadl begin/{skip=1} !skip{print} /^# mangadl end/{skip=0}' "$CADDYFILE" >"$new"
     sudo -u "$CADDY_USER" env XDG_DATA_HOME="$CADDY_HOME" XDG_CONFIG_HOME="$CADDY_HOME" \
-        "$CADDY_BIN" validate --config "$new" --adapter caddyfile >/dev/null
+        "$CADDY_BIN" validate --config "$new" --adapter caddyfile >/dev/null 2>&1
     bak="$CADDYFILE.bak-mangadl-$(date +%Y%m%d-%H%M%S)"
     cp -p "$CADDYFILE" "$bak"
     cat "$new" >"$CADDYFILE"

@@ -224,7 +224,10 @@ mod tests {
         );
         // Query от req.query() — не редирект.
         let same = reqwest::Url::parse("https://s.test/search/x?q=1").unwrap();
-        assert_eq!(status_message(404, "https://s.test/search/x", &same), "HTTP 404");
+        assert_eq!(
+            status_message(404, "https://s.test/search/x", &same),
+            "HTTP 404"
+        );
         // Префикс «HTTP 403» сохраняется — по нему трекер S3 считает блоки.
         assert!(status_message(403, "https://s.test/a", &landed).starts_with("HTTP 403"));
     }

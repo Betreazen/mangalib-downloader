@@ -204,7 +204,9 @@ pub async fn plan_restore(
     let mut jobs = Vec::new();
     if meta.chapter_sources.is_empty() {
         // Меток нет вовсе (старый manga.json) — фолбэк: best-источник.
-        if let Some((src, manga_id, fresh)) = best_fresh(make, &meta, &have, None, &mut errors).await {
+        if let Some((src, manga_id, fresh)) =
+            best_fresh(make, &meta, &have, None, &mut errors).await
+        {
             if !fresh.is_empty() {
                 jobs.push(RestoreJob {
                     source_id: src.id().into(),

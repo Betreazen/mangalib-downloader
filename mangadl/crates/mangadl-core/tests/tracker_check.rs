@@ -262,7 +262,11 @@ async fn only_filter_skips_other_sources() {
     };
     let reports = tracker::check_all(&make, &lib, &storage, &opts).await;
     assert_eq!(reports[0].downloaded, 2, "{:?}", reports[0].errors);
-    assert!(reports[0].errors.is_empty(), "«bad» не опрашивался: {:?}", reports[0].errors);
+    assert!(
+        reports[0].errors.is_empty(),
+        "«bad» не опрашивался: {:?}",
+        reports[0].errors
+    );
 
     // Все источники тайтла отфильтрованы — сайты не трогаются, новых нет.
     let none = |_: &str| false;

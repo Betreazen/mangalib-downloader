@@ -692,9 +692,15 @@ mod tests {
         let err = chapter_404_to_auth(&HENTAILIB, e404());
         assert!(matches!(err, SourceError::AuthRequired(ref m) if m.contains("токен")));
         // У mangalib 404 — настоящая «нет главы», не подменяем.
-        assert!(matches!(chapter_404_to_auth(&MANGALIB, e404()), SourceError::Http(..)));
+        assert!(matches!(
+            chapter_404_to_auth(&MANGALIB, e404()),
+            SourceError::Http(..)
+        ));
         let e500 = SourceError::Http("u".into(), "HTTP 500".into());
-        assert!(matches!(chapter_404_to_auth(&HENTAILIB, e500), SourceError::Http(..)));
+        assert!(matches!(
+            chapter_404_to_auth(&HENTAILIB, e500),
+            SourceError::Http(..)
+        ));
     }
 
     #[test]
