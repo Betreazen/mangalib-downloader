@@ -31,12 +31,22 @@
 
   // v2: ключ сменён — старые настройки несли другой смысл (CBZ теперь деф. выкл).
   const SETTINGS_KEY = "mangadl.settings.v2";
+  // Читаем сохранённое синхронно: $effect записи ниже срабатывает при
+  // монтировании, и асинхронная загрузка успела бы прочитать уже дефолты.
+  function loadSettings() {
+    try {
+      return JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}");
+    } catch {
+      return {}; // битые настройки -> дефолты
+    }
+  }
   let settings = $state({
     outputRoot: "",
     makeCbz: false,
     skipExisting: true,
     trackerHours: 6, // решение ТЗ №10: проверка каждые N часов, деф. 6
     theme: "dark", // dark = тушь (деф.), light = газетная бумага
+    ...loadSettings(),
   });
 
   // Тема живёт атрибутом на <html> — theme.css переопределяет токены.
@@ -48,11 +58,6 @@
     .then(async (b) => {
       bootstrap = b;
       showQa = b.devtools && b.mode === "site-test";
-      try {
-        Object.assign(settings, JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}"));
-      } catch {
-        /* битые настройки -> дефолты */
-      }
       if (!settings.outputRoot) {
         settings.outputRoot = await invoke("default_output_dir");
       }
