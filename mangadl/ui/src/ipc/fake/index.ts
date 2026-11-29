@@ -1,0 +1,269 @@
+// Фейковый адаптер (спека S2 § 5.3): данные + поведение (задержки, события,
+// merge state_patch). Сценарий — `?fake=<имя>` в адресе; состояние живёт до
+// перезагрузки страницы.
+import type { Adapter, Args, Cmd, Events, Ret } from "../api";
+import type * as T from "../types";
+import * as D from "./data";
+
+export type Scenario =
+  | "default"
+  | "new-user"
+  | "new-user-clean"
+  | "denied"
+  | "empty"
+  | "offline"
+  | "site-errors"
+  | "slow";
+
+export const scenario = (new URLSearchParams(location.search).get("fake") ?? "default") as Scenario;
+
+const now = () => Date.now();
+const delay = (ms: number) =>
+  new Promise((r) => setTimeout(r, scenario === "slow" ? ms * 10 : ms));
+
+// ---- события ----
+type Handler = (p: unknown) => void;
+const listeners = new Map<string, Set<Handler>>();
+function emit<E extends keyof Events>(event: E, payload: Events[E]) {
+  listeners.get(event)?.forEach((fn) => fn(payload));
+}
+
+// ---- состояние ----
+const signedIn = !scenario.startsWith("new-user") && scenario !== "denied";
+const emptyLib = scenario === "empty" || !signedIn;
+
+interface FakeTitle {
+  seed: (typeof D.LIBRARY)[number];
+  state: T.TitleState;
+}
+
+function buildLibrary(): Map<string, FakeTitle> {
+  const lib = new Map<string, FakeTitle>();
+  if (emptyLib) return lib;
+  for (const seed of D.LIBRARY) {
+    const read: T.TitleState["read"] = {};
+    for (let n = seed.chapters[0]; n <= (seed.read ?? 0); n++)
+      read[D.chapterKey(seed, n)] = { updated_at: D.sec(now()) - 86400 };
+    const p = seed.progress;
+    lib.set(seed.title, {
+      seed,
+      state: {
+        version: 1,
+        tracked: seed.tracked ? { value: true, updated_at: D.sec(now()) - 86400 } : null,
+        progress: p
+          ? { chapter: D.chapterKey(seed, p.chapter), page: p.page, updated_at: D.sec(now() - p.agoMin * 60_000) }
+          : null,
+        read,
+        bookmarks: {},
+        reader: null,
+      },
+    });
+  }
+  return lib;
+}
+
+const library = buildLibrary();
+let auth: T.AuthStatus = {
+  signed_in: signedIn,
+  user: signedIn ? { id: "u1", nick: "kuro" } : null,
+  nick: signedIn ? "kuro" : null,
+  server: "https://mangadl.local",
+  last_sync: signedIn ? now() - 60_000 : null,
+  pending: scenario === "offline" ? 3 : 0,
+};
+// Настройки аккаунта переживают перезагрузку (как БД S1): тест «перезапуск
+// сохраняет тему». `?theme=` в адресе — для скриншотов.
+const SETTINGS_KEY = "mangadl.fake.settings";
+const urlTheme = new URLSearchParams(location.search).get("theme");
+let settings: T.SyncedSettings = {
+  theme: "dark", makeCbz: false, skipExisting: true, trackerHours: 6, adult: false, reports: true,
+  ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}"),
+  ...(urlTheme === "light" || urlTheme === "dark" ? { theme: urlTheme } : {}),
+};
+const history: Record<T.HistoryKind, T.HistoryItem[]> = {
+  search: emptyLib ? [] : ["берсерк", "магическая битва", "фрирен", "блю лок"].map((q, i) => ({ key: q, value: { q }, updated_at: now() - i * 3_600_000 })),
+  recent: emptyLib ? [] : (D.recent(now()) as unknown as T.HistoryItem[]),
+};
+let cancel = false;
+
+function chaptersOf(t: FakeTitle): T.ReaderChapter[] {
+  const out: T.ReaderChapter[] = [];
+  for (let n = t.seed.chapters[0]; n <= t.seed.chapters[1]; n++)
+    out.push({ dir: D.chapterDir(t.seed, n), key: D.chapterKey(t.seed, n), volume: t.seed.volume?.(n) ?? "", number: String(n), pages: D.pagesOf(n) });
+  return out;
+}
+
+function mustTitle(dir: string): FakeTitle {
+  const t = library.get(dir);
+  if (!t) throw `Тайтл не найден: ${dir}`;
+  return t;
+}
+
+/** merge по updated_at, как library::merge_states в ядре. */
+function mergeState(cur: T.TitleState, patch: Partial<T.TitleState>): T.TitleState {
+  const newer = <V extends { updated_at: number } | null>(a: V, b: V | undefined) =>
+    b && (!a || b.updated_at >= a.updated_at) ? b : a;
+  return {
+    ...cur,
+    tracked: newer(cur.tracked, patch.tracked),
+    progress: newer(cur.progress, patch.progress),
+    reader: newer(cur.reader, patch.reader),
+    read: { ...cur.read, ...patch.read },
+    bookmarks: { ...cur.bookmarks, ...patch.bookmarks },
+  };
+}
+
+type Handlers = { [K in Cmd]?: (a: Args<K>) => Ret<K> | Promise<Ret<K>> };
+
+const handlers: Handlers = {
+  app_bootstrap: () => ({ mode: "", devtools: true, desktop: true, sources: D.SOURCES }),
+  default_output_dir: () => D.FAKE_ROOT,
+  pick_output_dir: () => D.FAKE_ROOT,
+  set_output_root: () => null,
+
+  library_list: async () => {
+    await delay(60);
+    return [...library.values()].map((t) => ({
+      dir: t.seed.title,
+      title: t.seed.title,
+      cover_url: "",
+      cover_page: null,
+      chapters: t.seed.chapters[1] - t.seed.chapters[0] + 1,
+      adult: t.seed.adult ?? null,
+    }));
+  },
+  library_title: async ({ dir }) => {
+    await delay(40);
+    const t = mustTitle(dir);
+    return {
+      meta: { version: 1, title: t.seed.title, norm_title: t.seed.title.toLowerCase(), sources: { [t.seed.source]: t.seed.title }, cover_url: "", chapter_sources: {} },
+      state: t.state,
+      chapters: chaptersOf(t),
+    };
+  },
+  state_get: ({ dir }) => mustTitle(dir).state,
+  state_patch: ({ dir, patch }) => {
+    const t = mustTitle(dir);
+    t.state = mergeState(t.state, patch);
+    return t.state;
+  },
+  remove_bookmark: ({ dir, key }) => {
+    const t = mustTitle(dir);
+    const { [key]: _, ...rest } = t.state.bookmarks;
+    t.state = { ...t.state, bookmarks: rest };
+    return t.state;
+  },
+
+  tracker_status: () => ({ running: false, last_run: emptyLib ? null : D.sec(now() - 14 * 60_000), reports: [] }),
+  tracker_check_now: async () => {
+    await delay(800);
+    emit("tracker://done", []);
+    return [];
+  },
+  plan_restore: ({ dir }) => {
+    const f = D.feed().find((x) => x.dir === dir);
+    const n = Number(f?.chapters_label.match(/\d+/)?.[0] ?? 1);
+    return {
+      jobs: [{ source_id: f?.source_id ?? "mangalib", manga_id: dir, title: dir, cover_url: "", chapters: [{ chapter_id: String(n), volume: "", number: String(n), name: "", team: "", branch_id: null }] }],
+      errors: [],
+    };
+  },
+  tracker_feed: async () => {
+    await delay(80);
+    return emptyLib ? [] : D.feed();
+  },
+  inventory: () => (emptyLib ? [] : D.inventory(now())),
+
+  download_chapters: async ({ mangaTitle, chapters }) => {
+    cancel = false;
+    const report: T.DownloadReport = { manga_title: mangaTitle, chapters_done: 0, chapters_failed: 0, chapters_locked: 0, chapters_unreleased: 0, chapters_skipped: 0, errors: [], output_dir: mangaTitle, cancelled: false };
+    for (let c = 0; c < chapters.length; c++) {
+      const total = D.pagesOf(Number(chapters[c]?.number) || c);
+      // Первая глава стартует с середины: Главная по макету «стр. 13 / 21».
+      for (let p = c === 0 ? 13 : 0; p <= total; p++) {
+        if (cancel) return { ...report, cancelled: true };
+        emit("download://progress", { message: `Глава ${chapters[c]?.number}`, chapters_done: c, chapters_total: chapters.length, pages_done: p, pages_total: total });
+        await delay(250);
+      }
+      report.chapters_done++;
+    }
+    return report;
+  },
+  cancel_download: () => {
+    cancel = true;
+    return null;
+  },
+
+  // S1
+  auth_status: () => auth,
+  auth_login: async () => {
+    await delay(1200);
+    if (scenario === "denied") {
+      emit("auth://done", { ok: false, error: "Аккаунт не допущен — напиши администратору", needs_nick: false });
+      return null;
+    }
+    auth = { ...auth, signed_in: true, user: { id: "u1", nick: null }, last_sync: now() };
+    emit("auth://done", { ok: true, error: null, needs_nick: true });
+    return null;
+  },
+  auth_cancel: () => {
+    emit("auth://done", { ok: false, error: "вход отменён", needs_nick: false });
+    return null;
+  },
+  auth_logout: () => {
+    auth = { ...auth, signed_in: false, user: null, nick: null };
+    return null;
+  },
+  set_nick: async ({ nick }) => {
+    await delay(300);
+    if (nick.toLowerCase() === "admin") throw "этот ник уже занят";
+    if (!/^[A-Za-zА-Яа-яЁё0-9_]{3,24}$/.test(nick)) throw "3–24 символа: буквы, цифры, _";
+    auth = { ...auth, nick, user: { id: "u1", nick } };
+    return nick;
+  },
+  sync_now: async () => {
+    await delay(500);
+    if (scenario === "offline") {
+      emit("sync://done", { pulled: 0, pushed: 0, error: "offline" });
+      return null;
+    }
+    auth = { ...auth, last_sync: now(), pending: 0 };
+    emit("sync://done", { pulled: 2, pushed: 0, error: null });
+    return null;
+  },
+  settings_get: () => settings,
+  settings_patch: ({ patch }) => {
+    settings = { ...settings, ...patch };
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    return settings;
+  },
+  history_list: ({ kind }) => history[kind],
+  history_push: ({ kind, key, value }) => {
+    history[kind] = [{ key, value: value as Record<string, unknown>, updated_at: now() }, ...history[kind].filter((h) => h.key !== key)].slice(0, 50);
+    return null;
+  },
+  import_v2_scan: () => ({ titles: 42, read: 1830, bookmarks: 17, logins: 4, settings: 5 }),
+  import_v2_apply: async () => {
+    await delay(900);
+    return { titles: 42, read: 1830, bookmarks: 17, logins: 4, settings: 5 };
+  },
+  list_tokens: () => ["mangalib", "remanga"],
+  login_sources: () => ["mangalib", "remanga", "comx", "readmanga", "hentailib", "yaoilib"],
+};
+
+export const fakeAdapter: Adapter = {
+  async call(cmd, args) {
+    const h = handlers[cmd] as ((a: typeof args) => unknown) | undefined;
+    if (!h) throw `фейк: команда ${cmd} ещё не реализована`;
+    // Ответ через микрозадачу — как настоящий IPC, асинхронно.
+    await Promise.resolve();
+    return h(args) as never;
+  },
+  on(event, fn) {
+    const set = listeners.get(event) ?? new Set();
+    set.add(fn as Handler);
+    listeners.set(event, set);
+    return () => set.delete(fn as Handler);
+  },
+  has: () => true,
+};

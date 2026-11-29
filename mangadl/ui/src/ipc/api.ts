@@ -1,0 +1,92 @@
+// Единственная точка входа в IPC (спека S2 § 5). Экраны зовут только `call`/
+// `on` отсюда и хуки queries.ts — никогда invoke напрямую.
+import type * as T from "./types";
+
+/** Команда → [аргументы (camelCase, как ждёт Tauri), ответ]. */
+export interface Commands {
+  // v2
+  app_bootstrap: [void, T.Bootstrap];
+  default_output_dir: [void, string];
+  pick_output_dir: [void, string | null];
+  search_all: [{ query: string; sourceIds: string[] | null }, T.SearchResponse];
+  enrich_title: [{ title: T.AggregatedTitle }, T.EnrichResponse];
+  get_chapters: [{ sourceId: string; mangaId: string }, T.ChapterInfo[]];
+  download_chapters: [
+    {
+      sourceId: string;
+      mangaId: string;
+      mangaTitle: string;
+      cover: string | null;
+      chapters: T.ChapterInfo[];
+      outputRoot: string;
+      opts: T.JobOpts;
+      adult: boolean | null;
+    },
+    T.DownloadReport,
+  ];
+  cancel_download: [void, null];
+  library_list: [{ outputRoot: string }, T.LibraryTitle[]];
+  library_title: [{ outputRoot: string; dir: string }, T.LibraryTitleDetail];
+  reader_pages: [{ outputRoot: string; dir: string; chapterDir: string }, T.ReaderPages];
+  state_get: [{ outputRoot: string; dir: string }, T.TitleState];
+  state_patch: [{ outputRoot: string; dir: string; patch: Partial<T.TitleState> }, T.TitleState];
+  remove_bookmark: [{ outputRoot: string; dir: string; key: string }, T.TitleState];
+  tracker_check_now: [{ outputRoot: string }, T.TrackReport[]];
+  tracker_status: [void, T.TrackerStatus];
+  plan_restore: [{ outputRoot: string; dir: string }, T.RestorePlan];
+  top_get: [void, T.TopCache | null];
+  top_refresh: [void, T.TopCache];
+  list_tokens: [void, string[]];
+  save_token: [{ sourceId: string; token: string }, null];
+  clear_token: [{ sourceId: string }, null];
+  login_sources: [void, string[]];
+  open_login: [{ sourceId: string }, null];
+  // S1
+  auth_status: [void, T.AuthStatus];
+  auth_login: [void, null];
+  auth_cancel: [void, null];
+  auth_logout: [{ force: boolean }, null];
+  set_nick: [{ nick: string }, string];
+  sync_now: [void, null];
+  set_output_root: [{ outputRoot: string }, null];
+  import_v2_scan: [{ outputRoot: string; settings: object | null }, T.ImportSummary];
+  import_v2_apply: [{ outputRoot: string; settings: object | null }, T.ImportSummary];
+  import_v2_file: [{ outputRoot: string }, T.ImportSummary | null];
+  history_push: [{ kind: T.HistoryKind; key: string; value: object }, null];
+  history_list: [{ kind: T.HistoryKind }, T.HistoryItem[]];
+  settings_get: [void, T.SyncedSettings];
+  settings_patch: [{ patch: T.SyncedSettings }, T.SyncedSettings];
+  // S3/S4 — предварительные формы, есть только в фейке (§ 5.4)
+  tracker_feed: [void, T.FeedItem[]];
+  inventory: [void, T.InventoryEntry[]];
+}
+
+export interface Events {
+  "download://progress": T.DownloadProgress;
+  "tracker://done": T.TrackReport[];
+  "token://captured": string;
+  "auth://done": T.AuthDone;
+  "sync://done": T.SyncDone;
+}
+
+export type Cmd = keyof Commands;
+export type Args<K extends Cmd> = Commands[K][0];
+export type Ret<K extends Cmd> = Commands[K][1];
+
+export interface Adapter {
+  call<K extends Cmd>(cmd: K, args: Args<K>): Promise<Ret<K>>;
+  on<E extends keyof Events>(event: E, fn: (payload: Events[E]) => void): () => void;
+  /** Есть ли команда у бэкенда (для блоков S3/S4, § 5.4). */
+  has(cmd: Cmd): boolean;
+}
+
+// Фейк подключается только в режиме `--mode fake`: в прод-сборку он не попадает.
+const adapter: Adapter =
+  import.meta.env.VITE_IPC === "fake"
+    ? (await import("./fake")).fakeAdapter
+    : (await import("./tauri")).tauriAdapter;
+
+export const call = <K extends Cmd>(cmd: K, ...args: Args<K> extends void ? [] : [Args<K>]) =>
+  adapter.call(cmd, args[0] as Args<K>);
+export const on = adapter.on.bind(adapter);
+export const has = adapter.has.bind(adapter);

@@ -1,0 +1,301 @@
+// TS-зеркало Rust-DTO (спека S2 § 5.1). Поля — как их сериализует serde
+// (snake_case); аргументы команд — camelCase (так их ждёт Tauri).
+// Расхождения ловят ipc_contract.rs и прогон .exe.
+
+export type SourceStatus = "verified" | "unverified" | "stub";
+
+export interface SourceMeta {
+  id: string;
+  name: string;
+  base_url: string;
+  lang: string;
+  can_download: boolean;
+  status: SourceStatus;
+  notes: string;
+  /** Сайт целиком 18+ (D14). */
+  adult: boolean;
+}
+
+export interface Bootstrap {
+  mode: string;
+  devtools: boolean;
+  desktop: boolean;
+  sources: SourceMeta[];
+}
+
+export interface SearchResult {
+  source_id: string;
+  manga_id: string;
+  title: string;
+  alt_titles: string[];
+  url: string;
+  cover: string;
+  chapters_count: number | null;
+  extra: unknown;
+  adult?: boolean;
+}
+
+export interface SourceMatch {
+  result: SearchResult;
+  chapters_count: number | null;
+}
+
+export interface AggregatedTitle {
+  key_title: string;
+  matches: SourceMatch[];
+}
+
+export interface SourceFailure {
+  source_id: string;
+  message: string;
+}
+
+export interface SearchResponse {
+  titles: AggregatedTitle[];
+  errors: SourceFailure[];
+}
+
+export interface EnrichResponse {
+  title: AggregatedTitle;
+  errors: SourceFailure[];
+}
+
+export interface ChapterInfo {
+  chapter_id: string;
+  volume: string;
+  number: string;
+  name: string;
+  team: string;
+  branch_id: string | null;
+}
+
+export interface JobOpts {
+  make_cbz_files: boolean;
+  skip_existing: boolean;
+}
+
+export interface DownloadReport {
+  manga_title: string;
+  chapters_done: number;
+  chapters_failed: number;
+  chapters_locked: number;
+  chapters_unreleased: number;
+  chapters_skipped: number;
+  errors: string[];
+  output_dir: string;
+  cancelled: boolean;
+}
+
+export interface DownloadProgress {
+  message: string;
+  chapters_done: number;
+  chapters_total: number;
+  pages_done: number;
+  pages_total: number;
+}
+
+export interface LibraryTitle {
+  dir: string;
+  title: string;
+  cover_url: string;
+  cover_page: string | null;
+  chapters: number;
+  adult?: boolean | null;
+}
+
+export interface MangaMeta {
+  version: number;
+  title: string;
+  norm_title: string;
+  sources: Record<string, string>;
+  cover_url: string;
+  chapter_sources: Record<string, string>;
+  adult?: boolean;
+}
+
+// Все updated_at в формах v2 — unix-секунды (S1 переводит в мс на границе).
+export interface Progress {
+  chapter: string;
+  page: number;
+  updated_at: number;
+}
+export interface Bookmark {
+  chapter: string;
+  page: number;
+  note: string;
+  updated_at: number;
+}
+export interface ReaderPrefs {
+  rtl: boolean;
+  mirror: boolean;
+  mode: string;
+  updated_at: number;
+}
+
+export interface TitleState {
+  version: number;
+  tracked: { value: boolean; updated_at: number } | null;
+  progress: Progress | null;
+  read: Record<string, { updated_at: number }>;
+  bookmarks: Record<string, Bookmark>;
+  reader: ReaderPrefs | null;
+}
+
+export interface ReaderChapter {
+  dir: string;
+  key: string;
+  volume: string;
+  number: string;
+  pages: number;
+}
+
+export interface LibraryTitleDetail {
+  meta: MangaMeta | null;
+  state: TitleState;
+  chapters: ReaderChapter[];
+}
+
+export interface ReaderPages {
+  pages: string[];
+  webtoon: boolean;
+}
+
+export interface TrackReport {
+  dir: string;
+  title: string;
+  new_chapters: number;
+  downloaded: number;
+  errors: string[];
+}
+
+export interface TrackerStatus {
+  running: boolean;
+  /** unix-секунды */
+  last_run: number | null;
+  reports: TrackReport[];
+}
+
+export interface RestoreJob {
+  source_id: string;
+  manga_id: string;
+  title: string;
+  cover_url: string;
+  chapters: ChapterInfo[];
+}
+
+export interface RestorePlan {
+  jobs: RestoreJob[];
+  errors: string[];
+}
+
+export interface SiteScore {
+  rating10: number;
+  votes: number;
+  url: string;
+}
+
+export interface TopEntry {
+  title: string;
+  norm_title: string;
+  cover: string;
+  score: number;
+  votes: number;
+  sites: Record<string, SiteScore>;
+  adult?: boolean;
+}
+
+export interface TopCache {
+  version: number;
+  updated_at: number;
+  entries: TopEntry[];
+  errors: string[];
+}
+
+// ---- S1 (план S1, «Формы IPC S1») ----
+
+export interface AuthStatus {
+  signed_in: boolean;
+  user: { id: string; nick: string | null } | null;
+  nick: string | null;
+  server: string;
+  /** мс */
+  last_sync: number | null;
+  pending: number;
+}
+
+export interface AuthDone {
+  ok: boolean;
+  error: string | null;
+  needs_nick: boolean;
+}
+
+export interface SyncDone {
+  pulled: number;
+  pushed: number;
+  error: string | null;
+}
+
+export interface ImportSummary {
+  titles: number;
+  read: number;
+  bookmarks: number;
+  logins: number;
+  settings: number;
+}
+
+export type HistoryKind = "search" | "recent";
+
+export interface HistoryItem<V = Record<string, unknown>> {
+  key: string;
+  value: V;
+  /** мс */
+  updated_at: number;
+}
+
+/** Значение записи `recent`: пишет сам фронт при открытии тайтла. */
+export interface RecentValue {
+  title: string;
+  cover_url: string;
+  source_id: string;
+  manga_id: string;
+  /** Глав у лучшего источника на момент просмотра. */
+  chapters?: number;
+  adult?: boolean;
+}
+
+export interface SyncedSettings {
+  theme?: "dark" | "light";
+  makeCbz?: boolean;
+  skipExisting?: boolean;
+  trackerHours?: number;
+  adult?: boolean;
+  reports?: boolean;
+}
+
+// ---- S3/S4: формы предварительные, есть только в фейке (спека § 5.4) ----
+
+/** Новые главы от серверного трекера (S3). */
+export interface FeedItem {
+  dir: string;
+  title: string;
+  cover_url: string;
+  source_id: string;
+  /** Метка диапазона: «гл. 271–272». */
+  chapters_label: string;
+  /** Что сделало устройство по правилам автоскачки (D19). */
+  status: "downloaded" | "pending" | "notify";
+  adult?: boolean;
+}
+
+/** Где лежат главы тайтла по устройствам (S4, D22). */
+export interface InventoryEntry {
+  /** dir тайтла в библиотеке этого ПК или norm_title */
+  title_key: string;
+  device: string;
+  platform: "pc" | "phone";
+  this_device: boolean;
+  /** Отрезки номеров глав [с, по]. */
+  ranges: [number, number][];
+  /** Последний прогресс чтения на этом устройстве. */
+  progress?: { page: number; at: number };
+}
