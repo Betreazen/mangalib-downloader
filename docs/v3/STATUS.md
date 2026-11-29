@@ -16,8 +16,13 @@
 - Google OAuth client Desktop — **готов и проверен** (проект `mangadl-516216`,
   секрет в `C:/Users/ampro/.mangadl-secrets/google-oauth-desktop.json`).
   Нужен Google-email для allowlist.
-- Q-SRV-1: сервер (рекомендация S3 — tidewill), домен, кто запускает sudo
-  на tidewill, можно ли добавить блок в Caddyfile rustcraft-web.
+- Q-SRV-1 закрыт (D52): tidewill, домен `193-181-219-218.sslip.io`, sudo выдан.
+- Режим auto в окнах S1–S5 (Shift+Tab) — включить может только пользователь.
+
+## Откатить после разработки
+
+- **Временный sudo на tidewill** (выдан 2026-11-29 20:07):
+  `ssh -t tidewill 'sudo rm /etc/sudoers.d/90-mangadl-temp && sudo -k'`
 
 ## Журнал слияний в `v3`
 
