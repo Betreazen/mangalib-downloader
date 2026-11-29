@@ -58,6 +58,10 @@ mangahub/newmanga — через мост в GUI. Пометка `unverified` у
   «страница короче запрошенной» (иначе список глав обрывался на 50);
   `avg_rating` бывает строкой. Топ — `ordering=-score`: `-rating` в v2 стал
   сырым средним (наверху «10.0 при 60 голосах»).
+- **IP дата-центров**: remanga и mangabuff отвечают 403 на запросы из сети
+  GitHub Actions (с домашнего IP работают), mangadex гео-блокирует часть
+  сетей. Поэтому их нет в списке nightly, а FAIL remanga в CI-doctor не
+  считается регрессом.
 - **inkstory** (с 2026-11): `api.inkstory.net` снят с DNS, сам сайт закрыт
   DDoS-Guard + Anubis (proof-of-work; 403 на любой User-Agent). Обычным
   HTTP-клиентом не чинится — нужен headless-мост, как у newmanga. Адаптер

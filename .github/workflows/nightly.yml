@@ -15,6 +15,11 @@ permissions:
   contents: read
   issues: write
 
+# Ручной запуск, совпавший с cron, не должен завести второе issue.
+concurrency:
+  group: nightly-live
+  cancel-in-progress: false
+
 jobs:
   live:
     runs-on: ubuntu-latest
@@ -35,8 +40,9 @@ jobs:
       # Только источники, чей полный pipeline проходит из headless-CLI в
       # сети GitHub. Вне списка (их поиск всё равно гоняет doctor):
       # mangahub/newmanga — нужен headless-мост GUI; comx/readmanga — логин;
-      # hentailib — главы только с токеном; mangabuff/mangadex — блок IP
-      # дата-центров; inkstory — API за DDoS-Guard+Anubis (с 2026-11).
+      # hentailib — главы только с токеном; remanga/mangabuff/mangadex — 403
+      # или гео-блок для IP дата-центров; inkstory — API за DDoS-Guard+Anubis.
+      # timeout на сайт: зависший сайт (ретраи по 30 с) не съест весь job.
       - name: live checks
         id: live
         run: |
@@ -46,17 +52,23 @@ jobs:
             echo "| сайт | итог |"
             echo "|---|---|"
           } > summary.md
-          for pair in mangalib:берсерк remanga:берсерк senkuro:берсерк \
-                      yaoilib:наруто mangapoisk:берсерк webtoons:unordinary; do
+          for pair in mangalib:берсерк senkuro:берсерк yaoilib:наруто \
+                      mangapoisk:берсерк webtoons:unordinary; do
             id=${pair%%:*}
-            if "$cli" test-source "$id" "${pair#*:}" > "$id.json"; then
+            if timeout 300 "$cli" test-source "$id" "${pair#*:}" > "$id.json"; then
               echo "| $id | ✅ |" >> summary.md
             else
               failed="$failed $id"
-              echo "| $id | ❌ $(jq -r '.error // "не ок"' "$id.json" | cut -c1-160) |" >> summary.md
+              err=$(jq -r '(.error // "не ок")[:160] | gsub("[|\n]"; " ")' "$id.json" 2>/dev/null || true)
+              echo "| $id | ❌ ${err:-таймаут или нет отчёта} |" >> summary.md
             fi
           done
-          "$cli" doctor > doctor.txt 2>&1 || failed="$failed doctor"
+          # doctor: код 1 — упал verified-источник. remanga verified, но режет
+          # IP дата-центров (403 из GitHub) — его FAIL здесь не регресс.
+          timeout 600 "$cli" doctor > doctor.txt 2>&1 && rc=0 || rc=$?
+          if [ "$rc" -gt 1 ] || grep ' FAIL: ' doctor.txt | grep -qv '^remanga '; then
+            failed="$failed doctor"
+          fi
           { echo; echo '```'; cat doctor.txt; echo '```'; } >> summary.md
           cat summary.md >> "$GITHUB_STEP_SUMMARY"
           echo "failed=$failed" >> "$GITHUB_OUTPUT"
@@ -80,9 +92,10 @@ jobs:
             --description "Живые проверки сайтов (nightly.yml)"
           if [ -z "$num" ]; then
             gh issue create --title "$title" --label nightly-live --body-file summary.md
-          elif [ "${open#* }" != "$title" ]; then
-            gh issue edit "$num" --title "$title" --body-file summary.md
-            gh issue comment "$num" --body "Набор сломанных сайтов изменился:$FAILED — $RUN_URL"
           else
-            gh issue edit "$num" --body-file summary.md
+            # Правка issue уведомлений не шлёт; комментарий — только при смене набора.
+            gh issue edit "$num" --title "$title" --body-file summary.md
+            if [ "${open#* }" != "$title" ]; then
+              gh issue comment "$num" --body "Набор сломанных сайтов изменился:$FAILED — $RUN_URL"
+            fi
           fi
