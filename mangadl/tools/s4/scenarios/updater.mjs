@@ -1,4 +1,6 @@
 // S4: 0.0.1 находит 0.0.2 на локальном сервере и ставит её (passive).
+import { waitExit } from "../lib/proc.mjs";
+
 export default async function updater({ launch, journal }) {
   const app = await launch();
   await journal.step("Проверка находит 0.0.2", async () => {
@@ -8,6 +10,6 @@ export default async function updater({ launch, journal }) {
   });
   await journal.step("Установка в один клик: процесс уходит под установщик", async () => {
     app.invoke("update_install").catch(() => {}); // страница умирает вместе с процессом
-    await new Promise((r) => (app.proc.exitCode !== null ? r() : app.proc.once("exit", r)));
+    await waitExit(app, 120_000);
   });
 }

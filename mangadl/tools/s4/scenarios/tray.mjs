@@ -3,6 +3,8 @@ import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { DEFAULT_BIN } from "../../e2e/lib/app.mjs";
+import { alive, waitExit } from "../lib/proc.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
@@ -37,7 +39,7 @@ export default async function tray({ launch, journal }) {
   await journal.step("Крестик прячет окно, процесс жив", async () => {
     await app.invoke("tray_debug_close");
     await until(async () => !(await state()).window_visible, "окно скрыто");
-    if (app.proc.exitCode !== null) throw new Error("процесс завершился");
+    if (!(await alive(app))) throw new Error("процесс не отвечает");
   });
 
   await journal.step("«Открыть» из меню возвращает окно", async () => {
@@ -49,7 +51,7 @@ export default async function tray({ launch, journal }) {
     await app.invoke("tray_debug_close");
     await until(async () => !(await state()).window_visible, "окно скрыто");
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "mangadl-s4-second-"));
-    const second = spawn(app.proc.spawnfile, [], {
+    const second = spawn(process.env.MANGADL_E2E_BIN ?? DEFAULT_BIN, [], {
       // Свой профиль WebView2: если плагин не сработает, второй экземпляр
       // всё равно не тронет профиль пользователя.
       env: {
@@ -85,6 +87,6 @@ export default async function tray({ launch, journal }) {
     await app.invoke("tray_set", { enabled: false });
     if ((await state()).tray_visible) throw new Error("значок не скрыт");
     await app.invoke("tray_debug_close").catch(() => {});
-    await until(() => app.proc.exitCode !== null, "процесс завершился");
+    await waitExit(app, 15_000);
   });
 }
