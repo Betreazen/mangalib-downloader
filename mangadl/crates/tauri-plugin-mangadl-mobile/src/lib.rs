@@ -68,10 +68,23 @@ struct SessionValue {
 /// Сохранить сессию сервера под ключом (S1: `<server>/<user>`).
 pub fn session_save<R: Runtime>(app: &AppHandle<R>, key: &str, value: &str) -> Result<(), String> {
     #[cfg(target_os = "android")]
-    return android::call(app, "sessionSet", SessionArgs { key, value: Some(value) });
+    return android::call(
+        app,
+        "sessionSet",
+        SessionArgs {
+            key,
+            value: Some(value),
+        },
+    );
     #[cfg(not(target_os = "android"))]
     {
-        let _ = (app, SessionArgs { key, value: Some(value) });
+        let _ = (
+            app,
+            SessionArgs {
+                key,
+                value: Some(value),
+            },
+        );
         only_android()
     }
 }
