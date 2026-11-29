@@ -51,11 +51,31 @@ pub struct DownloadReport {
     /// Папка тайтла относительно корня хранилища.
     pub output_dir: String,
     pub cancelled: bool,
+    /// Тайтл уже качается другим вызовом — ничего не сделано («отложено», не ошибка).
+    /// На фронт не уходит: IPC-команда превращает это в Err.
+    #[serde(skip)]
+    pub busy: bool,
 }
 
 /// (событие, глав готово, глав всего, страниц готово, страниц всего) —
 /// как ProgressFn в service.py.
 pub type JobProgressFn<'a> = dyn Fn(&str, usize, usize, usize, usize) + Send + Sync + 'a;
+
+/// Тайтлы, которые качаются прямо сейчас (ключ — папка тайтла). Второй вызов
+/// на тот же тайтл (ручная скачка + трекер) чистил бы чужой `~part` и
+/// публиковал неполную главу. Ключ по тайтлу, а не глобальный флаг: разные
+/// тайтлы друг другу не мешают (и параллельные тесты на своих tempdir тоже).
+static ACTIVE_TITLES: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Drop-guard: тайтл освобождается при любом выходе, в т.ч. панике.
+struct TitleGuard(std::path::PathBuf);
+
+impl Drop for TitleGuard {
+    fn drop(&mut self) {
+        let mut a = ACTIVE_TITLES.lock().unwrap_or_else(|e| e.into_inner());
+        a.retain(|p| p != &self.0);
+    }
+}
 
 /// Скачивает выбранные главы источника в `Library/<Тайтл>/<Глава>/NNN.jpg`,
 /// создаёт/дополняет manga.json. Ошибка одной главы не прерывает остальные.
@@ -78,6 +98,16 @@ pub async fn download_chapters(
     // страницы (SAF-абстракция), library владеет метаданными (обычная ФС).
     let root = format!("Library/{}", safe_name(manga.title));
     report.output_dir = root.clone();
+    let _guard = {
+        let key = library.title_dir(manga.title);
+        let mut a = ACTIVE_TITLES.lock().unwrap_or_else(|e| e.into_inner());
+        if a.contains(&key) {
+            report.busy = true;
+            return report;
+        }
+        a.push(key.clone());
+        TitleGuard(key)
+    };
 
     if let Err(e) = library.ensure_title(manga.title, src.id(), manga.manga_id, manga.cover_url) {
         report.errors.push(format!("manga.json: {e}"));

@@ -225,6 +225,7 @@ static WRITE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Доступ к `Library/` на диске. Корень — `<корень вывода>/Library`.
 /// Обычная ФС на обеих платформах (Android — app external files dir).
+#[derive(Clone)]
 pub struct Library {
     root: PathBuf,
 }

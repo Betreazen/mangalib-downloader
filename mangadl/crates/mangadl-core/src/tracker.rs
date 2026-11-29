@@ -27,6 +27,8 @@ pub struct TrackReport {
     pub new_chapters: usize,
     /// Из них успешно докачано.
     pub downloaded: usize,
+    /// Тайтл сейчас качается вручную — автодокачка отложена до следующей проверки.
+    pub postponed: bool,
     pub errors: Vec<String>,
 }
 
@@ -103,6 +105,10 @@ pub async fn check_title(
                 None,
             )
             .await;
+            if dl.busy {
+                rep.postponed = true;
+                return rep;
+            }
             rep.downloaded = dl.chapters_done;
             rep.errors.extend(dl.errors);
         }
@@ -218,11 +224,27 @@ pub async fn check_all(
     let mut out = Vec::new();
     // ponytail: последовательный обход — токен-бакет всё равно ограничивает
     // темп; параллелизм по тайтлам, если библиотека станет большой.
-    for t in reader::scan(lib) {
-        let tracked = lib.read_state(&t.dir).tracked.is_some_and(|tr| tr.value);
-        if tracked {
-            out.push(check_title(make, lib, storage, &t.dir).await);
-        }
+    // spawn_blocking: скан библиотеки + чтение state.json — блокирующий I/O.
+    let scan_lib = lib.clone();
+    let tracked: Vec<String> = tokio::task::spawn_blocking(move || {
+        reader::scan(&scan_lib)
+            .into_iter()
+            .filter(|t| {
+                scan_lib
+                    .read_state(&t.dir)
+                    .tracked
+                    .is_some_and(|tr| tr.value)
+            })
+            .map(|t| t.dir)
+            .collect()
+    })
+    .await
+    .unwrap_or_else(|e| {
+        tracing::warn!(error = %e, "скан библиотеки трекером не удался");
+        Vec::new()
+    });
+    for dir in tracked {
+        out.push(check_title(make, lib, storage, &dir).await);
     }
     out
 }

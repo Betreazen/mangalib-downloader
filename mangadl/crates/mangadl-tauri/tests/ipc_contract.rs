@@ -372,6 +372,7 @@ fn tracker_and_export_shapes_match_cabinet() {
             title: "Тайтл".into(),
             new_chapters: 2,
             downloaded: 1,
+            postponed: false,
             errors: vec!["bad: сайт лежит".into()],
         }],
     };
@@ -379,7 +380,14 @@ fn tracker_and_export_shapes_match_cabinet() {
     for k in ["running", "last_run", "reports"] {
         assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
     }
-    for k in ["dir", "title", "new_chapters", "downloaded", "errors"] {
+    for k in [
+        "dir",
+        "title",
+        "new_chapters",
+        "downloaded",
+        "postponed",
+        "errors",
+    ] {
         assert!(
             keys(&v["reports"][0]).iter().any(|x| x == k),
             "нет поля {k}"

@@ -166,7 +166,7 @@ pub async fn download_chapters(
         manga_id: &manga_id,
         cover_url: cover.as_deref().unwrap_or(""),
     };
-    Ok(service::download_chapters(
+    let report = service::download_chapters(
         src.as_ref(),
         &manga,
         &chapters,
@@ -176,7 +176,12 @@ pub async fn download_chapters(
         Some(&progress),
         Some(&cancelled),
     )
-    .await)
+    .await;
+    if report.busy {
+        // Тайтл качает трекер — то же сообщение, что у DOWNLOAD_BUSY.
+        return Err("Скачка уже идёт — дождитесь её или отмените.".into());
+    }
+    Ok(report)
 }
 
 #[tauri::command]
@@ -265,7 +270,10 @@ pub async fn library_list(app: tauri::AppHandle, output_root: String) -> Vec<rea
     tracing::debug!(ipc = "library_list", "IPC-команда");
     let lib = Library::new(&output_root);
     allow_library_assets(&app, &lib);
-    reader::scan(&lib)
+    // spawn_blocking: скан большой библиотеки — секунды блокирующего I/O.
+    tauri::async_runtime::spawn_blocking(move || reader::scan(&lib))
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -278,11 +286,13 @@ pub async fn library_title(
     safe_component(&dir)?;
     let lib = Library::new(&output_root);
     allow_library_assets(&app, &lib);
-    Ok(LibraryTitleDetail {
+    tauri::async_runtime::spawn_blocking(move || LibraryTitleDetail {
         meta: lib.read_meta(&dir),
         state: lib.read_state(&dir),
         chapters: reader::chapter_list(&lib.title_dir(&dir)),
     })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -295,12 +305,16 @@ pub async fn reader_pages(
     safe_component(&dir)?;
     safe_component(&chapter_dir)?;
     let lib = Library::new(&output_root);
-    let pages = reader::chapter_pages(&lib.title_dir(&dir), &chapter_dir);
-    let webtoon = reader::detect_webtoon(&pages);
-    Ok(ReaderPages {
-        pages: pages.iter().map(|p| p.display().to_string()).collect(),
-        webtoon,
+    tauri::async_runtime::spawn_blocking(move || {
+        let pages = reader::chapter_pages(&lib.title_dir(&dir), &chapter_dir);
+        let webtoon = reader::detect_webtoon(&pages);
+        ReaderPages {
+            pages: pages.iter().map(|p| p.display().to_string()).collect(),
+            webtoon,
+        }
     })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -373,20 +387,27 @@ pub async fn tracker_check_now(
 ) -> Result<Vec<tracker::TrackReport>, String> {
     tracing::debug!(ipc = "tracker_check_now", "IPC-команда");
     {
-        let mut st = TRACKER.lock().expect("лок трекера не отравлен");
+        let mut st = TRACKER.lock().unwrap_or_else(|e| e.into_inner());
         if st.running {
             return Err("Проверка уже идёт.".into());
         }
         st.running = true;
     }
+    // Drop-guard: running снимается при любом выходе, в т.ч. панике check_all.
+    struct Running;
+    impl Drop for Running {
+        fn drop(&mut self) {
+            TRACKER.lock().unwrap_or_else(|e| e.into_inner()).running = false;
+        }
+    }
+    let _running = Running;
     let lib = Library::new(&output_root);
     let storage = FsStorage::new(&output_root);
     let toks = tokens::load_tokens();
     let make = move |id: &str| registry::create_source(id, toks.get(id).cloned());
-    // check_all не паникует (все ошибки — в отчёты), флаг running снимется.
     let reports = tracker::check_all(&make, &lib, &storage).await;
     {
-        let mut st = TRACKER.lock().expect("лок трекера не отравлен");
+        let mut st = TRACKER.lock().unwrap_or_else(|e| e.into_inner());
         st.running = false;
         st.last_run = Some(unix_now());
         st.reports = reports.clone();
