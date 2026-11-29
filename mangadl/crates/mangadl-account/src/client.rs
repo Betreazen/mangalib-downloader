@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use mangadl_sync::{
-    Alias, AuthResponse, DeviceInfo, ErrorBody, GoogleAuthRequest, Me, NickRequest, ReportItem,
-    ReportsRequest, SyncRequest, SyncResponse, PUSH_LIMIT, VERSION_HEADER,
+    Alias, AuthResponse, DeviceInfo, ErrorBody, GoogleAuthRequest, Me, NickAvailability,
+    NickRequest, ReportItem, ReportsRequest, SyncRequest, SyncResponse, PUSH_LIMIT, VERSION_HEADER,
 };
 use serde::de::DeserializeOwned;
 
@@ -153,8 +153,11 @@ impl SyncClient {
             acc.meta_set("cursor", &r.cursor.to_string())?;
             out.pushed += push.len();
             out.pulled += r.pull.len();
+            // Склейка переносит записи на новый uid и кладёт их в outbox —
+            // ещё один проход отправит их сразу, а не через 2 минуты.
+            let glued = !r.aliases.is_empty();
             out.aliases.extend(r.aliases);
-            if !r.more && push.len() < PUSH_LIMIT {
+            if !r.more && !glued && push.len() < PUSH_LIMIT {
                 break;
             }
         }
@@ -200,6 +203,17 @@ impl SyncClient {
     pub async fn me(&self) -> Result<Me, AccountError> {
         let resp = self
             .req(reqwest::Method::GET, "/v1/me")
+            .send()
+            .await
+            .map_err(http_err)?;
+        parse(resp).await
+    }
+
+    /// Свободен ли ник (онбординг, проверка на лету).
+    pub async fn nick_available(&self, nick: &str) -> Result<NickAvailability, AccountError> {
+        let resp = self
+            .req(reqwest::Method::GET, "/v1/nick/available")
+            .query(&[("nick", nick)])
             .send()
             .await
             .map_err(http_err)?;

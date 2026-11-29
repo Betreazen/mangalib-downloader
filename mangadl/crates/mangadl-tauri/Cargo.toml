@@ -36,8 +36,16 @@ async-trait = "0.1.92"
 base64 = "0.22"
 directories = "6.0.0"
 mangadl-core = { path = "../mangadl-core" }
-# oneshot/timeout для headless-моста (tauri и так тянет tokio).
-tokio = { version = "1.53.0", features = ["sync", "time"] }
+# v3 (S1): аккаунт, протокол синка, вход через Google (loopback + PKCE).
+mangadl-account = { path = "../mangadl-account" }
+mangadl-sync = { path = "../mangadl-sync" }
+sha2 = "0.10"
+rand = "0.9"
+url = "2"
+uuid = { version = "1", features = ["v7"] }
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls", "json", "form"] }
+# oneshot/timeout для headless-моста; net/io-util — loopback-приём кода OAuth.
+tokio = { version = "1.53.0", features = ["sync", "time", "net", "io-util", "macros"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # protocol-asset: страницы читалки грузятся через convertFileSrc (Ф2).
@@ -46,6 +54,16 @@ tauri-plugin-dialog = "2"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
+# Сессия сервера — в Windows Credential Manager (спека S1 §7.6).
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+# Системный браузер для входа через Google (во встроенном webview Google режет OAuth).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-opener = "2"
+
 [dev-dependencies]
 # Формы IPC S1 (mangadl_sync::ipc) закреплены в tests/ipc_contract.rs.
-mangadl-sync = { path = "../mangadl-sync" }
+wiremock = "0.6"
+tempfile = "3"
+tokio = { version = "1.53.0", features = ["macros", "rt-multi-thread"] }

@@ -497,11 +497,12 @@ fn s1_shapes_match_frontend() {
         server: "http://x".into(),
         last_sync: Some(1),
         pending: 2,
+        email: Some("k@x.io".into()),
     };
     assert_eq!(
         serde_json::to_value(&st).unwrap(),
         json!({"signed_in": true, "user": {"id": "u", "nick": null}, "nick": null,
-               "server": "http://x", "last_sync": 1, "pending": 2})
+               "server": "http://x", "last_sync": 1, "pending": 2, "email": "k@x.io"})
     );
     let done = SyncDone {
         pulled: 1,
@@ -523,7 +524,8 @@ fn s1_shapes_match_frontend() {
     );
     assert_eq!(
         serde_json::to_value(V2Summary::default()).unwrap(),
-        json!({"titles": 0, "read": 0, "bookmarks": 0, "logins": 0, "settings": 0})
+        json!({"titles": 0, "read": 0, "bookmarks": 0, "logins": 0, "settings": 0,
+               "tracked": 0, "sites": [], "path": "", "last_used_ms": null})
     );
     let h = HistoryItem {
         key: "k".into(),
@@ -536,5 +538,51 @@ fn s1_shapes_match_frontend() {
     );
     let k: HistoryKind = serde_json::from_str("\"recent\"").unwrap();
     assert_eq!(k, HistoryKind::Recent);
+    assert_eq!(
+        serde_json::to_value(NickCheck {
+            available: false,
+            error: Some("этот ник уже занят".into()),
+        })
+        .unwrap(),
+        json!({"available": false, "error": "этот ник уже занят"})
+    );
+    let ts = TokenSource {
+        source_id: "mangalib".into(),
+        origin: TokenOrigin::Master,
+    };
+    assert_eq!(
+        serde_json::to_value(ts).unwrap(),
+        json!({"source_id": "mangalib", "origin": "master"})
+    );
+    assert_eq!(
+        serde_json::to_value(TokenOrigin::None).unwrap(),
+        json!("none")
+    );
     assert_eq!(ERR_NOT_SIGNED_IN, "not_signed_in");
+}
+
+/// Имена команд S1 — те, по которым S2 строит фейк (таблица в плане S1).
+#[test]
+fn s1_commands_are_registered() {
+    let want = [
+        "auth_status",
+        "auth_login",
+        "auth_cancel",
+        "auth_logout",
+        "set_nick",
+        "nick_check",
+        "sync_now",
+        "set_output_root",
+        "import_v2_scan",
+        "import_v2_apply",
+        "import_v2_file",
+        "history_push",
+        "history_list",
+        "history_remove",
+        "history_clear",
+        "settings_get",
+        "settings_patch",
+        "token_sources",
+    ];
+    assert_eq!(mangadl_tauri_lib::S1_COMMANDS, want);
 }

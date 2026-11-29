@@ -24,14 +24,33 @@ fn synced(settings: Option<&Value>) -> Vec<(String, Value)> {
         .unwrap_or_default()
 }
 
-fn summary(entries: &[ExportEntry], logins: usize, settings: usize) -> V2Summary {
+/// Счётчики по тайтлам; логины, сайты и даты дописывает вызывающий.
+fn summary(entries: &[ExportEntry], lib: &Library) -> V2Summary {
     V2Summary {
         titles: entries.len(),
         read: entries.iter().map(|e| e.state.read.len()).sum(),
         bookmarks: entries.iter().map(|e| e.state.bookmarks.len()).sum(),
-        logins,
-        settings,
+        tracked: entries
+            .iter()
+            .filter(|e| e.state.tracked.as_ref().is_some_and(|t| t.value))
+            .count(),
+        path: lib.root().display().to_string(),
+        ..V2Summary::default()
     }
+}
+
+/// Последний запуск v2: самый свежий state.json в Library/ или tokens.json.
+fn last_used_ms(lib: &Library, tokens_path: &Path) -> Option<i64> {
+    let states = std::fs::read_dir(lib.root())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path().join(mangadl_core::library::STATE_FILE));
+    states
+        .chain(std::iter::once(tokens_path.to_path_buf()))
+        .map(|p| mtime_ms(&p))
+        .filter(|&t| t > 0)
+        .max()
 }
 
 /// Сводка для онбординга. Пишет только uid в manga.json тайтлов v2 (то же
@@ -41,8 +60,16 @@ pub fn scan(lib: &Library, tokens_path: &Path, settings: Option<&Value>) -> V2Su
         tracing::warn!(error = %e, "uid для тайтлов v2 не выданы");
     }
     let file = lib.export();
-    let logins = mangadl_core::tokens::load_tokens_from(tokens_path).len();
-    summary(&file.titles, logins, synced(settings).len())
+    let tokens = mangadl_core::tokens::load_tokens_from(tokens_path);
+    let mut sites: Vec<String> = tokens.into_keys().collect();
+    sites.sort();
+    V2Summary {
+        logins: sites.len(),
+        sites,
+        settings: synced(settings).len(),
+        last_used_ms: last_used_ms(lib, tokens_path),
+        ..summary(&file.titles, lib)
+    }
 }
 
 fn rec(acc: &Account, kind: Kind, scope: &str, key: &str, value: Value, t: i64) -> Record {
@@ -95,7 +122,15 @@ pub fn apply(
     for (k, v) in &st {
         acc.merge_in(&rec(acc, Kind::Setting, "", k, v.clone(), 0), true)?;
     }
-    Ok(summary(&file.titles, tokens.len(), st.len()))
+    let mut sites: Vec<String> = tokens.into_keys().collect();
+    sites.sort();
+    Ok(V2Summary {
+        logins: sites.len(),
+        sites,
+        settings: st.len(),
+        last_used_ms: last_used_ms(lib, tokens_path),
+        ..summary(&file.titles, lib)
+    })
 }
 
 /// Старый файл экспорта `mangadl-state.json`: тайтлы заводятся заглушками в
@@ -120,5 +155,5 @@ pub fn apply_export_file(
         }
     }
     put_entries(acc, &entries)?;
-    Ok(summary(&entries, 0, 0))
+    Ok(summary(&entries, lib))
 }

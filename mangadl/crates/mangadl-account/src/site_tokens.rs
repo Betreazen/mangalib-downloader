@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
+use mangadl_sync::ipc::TokenOrigin;
 use mangadl_sync::Kind;
 use serde_json::json;
 
@@ -39,6 +40,22 @@ impl Account {
     pub fn set_master(&self, m: &BTreeMap<String, String>) -> Result<(), AccountError> {
         let s = serde_json::to_string(m).unwrap_or_default();
         self.meta_set("master", &s)
+    }
+
+    /// Откуда токен сайта (D43): личный вход, мастер или нужен вход.
+    pub fn token_origin(&self, source: &str) -> Result<TokenOrigin, AccountError> {
+        if self.personal()?.contains_key(source) {
+            return Ok(TokenOrigin::Personal);
+        }
+        let master: HashMap<String, String> = self
+            .meta_get("master")?
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+        Ok(if master.contains_key(source) {
+            TokenOrigin::Master
+        } else {
+            TokenOrigin::None
+        })
     }
 
     /// Эффективный токен: личный, иначе мастер.
@@ -86,5 +103,9 @@ mod tests {
         a.clear_site_token("mangalib").unwrap();
         assert_eq!(a.effective_tokens().unwrap()["mangalib"], "M");
         assert!(a.site_token_ids().unwrap().is_empty());
+        assert_eq!(a.token_origin("mangalib").unwrap(), TokenOrigin::Master);
+        a.save_site_token("remanga", "мой").unwrap();
+        assert_eq!(a.token_origin("remanga").unwrap(), TokenOrigin::Personal);
+        assert_eq!(a.token_origin("comx").unwrap(), TokenOrigin::None);
     }
 }

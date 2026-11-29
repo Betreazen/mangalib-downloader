@@ -69,6 +69,17 @@ pub struct NickRequest {
     pub nick: String,
 }
 
+/// `GET /v1/nick/available?nick=` → свободен ли ник (свой текущий — свободен).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NickAvailability {
+    pub available: bool,
+    /// `bad_nick` (правила D20) или `nick_taken`.
+    pub reason: Option<String>,
+}
+
+/// Текст правил ника для человека (сервер и клиент говорят одинаково).
+pub const NICK_RULES: &str = "ник: 3–24 символа, буквы, цифры и _";
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct SyncRequest {
     pub cursor: i64,

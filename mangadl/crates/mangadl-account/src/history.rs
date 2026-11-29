@@ -35,6 +35,21 @@ impl Account {
         Ok(())
     }
 
+    /// «×» у недавнего запроса или «недавно смотрел» (D18): tombstone.
+    pub fn history_remove(&self, kind: HistoryKind, key: &str) -> Result<(), AccountError> {
+        self.put_local(kind_of(kind), "", key, None)?;
+        Ok(())
+    }
+
+    /// «Очистить»: tombstones на все живые записи вида.
+    pub fn history_clear(&self, kind: HistoryKind) -> Result<usize, AccountError> {
+        let items = self.history_list(kind)?;
+        for it in &items {
+            self.put_local(kind_of(kind), "", &it.key, None)?;
+        }
+        Ok(items.len())
+    }
+
     /// Живые записи истории, новые сначала.
     pub fn history_list(&self, kind: HistoryKind) -> Result<Vec<HistoryItem>, AccountError> {
         let mut items: Vec<HistoryItem> = self
@@ -74,5 +89,9 @@ mod tests {
         a.history_push(HistoryKind::Search, "q10", serde_json::json!({"q": 10}))
             .unwrap();
         assert_eq!(a.history_list(HistoryKind::Search).unwrap()[0].key, "q10");
+        a.history_remove(HistoryKind::Search, "q10").unwrap();
+        assert_eq!(a.history_list(HistoryKind::Search).unwrap().len(), 49);
+        assert_eq!(a.history_clear(HistoryKind::Search).unwrap(), 49);
+        assert!(a.history_list(HistoryKind::Search).unwrap().is_empty());
     }
 }

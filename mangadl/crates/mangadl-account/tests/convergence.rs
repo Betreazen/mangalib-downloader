@@ -80,6 +80,11 @@ async fn title_downloaded_on_two_devices_from_different_sites_becomes_one_uid() 
     p.ca.sync(&p.a).await.unwrap();
     let out = p.cb.sync(&p.b).await.unwrap();
     assert_eq!(out.aliases.len(), 1, "сервер склеил тайтлы");
+    assert_eq!(
+        p.b.pending().unwrap(),
+        0,
+        "перенесённое по алиасу отправлено тем же синком"
+    );
     p.ca.sync(&p.a).await.unwrap();
     p.cb.sync(&p.b).await.unwrap();
     assert_eq!(p.a.all_records().unwrap(), p.b.all_records().unwrap());

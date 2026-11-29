@@ -29,6 +29,12 @@ fn scan_counts_and_apply_is_idempotent() {
         (s.titles, s.read, s.bookmarks, s.logins, s.settings),
         (1, 2, 1, 1, 1)
     );
+    assert_eq!(
+        (s.tracked, s.sites.clone()),
+        (1, vec!["mangalib".to_string()])
+    );
+    assert!(s.path.ends_with("Library"), "путь библиотеки: {}", s.path);
+    assert!(s.last_used_ms.is_some_and(|t| t > 0), "последний запуск v2");
     let acc = Account::open(&tmp.path().join("acc"), "dev").unwrap();
     import_v2::apply(&acc, &lib, &tokens, Some(&settings)).unwrap();
     let before = acc.all_records().unwrap();
