@@ -69,6 +69,7 @@ fn manga<'a>(title: &'a str) -> MangaRef<'a> {
         title,
         manga_id: "id",
         cover_url: "https://c/cover.jpg",
+        adult: None,
     }
 }
 

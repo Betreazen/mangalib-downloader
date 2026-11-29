@@ -67,6 +67,7 @@ async fn concurrent_download_of_same_title_is_rejected_as_busy() {
         title: "Тайтл",
         manga_id: "id",
         cover_url: "",
+        adult: None,
     };
     let ch = [ChapterInfo {
         chapter_id: "1".into(),

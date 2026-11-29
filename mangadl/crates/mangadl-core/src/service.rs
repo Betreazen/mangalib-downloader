@@ -36,6 +36,8 @@ pub struct MangaRef<'a> {
     pub title: &'a str,
     pub manga_id: &'a str,
     pub cover_url: &'a str,
+    /// Метка 18+ совпадения (D14) — уходит в manga.json.
+    pub adult: Option<bool>,
 }
 
 /// Итог скачки — порт DownloadReport из service.py.
@@ -114,7 +116,13 @@ pub async fn download_chapters(
         TitleGuard(key)
     };
 
-    if let Err(e) = library.ensure_title(manga.title, src.id(), manga.manga_id, manga.cover_url) {
+    if let Err(e) = library.ensure_title(
+        manga.title,
+        src.id(),
+        manga.manga_id,
+        manga.cover_url,
+        manga.adult,
+    ) {
         report.errors.push(format!("manga.json: {e}"));
         return report; // библиотека недоступна на запись — качать некуда
     }

@@ -20,6 +20,8 @@ fn remanga_parses_search_fixture() {
     assert_eq!(first.url, "https://remanga.org/manga/berserk_of_gluttony_");
     assert!(first.cover.starts_with("https://remanga.org/media/"));
     assert_eq!(first.chapters_count, Some(91));
+    // is_erotic/is_yaoi = false у всех в фикстуре → метка известна и «нет».
+    assert_eq!(first.adult, Some(false));
     // limit срезает хвост.
     assert_eq!(remanga::parse_search(raw, 3).expect("разобран").len(), 3);
 }

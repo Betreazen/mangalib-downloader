@@ -84,7 +84,7 @@ async fn png_server() -> MockServer {
 /// Тайтл: manga.json c источниками, скачанная глава 1, тумблер tracked.
 fn setup_title(lib: &Library, title: &str, sources: &[(&str, &str)], tracked: bool) {
     for (sid, mid) in sources {
-        lib.ensure_title(title, sid, mid, "").unwrap();
+        lib.ensure_title(title, sid, mid, "", None).unwrap();
     }
     let ch = lib.title_dir(title).join("Том 1 Глава 1");
     std::fs::create_dir_all(&ch).unwrap();
