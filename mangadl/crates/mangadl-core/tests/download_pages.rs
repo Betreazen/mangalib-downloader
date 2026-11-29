@@ -97,7 +97,7 @@ async fn downloads_pages_with_headers_and_packs_cbz() {
     let cbz = std::fs::File::open(tmp.path().join("Глава 1.cbz")).unwrap();
     let mut archive = zip::ZipArchive::new(cbz).unwrap();
     let names: Vec<String> = (0..archive.len())
-        .map(|i| archive.by_index(i).unwrap().name().to_string())
+        .map(|i| archive.by_index(i).unwrap().name().unwrap().into_owned())
         .collect();
     assert_eq!(names, vec!["001.png", "002.jpg"]);
 }

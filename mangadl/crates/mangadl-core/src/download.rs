@@ -108,7 +108,7 @@ pub(crate) fn unzip_images(data: &[u8]) -> Result<Vec<Vec<u8>>, SourceError> {
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(data))
         .map_err(|e| SourceError::Io(std::io::Error::other(e.to_string())))?;
     let mut names: Vec<String> = (0..zip.len())
-        .filter_map(|i| zip.by_index(i).ok().map(|f| f.name().to_string()))
+        .filter_map(|i| Some(zip.by_index(i).ok()?.name().ok()?.into_owned()))
         .filter(|n| is_image_name(n))
         .collect();
     names.sort();

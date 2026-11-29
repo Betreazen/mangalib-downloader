@@ -125,7 +125,7 @@ mod tests {
 
         let mut archive = zip::ZipArchive::new(File::open(&cbz).unwrap()).unwrap();
         let names: Vec<String> = (0..archive.len())
-            .map(|i| archive.by_index(i).unwrap().name().to_string())
+            .map(|i| archive.by_index(i).unwrap().name().unwrap().into_owned())
             .collect();
         assert_eq!(names, vec!["001.jpg", "002.png"]);
     }
