@@ -34,7 +34,10 @@ async function chips(item) {
  * Поиск → тайтл → «Скачать всё» → ждать итог в панели загрузок. `nth` — какой
  * это по счёту завершённый джоб в сессии (свежий сверху). → числа отчёта.
  */
-export async function downloadAll(app, { query = "тестовая", title = MOCK_TITLE, nth = 1 } = {}) {
+export async function downloadAll(app, { query = "тестовая", title = MOCK_TITLE, nth = 1, timeout } = {}) {
+  // Эмулятор: туннель adb reverse изредка «глотает» запрос — ядро рвёт его по
+  // read/connect-таймауту (30 с) и повторяет. Ждём с запасом на один ретрай (S5).
+  timeout ??= app.platform === "android" ? 180_000 : 60_000;
   await go(app, /Поиск/);
   const field = app.page.getByLabel("Найти мангу");
   await field.fill(query);
@@ -46,7 +49,7 @@ export async function downloadAll(app, { query = "тестовая", title = MOC
   await all.click();
   const sheet = app.page.getByRole("dialog", { name: "Загрузки" });
   const done = sheet.getByRole("region", { name: "Готово за сессию" }).locator(":scope > ul > li");
-  await done.nth(nth - 1).waitFor({ timeout: 60_000 });
+  await done.nth(nth - 1).waitFor({ timeout });
   const r = await chips(done.first());
   if (/ошибка/.test(r.text)) throw new Error(`джоб с ошибкой: ${r.text}`);
   await sheet.getByRole("button", { name: "Закрыть" }).click();

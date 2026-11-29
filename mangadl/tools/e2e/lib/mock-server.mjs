@@ -70,14 +70,16 @@ export async function startMockServer({ port = 0, catalog = DEFAULT_CATALOG } = 
   const hits = [];
   let base = "";
   const json = (res, code, body) => {
-    res.writeHead(code, { "content-type": "application/json; charset=utf-8" });
+    res.writeHead(code, { "content-type": "application/json; charset=utf-8", connection: "close" });
     res.end(JSON.stringify(body));
   };
   const findTitle = (id) => catalog.titles.find((t) => t.id === id);
   const chapterId = (ch) => `c${ch.number}`;
 
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url, base);
+    // Ссылки строим от адреса, по которому пришли: эмулятор ходит через 10.0.2.2.
+    const origin = req.headers.host ? `http://${req.headers.host}` : base;
+    const url = new URL(req.url, origin);
     const seg = url.pathname.split("/").filter(Boolean).map(decodeURIComponent);
     hits.push(url.pathname + url.search);
 
@@ -94,8 +96,8 @@ export async function startMockServer({ port = 0, catalog = DEFAULT_CATALOG } = 
           manga_id: t.id,
           title: t.title,
           alt_titles: t.alt_titles ?? [],
-          url: `${base}/title/${t.id}`,
-          cover: `${base}/img/cover/${t.id}.png`,
+          url: `${origin}/title/${t.id}`,
+          cover: `${origin}/img/cover/${t.id}.png`,
           chapters_count: null,
           adult: t.adult ?? null,
           extra: null,
@@ -127,14 +129,14 @@ export async function startMockServer({ port = 0, catalog = DEFAULT_CATALOG } = 
         200,
         Array.from({ length: ch.pages }, (_, i) => ({
           index: i + 1,
-          url: `${base}/img/page/${t.id}/${ch.number}/${i + 1}.png`,
+          url: `${origin}/img/page/${t.id}/${ch.number}/${i + 1}.png`,
           headers: {},
         })),
       );
     }
     if (seg[0] === "img") {
       const n = Number(seg.at(-1).replace(".png", "")) || 0;
-      res.writeHead(200, { "content-type": "image/png" });
+      res.writeHead(200, { "content-type": "image/png", connection: "close" });
       return res.end(png(seg[1] === "cover" ? 300 : 600, seg[1] === "cover" ? 420 : 860, PALETTE[n % 4]));
     }
     json(res, 404, { error: "нет такого пути", path: url.pathname });

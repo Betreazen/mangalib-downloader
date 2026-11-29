@@ -63,7 +63,7 @@ mangadl/
                           src/screens (Главная, Поиск, Тайтл, Читалка, Моё, Топ-100,
                           Онбординг, Настройки, QA), e2e/ (Playwright, compare.mjs)
   tools/e2e/              E2E-стенд .exe (CDP + Playwright, mock-сайт; README)
-  tools/s4/               E2E S4: трей, автозапуск, тосты, обновление (README)
+  (сценарии S4 — трей, тосты, обновление — тоже в tools/e2e)
   scripts/release.ps1     подписанный релиз + latest.json (docs/RELEASE.md)
 docs/                     ARCHITECTURE, SITES, ANDROID-BUILD, AVIF-BUILD,
                           perf-log (журнал оптимизаций)
@@ -154,7 +154,7 @@ emulator -avd mangadl                       # эмулятор Pixel 6 / Android
 - **Тосты Windows молча теряются,** если exe не установлен и лежит не в
   `targetdebug|release` (`targete2e`, свой `CARGO_TARGET_DIR`): плагин
   ставит AUMID = identifier, а ярлыка «Пуск» с ним нет. Проверять тосты
-  только на установленной сборке (`tools/s4/installed-e2e.ps1`).
+  только на установленной сборке (`tools/e2e/installed-e2e.ps1`).
 - Под `MANGADL_HOME` (стенд E2E) `single-instance` выключен (стенд запускает
   несколько «устройств»; включает `MANGADL_SINGLE_INSTANCE=1`), а автозапуск
   пишет значение «MangaDL E2E», чтобы не задеть настоящую установку.

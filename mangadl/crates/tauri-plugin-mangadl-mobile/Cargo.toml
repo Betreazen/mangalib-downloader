@@ -1,0 +1,18 @@
+# Мобильный плагин MangaDL (спека S5 § 3): Kotlin-часть живёт в android/
+# этого крейта, а не в gen/android (тот пересоздаётся `cargo tauri android init`).
+# На desktop команды отвечают заглушками — фронт зовёт их без cfg.
+[package]
+name = "tauri-plugin-mangadl-mobile"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# links — по нему tauri-build приложения находит android/ и подключает в Gradle.
+links = "tauri-plugin-mangadl-mobile"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tauri = "2"
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
