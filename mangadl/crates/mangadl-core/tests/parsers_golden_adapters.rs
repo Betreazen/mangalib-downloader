@@ -47,6 +47,8 @@ fn remanga_parses_chapters_page_fixture() {
     assert_eq!((first.volume.as_str(), first.number.as_str()), ("10", "66"));
     assert_eq!(first.team, "ReBots");
     assert_eq!(first.branch_id.as_deref(), Some("84"));
+    // В фикстуре is_paid=false у всех 50 — платных нет.
+    assert!(chapters.iter().all(|c| !c.paid));
 }
 
 #[test]

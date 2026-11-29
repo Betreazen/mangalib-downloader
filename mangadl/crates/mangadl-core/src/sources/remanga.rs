@@ -203,6 +203,9 @@ pub fn parse_chapters_page(
             name: str_or_empty(ch.get("name")).trim().to_string(),
             team: team.into(),
             branch_id: Some(branch_id.to_string()),
+            // Платная, если не куплена этим аккаунтом (купленная качается).
+            paid: ch.get("is_paid").and_then(Value::as_bool) == Some(true)
+                && ch.get("is_bought").and_then(Value::as_bool) != Some(true),
         })
         .collect();
     Ok((chapters, has_next(&v)))
@@ -382,6 +385,19 @@ impl MangaSource for ReMangaSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paid_unless_bought() {
+        let raw = r#"{"results":[
+            {"id":1,"tome":1,"chapter":"5","is_paid":true,"is_bought":false},
+            {"id":2,"tome":1,"chapter":"6","is_paid":true,"is_bought":true},
+            {"id":3,"tome":1,"chapter":"7"}],"next":null}"#;
+        let (ch, _) = parse_chapters_page(raw, "T", 1).expect("разобрано");
+        assert_eq!(
+            ch.iter().map(|c| c.paid).collect::<Vec<_>>(),
+            [true, false, false]
+        );
+    }
 
     #[test]
     fn adult_from_erotic_or_yaoi_flags() {
