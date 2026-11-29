@@ -42,8 +42,9 @@ pub struct AccountHub {
     pub login_cancel: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     /// Папка вывода от фронта (`set_output_root`): переписать uid по алиасам.
     pub output_root: Mutex<Option<String>>,
-    // S3: место для приёмника SSE (mangadl-account/src/events.rs) — поле
-    // с JoinHandle задачи подписки; стартует там же, где spawn_loop.
+    /// Будит задачу SSE (S3) при смене аккаунта; единственный ждущий —
+    /// `spawn_events`, поэтому notify_one (разрешение не теряется).
+    events_wake: Notify,
 }
 
 static HUB: LazyLock<AccountHub> = LazyLock::new(AccountHub::default);
@@ -108,6 +109,7 @@ impl AccountHub {
     pub fn set(&self, a: Option<Arc<Active>>) {
         *self.active.write().unwrap_or_else(|p| p.into_inner()) = a;
         self.wake.notify_one();
+        self.events_wake.notify_one();
     }
 
     /// Локальное изменение: синк через 2 с тишины (D16).
@@ -280,6 +282,7 @@ pub fn spawn_loop(app: tauri::AppHandle) {
                 let done = match sync_once(&a).await {
                     Ok(d) => {
                         backoff = Duration::ZERO;
+                        emit_tracker_hints(&app, &a);
                         d
                     }
                     Err(e) => {
@@ -299,6 +302,49 @@ pub fn spawn_loop(app: tauri::AppHandle) {
                 _ = tokio::time::sleep(wait) => {}
                 _ = hub.wake.notified() => {}
                 _ = async { hub.changed.notified().await; tokio::time::sleep(DEBOUNCE).await } => {}
+            }
+        }
+    });
+}
+
+/// Подсказки серверного трекера после синка (S3 §6.2) → событие
+/// `tracker://hints` (`[{uid, source_id, manga_id, new}]`). Решение
+/// «качать или уведомить» (`autodl::decide`) и уведомление — S4.
+fn emit_tracker_hints(app: &tauri::AppHandle, a: &Active) {
+    use tauri::Emitter;
+    match mangadl_account::tracker_hints::take_hints(&a.account) {
+        Ok(h) if !h.is_empty() => {
+            tracing::info!(count = h.len(), "трекер сервера: новые главы");
+            let _ = app.emit("tracker://hints", h);
+        }
+        Ok(_) => {}
+        Err(e) => tracing::warn!(error = %e, "подсказки трекера не прочитаны"),
+    }
+}
+
+/// Приёмник SSE (S3 §6.1): пока есть вход — поток `/v1/events` активного
+/// аккаунта; событие «есть новое» → внеочередной синк. Смена аккаунта
+/// перезапускает подписку; 401/426 — ждать следующей смены.
+pub fn spawn_events() {
+    use mangadl_account::events::{cursor_of, listen, Signal};
+    tauri::async_runtime::spawn(async move {
+        let hub = hub();
+        loop {
+            let Some(a) = hub.active() else {
+                hub.events_wake.notified().await;
+                continue;
+            };
+            let on = |s: Signal| {
+                if s == Signal::Remote {
+                    hub.sync_soon();
+                }
+            };
+            tokio::select! {
+                stop = listen(&a.client, || cursor_of(&a.account), on) => {
+                    tracing::info!(?stop, "SSE: подписка остановлена");
+                    hub.events_wake.notified().await;
+                }
+                _ = hub.events_wake.notified() => {}
             }
         }
     });

@@ -19,6 +19,8 @@ serde_json = "1"
 thiserror = "2.0.18"
 tracing = "0.1.44"
 chrono = "0.4.45"
+# Пауза переподключения приёмника SSE (events.rs).
+tokio = { version = "1.53.0", features = ["time"] }
 
 [dev-dependencies]
 mangadl-server = { path = "../mangadl-server", features = ["testkit"] }

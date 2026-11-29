@@ -17,9 +17,11 @@ const CLOCK_TOLERANCE_MS: i64 = 2 * 60 * 1000;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct SyncClient {
-    base: String,
-    session: String,
-    version: String,
+    // pub(crate): приёмнику SSE (events.rs, S3) нужен свой HTTP-клиент без
+    // общего таймаута, но с тем же адресом, сессией и версией.
+    pub(crate) base: String,
+    pub(crate) session: String,
+    pub(crate) version: String,
     http: reqwest::Client,
 }
 
