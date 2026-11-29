@@ -23,7 +23,7 @@
 
 - **Временный sudo на tidewill** (выдан 2026-11-29 20:07):
   `ssh -t tidewill 'sudo rm /etc/sudoers.d/90-mangadl-temp && sudo -k'`
-  Постоянно (разрешил пользователь 2026-11-30 00:42, остаётся после отката): `/etc/sudoers.d/91-mangadl-status` → только root-обёртка `/usr/local/sbin/mangadl-status` (чтение: admin tracker/health/users, journalctl --no-pager). Удалить: `sudo rm /etc/sudoers.d/91-mangadl-status /usr/local/sbin/mangadl-status`
+  Постоянно (поставил пользователь 2026-11-30 00:48, проверено; остаётся после отката): `/etc/sudoers.d/91-mangadl-status` → только root-обёртка `/usr/local/sbin/mangadl-status` (чтение: admin tracker/health/users, journalctl --no-pager). Удалить: `sudo rm /etc/sudoers.d/91-mangadl-status /usr/local/sbin/mangadl-status`
 
 ## Журнал слияний в `v3`
 
