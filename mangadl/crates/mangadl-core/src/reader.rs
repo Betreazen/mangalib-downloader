@@ -38,15 +38,25 @@ pub struct ReaderChapter {
 fn is_image(p: &Path) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
-        .is_some_and(|e| IMAGE_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+        .is_some_and(|e| IMAGE_EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
+}
+
+/// Тип записи из самого листинга: на Windows метаданные приходят вместе с
+/// read_dir, а `path.is_file()/is_dir()` — отдельный stat на КАЖДЫЙ файл.
+/// Симлинки не разыменовываются (страницы пишутся обычными файлами).
+fn is_kind(e: &std::fs::DirEntry, dir: bool) -> bool {
+    e.file_type()
+        .is_ok_and(|t| if dir { t.is_dir() } else { t.is_file() })
 }
 
 /// Картинки папки по алфавиту имён (страницы пишутся как NNN.jpg).
 fn image_files(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|rd| {
-            rd.filter_map(|e| e.ok().map(|e| e.path()))
-                .filter(|p| p.is_file() && is_image(p))
+            rd.filter_map(Result::ok)
+                .filter(|e| is_kind(e, false))
+                .map(|e| e.path())
+                .filter(|p| is_image(p))
                 .collect()
         })
         .unwrap_or_default();
@@ -84,10 +94,10 @@ pub fn scan(lib: &Library) -> Vec<LibraryTitle> {
     };
     let mut out = Vec::new();
     for e in rd.filter_map(Result::ok) {
-        let path = e.path();
-        if !path.is_dir() {
+        if !is_kind(&e, true) {
             continue;
         }
+        let path = e.path();
         let dir = e.file_name().to_string_lossy().into_owned();
         let chapters = chapter_list(&path);
         let meta: Option<MangaMeta> = lib.read_meta(&dir);
@@ -120,10 +130,10 @@ pub fn chapter_list(title_dir: &Path) -> Vec<ReaderChapter> {
     };
     let mut out = Vec::new();
     for e in rd.filter_map(Result::ok) {
-        let path = e.path();
-        if !path.is_dir() {
+        if !is_kind(&e, true) {
             continue;
         }
+        let path = e.path();
         let dir = e.file_name().to_string_lossy().into_owned();
         // Стейджинг прерванной скачки — не глава (см. storage::PART_SUFFIX).
         if dir.ends_with(crate::storage::PART_SUFFIX) {
