@@ -85,9 +85,17 @@ Redirect URI настраивать не нужно: Desktop-клиент сам
 
 ## 7. Позже: Android (S5)
 
-Для Android понадобится отдельный client типа **Android**: package name
-`dev.mangadl.app` и SHA-1 ключа подписи APK. Его создадим, когда дойдём до
-S5. Проект, экран согласия и список test users будут общими.
+Вход на телефоне идёт через Credential Manager (D48), ему нужны ещё два
+client в том же проекте. Создадим их, когда дойдём до S5:
+
+- **Web application** (имя `MangaDL Web`, redirect URI не нужны). Его
+  Client ID попадёт в `aud` токена телефона, поэтому сервер принимает
+  список `aud`: Desktop + Web.
+- **Android**: package name `dev.mangadl.app` и SHA-1 ключа подписи APK
+  (`keytool -list -v -keystore <файл>`), отдельно для отладочного и
+  релизного ключа.
+
+Проект, экран согласия и список test users общие.
 
 ## Частые ошибки
 
