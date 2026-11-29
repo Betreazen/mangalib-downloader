@@ -264,7 +264,6 @@ macro_rules! handler {
             commands::plan_restore,
             commands::top_get,
             commands::top_refresh,
-            commands::disk_free,
             token_capture::login_sources,
             token_capture::open_login,
             token_capture::token_found,
