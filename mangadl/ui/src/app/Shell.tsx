@@ -20,6 +20,7 @@ import { Button } from "../components/Button";
 import { DownloadsSheet } from "./DownloadsSheet";
 import { Palette } from "./Palette";
 import { Sidebar } from "./Sidebar";
+import { useTracker } from "./background";
 
 // QA-панель — отдельный чанк, только в сборке с devtools (Q-S2-5).
 const Qa = lazy(() => import("../screens/Qa"));
@@ -59,6 +60,7 @@ export function Shell() {
   const auth = useAuth();
   const [path, navigate] = useLocation();
   useHotkeys(!!boot.data?.devtools);
+  useTracker(!!auth.data?.signed_in && !!auth.data?.nick);
   // MANGADL_MODE=site-test — сразу QA-панель (v2).
   useEffect(() => {
     if (boot.data?.mode === "site-test") navigate("/qa", { replace: true });

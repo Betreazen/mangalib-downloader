@@ -137,7 +137,8 @@ function Done({ j, sep }: { j: Job; sep: string }) {
       ]
     : [];
   return (
-    <li className="flex flex-col gap-1.5 border-b border-rule-soft py-2.5">
+    <li className="grid grid-cols-[32px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-b border-rule-soft py-2.5 [&>*:not(:first-child)]:col-start-2">
+      <Cover title={j.title} src={j.cover} label={0} thin className="row-span-4 w-8" />
       <span className="text-[14px]">
         <b>{j.title}</b> <span className="num text-[12px] text-dim">· {chaptersLabel(j)}</span>
       </span>

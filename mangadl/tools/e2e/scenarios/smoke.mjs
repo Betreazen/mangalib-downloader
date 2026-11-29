@@ -1,17 +1,18 @@
-// Смоук на текущем Svelte-UI против mock-сайта:
-// запуск → изоляция → поиск → тайтл → скачка → библиотека → читалка.
+// Смоук на React-UI (S2) против mock-сайта:
+// запуск → изоляция → поиск → тайтл → скачка → файлы → Моё → читалка.
+// До склейки с S1 фронт собирается с мостом: VITE_S1_BRIDGE=1 node tools/e2e/build.mjs
 import fs from "node:fs";
 import path from "node:path";
 
 const TITLE = "Тестовая манга E2E";
-const nav = (app, name) => app.page.locator("nav.top").getByRole("button", { name }).click();
+const nav = (app, name) => app.page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name }).click();
 
 export default async function smoke({ launch, journal, live }) {
   if (live) throw new Error("smoke рассчитан на mock-режим (без --live)");
   const app = await launch();
 
   await journal.step("Запуск: окно и реестр из одного mock", async () => {
-    await app.waitText("MangaDL");
+    await app.page.getByRole("heading", { level: 1, name: "Главная" }).waitFor();
     const boot = await app.invoke("app_bootstrap");
     const ids = boot.sources.map((s) => s.id);
     if (ids.join() !== "mock") throw new Error(`реестр не mock: ${ids}`);
@@ -21,23 +22,24 @@ export default async function smoke({ launch, journal, live }) {
   });
 
   await journal.step("Поиск по всем", async () => {
-    await app.fill("section.search input", "тестовая");
-    await app.click("Найти");
-    await app.waitText(TITLE);
+    await nav(app, "Поиск");
+    await app.page.getByLabel("Найти мангу").fill("тестовая");
+    await app.page.keyboard.press("Enter");
+    await app.page.getByRole("link", { name: new RegExp(TITLE) }).waitFor();
   });
 
   await journal.step("Открыть тайтл", async () => {
-    await app.click("Открыть →");
-    await app.waitText("глав 3");
+    await app.page.getByRole("link", { name: new RegExp(TITLE) }).click();
+    await app.page.getByRole("heading", { level: 1, name: TITLE }).waitFor();
+    await app.page.getByRole("button", { name: /Скачать всё · 3 гл\./ }).waitFor({ timeout: 30_000 });
   });
 
   await journal.step("Скачать все главы", async () => {
-    await app.click("Все");
-    await app.page.getByRole("button", { name: /Скачать 3 глав/ }).click();
-    await nav(app, /Загрузки/);
-    await app.waitText("готово", 60_000);
-    const done = await app.page.locator("tr", { hasText: "Скачано глав" }).locator("td.num").innerText();
-    if (done.trim() !== "2") throw new Error(`скачано глав ${done}, ждали 2 (третья платная)`);
+    await app.page.getByRole("button", { name: /Скачать всё/ }).click();
+    const sheet = app.page.getByRole("dialog", { name: "Загрузки" });
+    await sheet.getByText("готово 2").waitFor({ timeout: 60_000 });
+    await sheet.getByText("платных 1").waitFor(); // третья глава платная
+    await sheet.getByRole("button", { name: "Закрыть" }).click();
   });
 
   await journal.step("Файлы легли в изолированную папку", async () => {
@@ -48,12 +50,13 @@ export default async function smoke({ launch, journal, live }) {
     return { titles, chapters };
   });
 
-  await journal.step("Библиотека → читалка", async () => {
-    await nav(app, /Библиотека/);
-    await app.page.locator("button.card", { hasText: TITLE }).click();
-    await app.click("▶ Читать");
-    const img = app.page.locator('img[alt="стр. 1"]');
+  await journal.step("Моё → тайтл → читалка", async () => {
+    await nav(app, "Моё");
+    await app.page.getByRole("link", { name: new RegExp(TITLE) }).first().click();
+    await app.page.getByRole("link", { name: /Читать с начала|Продолжить/ }).click();
+    const img = app.page.getByRole("img", { name: "стр. 1" });
     await img.waitFor();
+    // Страница пришла через asset-протокол (convertFileSrc + scope library_title).
     await app.page.waitForFunction((el) => el.complete && el.naturalWidth > 0, await img.elementHandle());
   });
 

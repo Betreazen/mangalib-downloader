@@ -60,9 +60,11 @@ export function Settings() {
   );
 }
 
-function Card({ title, action, children, accent }: { title: string; action?: ReactNode; children: ReactNode; accent?: boolean }) {
+/** Группа настроек. Рамка-кадр — только у значимых объектов (UI-SPEC § 1):
+ * профиль и синк в «Аккаунте»; остальные подразделы плоские, как в макете. */
+function Card({ title, action, children, accent, framed }: { title: string; action?: ReactNode; children: ReactNode; accent?: boolean; framed?: boolean }) {
   return (
-    <section className={clsx("flex flex-col gap-3 border-2 border-rule bg-panel p-5", accent && "shadow-[6px_6px_0_var(--accent-2)]")}>
+    <section className={clsx("flex flex-col gap-3", framed ? "border-2 border-rule bg-panel p-5" : "border-t-2 border-rule pt-3", accent && "shadow-[6px_6px_0_var(--accent-2)]")}>
       <div className="flex items-center justify-between gap-3">
         <h2 className="eyebrow m-0">{title}</h2>
         {action}
@@ -134,7 +136,7 @@ function Account() {
 
   return (
     <>
-      <Card title="Профиль" accent>
+      <Card title="Профиль" accent framed>
         <div className="flex items-center gap-4">
           <Avatar nick={a?.nick ?? "?"} size={56} />
           <div className="flex min-w-0 flex-1 flex-col">
@@ -166,7 +168,7 @@ function Account() {
         </div>
       </Card>
 
-      <Card title="Синхронизация" action={<Button onClick={() => void call("sync_now")}>Синхронизировать сейчас</Button>}>
+      <Card title="Синхронизация" framed action={<Button onClick={() => void call("sync_now")}>Синхронизировать сейчас</Button>}>
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col border-2 border-rule-soft p-3">
             <b className="font-display text-[22px] font-normal">{a?.last_sync ? ago(a.last_sync) : "ещё не было"}</b>
@@ -180,7 +182,7 @@ function Account() {
         <span className="num text-[12px] text-dim">сервер: {a?.server}</span>
       </Card>
 
-      <Card title="Импорт из v2">
+      <Card title="Импорт из v2" framed>
         <Row title="Старая библиотека" hint="Найти библиотеку v2 в папке и перенести прогресс, закладки, входы">
           <Button onClick={() => navigate("/welcome/import")}>Найти…</Button>
         </Row>

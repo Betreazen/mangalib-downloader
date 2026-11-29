@@ -15,7 +15,8 @@ export type Scenario =
   | "empty"
   | "offline"
   | "site-errors"
-  | "slow";
+  | "slow"
+  | "downloading";
 
 export const scenario = (new URLSearchParams(location.search).get("fake") ?? "default") as Scenario;
 
