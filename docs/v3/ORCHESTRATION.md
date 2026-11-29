@@ -10,11 +10,11 @@
 | Сессия | Ветка | Папка (worktree) |
 | --- | --- | --- |
 | оркестратор | `v3` (интеграционная) | основной checkout репозитория |
-| S1 | `v3/s1` | `.worktrees/s1` |
-| S2 | `v3/s2` | `.worktrees/s2` |
-| S3 | `v3/s3` | `.worktrees/s3` |
-| S4 | `v3/s4` | `.worktrees/s4` |
-| S5 | `v3/s5` | `.worktrees/s5` |
+| S1 | `v3-s1` | `.worktrees/s1` |
+| S2 | `v3-s2` | `.worktrees/s2` |
+| S3 | `v3-s3` | `.worktrees/s3` |
+| S4 | `v3-s4` | `.worktrees/s4` |
+| S5 | `v3-s5` | `.worktrees/s5` |
 
 - Сессия работает **только в своей папке**: чужие воркттри и основной
   checkout не трогает.
