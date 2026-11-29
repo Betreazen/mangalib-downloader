@@ -152,6 +152,54 @@ pub fn title_flag(acc: &Account, uid: &str) -> R<Option<bool>> {
     Ok(r.and_then(|r| parse::<FlagValue>(&r)).map(|v| v.on))
 }
 
+// ---------- подсказки серверного трекера (S3 §6.2) ----------
+
+/// Что делать устройству с новыми главами тайтла (спека §6).
+#[derive(Clone, Debug, PartialEq)]
+pub enum HintPlan {
+    /// Всё уже на диске — молчим.
+    Skip,
+    /// Только уведомить: каких глав из подсказки нет на диске.
+    Notify { title: String, missing: Vec<String> },
+    /// Докачать с сайта подсказки (папка тайтла на этом устройстве).
+    Download { title: String, dir: String },
+}
+
+/// Имя тайтла: manga.json на диске, иначе запись `title` аккаунта, иначе uid.
+fn title_name(acc: &Account, lib: &Library, uid: &str, dir: Option<&str>) -> R<String> {
+    if let Some(m) = dir.and_then(|d| lib.read_meta(d)) {
+        return Ok(m.title);
+    }
+    let r = acc.get(Kind::Title, uid, "")?;
+    Ok(r.and_then(|r| r.value)
+        .and_then(|v| v["title"].as_str().map(String::from))
+        .unwrap_or_else(|| uid.to_string()))
+}
+
+/// Решение по подсказке: правило устройства + галочка тайтла + есть ли главы
+/// на диске → `decide`. Без папки тайтла качать некуда — только уведомление.
+pub fn plan_hint(acc: &Account, lib: &Library, uid: &str, new: &[String]) -> R<HintPlan> {
+    let dir = lib.dir_by_uid(uid);
+    let has_local = dir
+        .as_deref()
+        .is_some_and(|d| !inventory::scan_title(lib, d).is_empty());
+    let title = title_name(acc, lib, uid, dir.as_deref())?;
+    let missing = match dir.as_deref() {
+        Some(d) => mangadl_core::tracker::pending_from_hint(lib, d, new),
+        None => new.to_vec(),
+    };
+    if missing.is_empty() {
+        return Ok(HintPlan::Skip);
+    }
+    let action = inventory::decide(rule(acc)?, title_flag(acc, uid)?, has_local);
+    Ok(match (action, dir) {
+        (mangadl_core::tracker::TrackAction::Download, Some(dir)) => {
+            HintPlan::Download { title, dir }
+        }
+        _ => HintPlan::Notify { title, missing },
+    })
+}
+
 // ---------- удалённые команды ----------
 
 /// Команда, которую фронт ставит в очередь с подписью «с <устройства>».
@@ -473,6 +521,65 @@ mod tests {
             "уведомление один раз"
         );
         assert!(sent(&a, Some("другой")).unwrap().is_empty());
+    }
+
+    #[test]
+    fn plan_hint_follows_rule_flag_and_disk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let a = acc(&tmp.path().join("acc"), "pc");
+        let lib = Library::new(tmp.path().join("out"));
+        mk_title(&lib, "Берсерк", "u1", &["Глава 1"]);
+        let new = |k: &[&str]| k.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+        // Правило all (по умолчанию) + тайтл на диске → качать.
+        assert!(
+            matches!(plan_hint(&a, &lib, "u1", &new(&["-2"])).unwrap(), HintPlan::Download { dir, .. } if dir == "Берсерк")
+        );
+        // Уже скачанное — молчим.
+        assert_eq!(
+            plan_hint(&a, &lib, "u1", &new(&["-1"])).unwrap(),
+            HintPlan::Skip
+        );
+        // notify → только уведомление о недостающих.
+        a.put_local(Kind::AutodlRule, "", "pc", Some(json!({"mode": "notify"})))
+            .unwrap();
+        assert_eq!(
+            plan_hint(&a, &lib, "u1", &new(&["-1", "-2"])).unwrap(),
+            HintPlan::Notify {
+                title: "Берсерк".into(),
+                missing: vec!["-2".into()]
+            }
+        );
+        // selected: тайтл с главами на диске качается, явная галочка «нет» — уведомить.
+        a.put_local(
+            Kind::AutodlRule,
+            "",
+            "pc",
+            Some(json!({"mode": "selected"})),
+        )
+        .unwrap();
+        assert!(matches!(
+            plan_hint(&a, &lib, "u1", &new(&["-2"])).unwrap(),
+            HintPlan::Download { .. }
+        ));
+        a.put_local(Kind::Autodl, "u1", "pc", Some(json!({"on": false})))
+            .unwrap();
+        assert!(matches!(
+            plan_hint(&a, &lib, "u1", &new(&["-2"])).unwrap(),
+            HintPlan::Notify { .. }
+        ));
+        // Тайтла нет на устройстве — только уведомление, имя из записи title.
+        a.put_local(Kind::Title, "u9", "", Some(json!({"title": "Ван-Пис"})))
+            .unwrap();
+        a.put_local(Kind::AutodlRule, "", "pc", Some(json!({"mode": "all"})))
+            .unwrap();
+        assert_eq!(
+            plan_hint(&a, &lib, "u9", &new(&["-7"])).unwrap(),
+            HintPlan::Notify {
+                title: "Ван-Пис".into(),
+                missing: vec!["-7".into()]
+            }
+        );
     }
 
     #[test]

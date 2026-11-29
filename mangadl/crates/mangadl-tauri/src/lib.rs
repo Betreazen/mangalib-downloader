@@ -81,6 +81,8 @@ pub mod headless_bridge;
 pub mod device_config;
 // Устройства, инвентарь, автоскачка, удалённые команды (S4) — на всех платформах.
 pub mod devices;
+// Автоскачка по правилам устройства: подсказки трекера + клиентский таймер (S4).
+pub mod autodl;
 
 // Трей, автозапуск, уведомления, обновления — только ПК (S4). На мобиле
 // одноимённые заглушки из одного файла, чтобы списки команд были общими.
@@ -449,5 +451,6 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     setup_account(app);
     devices::init(app.handle());
+    autodl::init(app.handle());
     Ok(())
 }
