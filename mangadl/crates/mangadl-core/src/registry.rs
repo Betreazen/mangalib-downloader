@@ -68,6 +68,7 @@ fn mock_entry(base: &'static str) -> Entry {
             can_download: true,
             status: SourceStatus::Verified,
             notes: "E2E-стенд, tools/e2e",
+            adult: false,
         },
         make: Box::new(move |_| Box::new(mock::MockSource::new(base))),
     }
