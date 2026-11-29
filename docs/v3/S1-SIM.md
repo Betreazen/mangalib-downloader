@@ -53,7 +53,56 @@ uid (в `manga.json` B переписывается uid), настройки и 
 аккаунта, удалённая закладка не возвращается, выход чистит папку аккаунта
 и не трогает `Library/`.
 
-## Живой вход через Google (приёмка пользователем)
+## Приёмка на tidewill (финальная, делает пользователь)
+
+Сервер уже работает: `https://193-181-219-218.sslip.io` (D52), ваш email в
+allowlist. Нужен только `.exe` и браузер, вход за вас никто не делает.
+
+1. Собрать `.exe` (один раз, из `mangadl/`): `node tools/e2e/build.mjs`
+   → `target\e2e\mangadl-tauri.exe`.
+2. Запустить: `.\scripts\s1-acceptance.ps1`. Скрипт сам берёт Client ID и
+   secret из `%USERPROFILE%\.mangadl-secrets\google-oauth-desktop.json`
+   (только в окружение процесса), ставит `MANGADL_SERVER` на tidewill,
+   проверяет `/v1/health` и открывает приложение. Данные лягут во
+   временную папку `%TEMP%\mangadl-acceptance`. С ключом `-RealProfile`
+   данные пойдут в обычный профиль, а сессия — в Credential Manager.
+3. В окне приложения нажать F12 → Console и выполнить по очереди:
+
+   ```js
+   const { invoke } = window.__TAURI_INTERNALS__;
+   await invoke("auth_status");   // signed_in: false, server: https://193-181-219-218.sslip.io
+   await invoke("auth_login");    // откроется браузер
+   ```
+
+   Пока React-фронт S2 не влит, кнопки входа в окне нет: вход идёт этой
+   командой. После слияния S2 то же самое делает кнопка «Войти через
+   Google» на экране онбординга.
+4. В браузере выбрать свой Google-аккаунт. Должна открыться страница
+   «Вход выполнен. Можно вернуться в MangaDL».
+5. Вернуться в окно и выполнить:
+
+   ```js
+   await invoke("auth_status");                    // signed_in: true, email: ваш, nick: null
+   await invoke("nick_check", { nick: "Луффи" });  // { available: true, error: null }
+   await invoke("set_nick", { nick: "Луффи" });    // "Луффи"
+   await invoke("sync_now");
+   await invoke("auth_status");                    // last_sync — свежее время, pending: 0
+   ```
+
+Если `auth_status` после браузера всё ещё `signed_in: false`, причина —
+строка «вход через Google не удался» в `%TEMP%\mangadl-acceptance\mangadl.log`
+(при `-RealProfile` — в `%TEMP%\mangadl.log`):
+
+| Видно | Что значит |
+| --- | --- |
+| `auth_login` → ошибка «сборка без MANGADL_GOOGLE_CLIENT_ID» | приложение запущено не скриптом (нет env) |
+| в браузере ошибка Google `redirect_uri_mismatch` / `invalid_client` | OAuth-клиент не типа «Desktop app» |
+| в логе «аккаунт не допущен — напишите администратору» | email не в allowlist сервера |
+| в логе «не удалось проверить вход через Google» | на сервере в `MANGADL_GOOGLE_CLIENT_IDS` нет Client ID этого клиента |
+| в логе «время входа истекло (5 минут)» | браузер не вернулся на 127.0.0.1 (закрыт, другой профиль) |
+| `auth_status.last_sync` не меняется | нет связи с tidewill (`sync://done` с `offline`) |
+
+## Живой вход через Google на локальном сервере (для разработки)
 
 Нужен OAuth client «Desktop app» (секрет лежит вне репозитория:
 `%USERPROFILE%\.mangadl-secrets\google-oauth-desktop.json`, поля
