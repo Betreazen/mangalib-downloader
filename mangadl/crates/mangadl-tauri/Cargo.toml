@@ -69,6 +69,12 @@ tauri-plugin-opener = "2"
 # Сессия сервера — в Windows Credential Manager (спека S1 §7.6).
 [target.'cfg(windows)'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+# disk_free: свободное место на диске папки вывода (онбординг, S2). Обе уже есть
+# в дереве зависимостей — новых крейтов не добавляют.
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 [dev-dependencies]
 # Формы IPC S1 (mangadl_sync::ipc) закреплены в tests/ipc_contract.rs.
