@@ -17,7 +17,7 @@
   секрет в `C:/Users/ampro/.mangadl-secrets/google-oauth-desktop.json`).
   Allowlist — `C:/Users/ampro/.mangadl-secrets/allowlist.txt` (D54).
 - Q-SRV-1 закрыт (D52): tidewill, домен `193-181-219-218.sslip.io`, sudo выдан.
-- Режим auto в окнах S1–S5 (Shift+Tab) — включить может только пользователь.
+- Режим auto в окнах S1–S5 — включён пользователем 2026-11-29 20:10.
 
 ## Откатить после разработки
 
