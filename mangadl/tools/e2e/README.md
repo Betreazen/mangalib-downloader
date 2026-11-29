@@ -122,6 +122,7 @@ device-sim на заглушке, читалка базы уведомлений
 | `v2-regression` | повторная скачка (skip-existing), закладка и прогресс в state.json, настройки после перезапуска, «Продолжить» | ПК |
 | `install` | тихая установка E2E-сборки → запуск → удаление без следов | ПК (нужен `build.mjs --installer`) |
 | `server-smoke` | локальный mangadl-server: health, dev-сессия, `/v1/me`, 401 | без GUI (нужен `cargo build -p mangadl-server`) |
+| `tracker` | серверный трекер S3 против mock-сайта: tracked через `/v1/sync` → базовая запись → новая глава → SSE `records` → пулл `new` → статус и `admin tracker` | без GUI, порт 8788 (нужен `cargo build -p mangadl-server`) |
 
 ## Локальный mangadl-server (для S1/S3/S4)
 

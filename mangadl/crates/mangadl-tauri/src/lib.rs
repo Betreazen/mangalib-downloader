@@ -5,7 +5,34 @@
 use mangadl_core::registry;
 use serde::Serialize;
 
+pub mod account_hub;
+pub mod auth;
 pub mod commands;
+pub mod commands_s1;
+pub mod session_store;
+
+/// Команды IPC S1 (таблица «Формы IPC S1» в плане S1). Сверяется с
+/// регистрацией контракт-тестом `s1_commands_are_registered`.
+pub const S1_COMMANDS: [&str; 18] = [
+    "auth_status",
+    "auth_login",
+    "auth_cancel",
+    "auth_logout",
+    "set_nick",
+    "nick_check",
+    "sync_now",
+    "set_output_root",
+    "import_v2_scan",
+    "import_v2_apply",
+    "import_v2_file",
+    "history_push",
+    "history_list",
+    "history_remove",
+    "history_clear",
+    "settings_get",
+    "settings_patch",
+    "token_sources",
+];
 
 /// Чистый desktop-Chrome UA для вебвью логина и headless-моста. UA по умолчанию
 /// у WebView2 несёт `Edg/…` и webview-маркер — Google блокирует OAuth в таких
@@ -14,15 +41,16 @@ pub mod commands;
 pub(crate) const LOGIN_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
      AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
 
-// Захват токенов из вебвью логина — dev-инструмент, за той же фичей.
+// Окно входа на сайты (захват токенов из вебвью) — в релизе с v3 (D34):
+// логины сайтов живут в аккаунте и синхронизируются.
 // `desktop`: окно логина — второй вебвью, которого на Android нет (как мост);
 // без гейта сборка с дефолтными фичами тащила на телефон нерабочую кнопку.
-#[cfg(all(feature = "devtools", desktop))]
+#[cfg(desktop)]
 pub mod token_capture;
 
 // Android + devtools: заглушки с теми же сигнатурами — пустой список прячет
 // кнопки «Войти» в Настройках, а прямой вызов получает внятный отказ.
-#[cfg(all(feature = "devtools", not(desktop)))]
+#[cfg(not(desktop))]
 pub mod token_capture {
     #[tauri::command]
     pub fn login_sources() -> Vec<String> {
@@ -111,12 +139,12 @@ fn app_bootstrap() -> Bootstrap {
 
 #[cfg(feature = "devtools")]
 mod dev {
-    use mangadl_core::{devtools, record, tokens};
+    use mangadl_core::{devtools, record};
     use serde::Serialize;
 
     fn token_for(source_id: &str, use_token: bool) -> Option<String> {
         use_token
-            .then(|| tokens::load_tokens().get(source_id).cloned())
+            .then(|| crate::account_hub::tokens().get(source_id).cloned())
             .flatten()
     }
 
@@ -164,7 +192,7 @@ mod dev {
     #[tauri::command]
     pub async fn dev_doctor() -> Vec<devtools::DoctorRow> {
         tracing::debug!(ipc = "dev_doctor", "IPC-команда");
-        devtools::run_doctor(&tokens::load_tokens(), "naruto").await
+        devtools::run_doctor(&crate::account_hub::tokens(), "naruto").await
     }
 }
 
@@ -203,100 +231,121 @@ fn init_tracing() {
 /// Собрать и запустить приложение. На desktop зовётся из `main`; на мобиле
 /// `tauri::mobile_entry_point` делает её точкой входа Android/iOS (на desktop
 /// атрибут — no-op). См. docs/ANDROID-BUILD.md.
+/// Список команд для `generate_handler!`: общий для сборки с devtools и без,
+/// dev-команды QA-панели добавляются аргументом.
+macro_rules! handler {
+    ($($extra:path),* $(,)?) => {
+        tauri::generate_handler![
+            app_bootstrap,
+            commands::search_all,
+            commands::enrich_title,
+            commands::get_chapters,
+            commands::download_chapters,
+            commands::cancel_download,
+            commands::list_tokens,
+            commands::save_token,
+            commands::clear_token,
+            // D21: уйдут из UI вместе со старым Svelte-фронтом (S2).
+            commands::tokens_export_blob,
+            commands::tokens_import_blob,
+            commands::default_output_dir,
+            commands::disk_free,
+            commands::pick_output_dir,
+            commands::library_list,
+            commands::library_title,
+            commands::reader_pages,
+            commands::state_get,
+            commands::state_patch,
+            commands::remove_bookmark,
+            commands::tracker_check_now,
+            commands::tracker_status,
+            commands::state_export,
+            commands::state_import,
+            commands::plan_restore,
+            commands::top_get,
+            commands::top_refresh,
+            token_capture::login_sources,
+            token_capture::open_login,
+            token_capture::token_found,
+            commands_s1::auth_status,
+            commands_s1::auth_login,
+            commands_s1::auth_cancel,
+            commands_s1::auth_logout,
+            commands_s1::set_nick,
+            commands_s1::nick_check,
+            commands_s1::sync_now,
+            commands_s1::set_output_root,
+            commands_s1::import_v2_scan,
+            commands_s1::import_v2_apply,
+            commands_s1::import_v2_file,
+            commands_s1::history_push,
+            commands_s1::history_list,
+            commands_s1::history_remove,
+            commands_s1::history_clear,
+            commands_s1::settings_get,
+            commands_s1::settings_patch,
+            commands_s1::token_sources,
+            tray::tray_get,
+            tray::tray_set,
+            tray::tray_status,
+            tray::autostart_get,
+            tray::autostart_set,
+            notify::notify_show,
+            updater::update_status,
+            updater::update_check,
+            updater::update_install,
+            $($extra),*
+        ]
+    };
+}
+
+/// v3: папки аккаунтов, восстановление входа, фоновый синк, счёт паник (D38).
+fn setup_account(app: &tauri::App) {
+    use tauri::Manager;
+    let hub = account_hub::hub();
+    hub.init_dirs(
+        app.path().app_data_dir().ok(),
+        app.path().app_config_dir().ok(),
+    );
+    if let Some(a) = account_hub::restore() {
+        hub.set(Some(a));
+    }
+    let prev = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        account_hub::hub().reports.add(None, "panic", "panic");
+        prev(info);
+    }));
+    account_hub::spawn_loop(app.handle().clone());
+}
+
+/// Собрать и запустить приложение. На desktop зовётся из `main`; на мобиле
+/// `tauri::mobile_entry_point` делает её точкой входа Android/iOS (на desktop
+/// атрибут — no-op). См. docs/ANDROID-BUILD.md.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     init_tracing();
     let builder = tauri::Builder::default();
     #[cfg(desktop)]
     let builder = desktop_plugins(builder);
+    // На мобиле трея нет: фокус окна только запускает внеочередной синк (D16).
+    #[cfg(not(desktop))]
+    let builder = builder.on_window_event(|_, event| {
+        if let tauri::WindowEvent::Focused(true) = event {
+            account_hub::hub().sync_soon();
+        }
+    });
     let builder = builder.plugin(tauri_plugin_dialog::init()).setup(setup_app);
     #[cfg(feature = "devtools")]
-    let builder = builder.invoke_handler(tauri::generate_handler![
-        app_bootstrap,
-        commands::search_all,
-        commands::enrich_title,
-        commands::get_chapters,
-        commands::download_chapters,
-        commands::cancel_download,
-        commands::list_tokens,
-        commands::save_token,
-        commands::clear_token,
-        commands::tokens_export_blob,
-        commands::tokens_import_blob,
-        commands::default_output_dir,
-        commands::disk_free,
-        commands::pick_output_dir,
-        commands::library_list,
-        commands::library_title,
-        commands::reader_pages,
-        commands::state_get,
-        commands::state_patch,
-        commands::remove_bookmark,
-        commands::tracker_check_now,
-        commands::tracker_status,
-        commands::state_export,
-        commands::state_import,
-        commands::plan_restore,
-        commands::top_get,
-        commands::top_refresh,
-        tray::tray_get,
-        tray::tray_set,
-        tray::tray_status,
-        tray::autostart_get,
-        tray::autostart_set,
-        notify::notify_show,
-        updater::update_status,
-        updater::update_check,
-        updater::update_install,
+    let builder = builder.invoke_handler(handler![
         tray::debug::tray_debug_state,
         tray::debug::tray_debug_click,
         tray::debug::tray_debug_close,
         dev::dev_run_site_test,
         dev::dev_record,
-        dev::dev_doctor,
-        token_capture::login_sources,
-        token_capture::open_login,
-        token_capture::token_found
+        dev::dev_doctor
     ]);
     #[cfg(not(feature = "devtools"))]
-    let builder = builder.invoke_handler(tauri::generate_handler![
-        app_bootstrap,
-        commands::search_all,
-        commands::enrich_title,
-        commands::get_chapters,
-        commands::download_chapters,
-        commands::cancel_download,
-        commands::list_tokens,
-        commands::save_token,
-        commands::clear_token,
-        commands::tokens_export_blob,
-        commands::tokens_import_blob,
-        commands::default_output_dir,
-        commands::disk_free,
-        commands::pick_output_dir,
-        commands::library_list,
-        commands::library_title,
-        commands::reader_pages,
-        commands::state_get,
-        commands::state_patch,
-        commands::remove_bookmark,
-        commands::tracker_check_now,
-        commands::tracker_status,
-        commands::state_export,
-        commands::state_import,
-        commands::plan_restore,
-        commands::top_get,
-        commands::top_refresh,
-        tray::tray_get,
-        tray::tray_set,
-        tray::tray_status,
-        tray::autostart_get,
-        tray::autostart_set,
-        notify::notify_show,
-        updater::update_status,
-        updater::update_check,
-        updater::update_install
-    ]);
+    let builder = builder.invoke_handler(handler![]);
 
     builder
         .run(tauri::generate_context!())
@@ -327,7 +376,15 @@ fn desktop_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
         )
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .on_window_event(tray::on_window_event)
+        // Системный браузер для входа через Google (S1).
+        .plugin(tauri_plugin_opener::init())
+        // Обработчик окна у Builder один: трей (S4) и синк по фокусу (S1, D16).
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(true) = event {
+                account_hub::hub().sync_soon();
+            }
+            tray::on_window_event(window, event);
+        })
 }
 
 /// Единый setup (у Builder он один: второй `.setup` заменил бы первый).
@@ -370,5 +427,6 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         notify::init(app);
         updater::init(app);
     }
+    setup_account(app);
     Ok(())
 }

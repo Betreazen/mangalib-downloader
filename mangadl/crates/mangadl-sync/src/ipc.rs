@@ -15,6 +15,24 @@ pub struct AuthStatus {
     /// Время последнего успешного синка, unix-мс.
     pub last_sync: Option<i64>,
     pub pending: usize,
+    /// Email аккаунта (маску «к***@gmail.com» строит фронт); `null` до первого синка.
+    pub email: Option<String>,
+}
+
+/// Откуда берётся токен сайта (D43): личный вход, общий мастер или нужен вход.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TokenOrigin {
+    Personal,
+    Master,
+    None,
+}
+
+/// Строка экрана входов: один на каждый сайт реестра.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TokenSource {
+    pub source_id: String,
+    pub origin: TokenOrigin,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -32,6 +50,7 @@ pub struct SyncDone {
     pub error: Option<String>,
 }
 
+/// Сводка импорта v2 для экрана OnbImport.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct V2Summary {
     pub titles: usize,
@@ -39,6 +58,21 @@ pub struct V2Summary {
     pub bookmarks: usize,
     pub logins: usize,
     pub settings: usize,
+    /// Сколько тайтлов отслеживается (tracked = true).
+    pub tracked: usize,
+    /// source_id из tokens.json v2, по алфавиту («Входы на MangaLib, ReManga…»).
+    pub sites: Vec<String>,
+    /// Корень библиотеки v2 (`<папка вывода>/Library`).
+    pub path: String,
+    /// Последний запуск v2: максимальный mtime state.json / tokens.json, мс.
+    pub last_used_ms: Option<i64>,
+}
+
+/// Ответ `nick_check`: `error` — правила ника по-человечески, если нарушены.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct NickCheck {
+    pub available: bool,
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

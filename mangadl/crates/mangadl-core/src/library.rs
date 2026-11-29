@@ -19,11 +19,30 @@ fn version_one() -> u32 {
     1
 }
 
+fn new_uid() -> String {
+    uuid::Uuid::now_v7().to_string()
+}
+
+/// Единая запись manga.json: тайтл без uid (v2) получает его здесь.
+fn write_meta(path: &Path, meta: &mut MangaMeta) -> io::Result<()> {
+    if meta.uid.is_empty() {
+        meta.uid = new_uid();
+    }
+    write_atomic(
+        path,
+        &serde_json::to_vec_pretty(meta).map_err(io::Error::other)?,
+    )
+}
+
 /// manga.json — идентичность тайтла, меняется редко; `sources` только пополняются.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MangaMeta {
     #[serde(default = "version_one")]
     pub version: u32,
+    /// Стабильный id тайтла v3 (UUIDv7, спека S1 §4): связь с аккаунтом идёт
+    /// через него, а не через имя папки. У тайтлов v2 пуст до `ensure_uids`.
+    #[serde(default)]
+    pub uid: String,
     pub title: String,
     pub norm_title: String,
     #[serde(default)]
@@ -43,6 +62,7 @@ impl MangaMeta {
     pub fn new(title: &str) -> Self {
         Self {
             version: 1,
+            uid: new_uid(),
             title: title.into(),
             norm_title: normalize_title(title),
             sources: BTreeMap::new(),
@@ -274,10 +294,7 @@ impl Library {
         }
         // None < Some(false) < Some(true): «18+» хоть одного сайта не затирается.
         meta.adult = meta.adult.max(adult);
-        write_atomic(
-            &path,
-            &serde_json::to_vec_pretty(&meta).map_err(io::Error::other)?,
-        )?;
+        write_meta(&path, &mut meta)?;
         Ok(dir)
     }
 
@@ -309,10 +326,7 @@ impl Library {
         let mut meta = read_json::<MangaMeta>(&path)?.unwrap_or_else(|| MangaMeta::new(title));
         meta.chapter_sources
             .insert(chapter_key.into(), source_id.into());
-        write_atomic(
-            &path,
-            &serde_json::to_vec_pretty(&meta).map_err(io::Error::other)?,
-        )
+        write_meta(&path, &mut meta)
     }
 
     /// Явное удаление закладки пользователем — единственная операция, удаляющая
@@ -355,25 +369,66 @@ impl Library {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-        let mut titles = Vec::new();
-        if let Ok(rd) = std::fs::read_dir(&self.root) {
-            for e in rd.filter_map(Result::ok) {
-                if !e.path().is_dir() {
-                    continue;
-                }
-                let dir = e.file_name().to_string_lossy().into_owned();
-                if let Some(manga) = self.read_meta(&dir) {
-                    let state = self.read_state(&dir);
-                    titles.push(ExportEntry { manga, state });
-                }
-            }
-        }
+        let mut titles: Vec<ExportEntry> = self
+            .titles()
+            .into_iter()
+            .map(|(dir, manga)| ExportEntry {
+                state: self.read_state(&dir),
+                manga,
+            })
+            .collect();
         titles.sort_by(|a, b| a.manga.title.cmp(&b.manga.title));
         ExportFile {
             version: 1,
             exported_at,
             titles,
         }
+    }
+
+    /// Тайтлы с manga.json: (имя папки, meta).
+    fn titles(&self) -> Vec<(String, MangaMeta)> {
+        let Ok(rd) = std::fs::read_dir(&self.root) else {
+            return Vec::new();
+        };
+        rd.filter_map(Result::ok)
+            .filter(|e| e.path().is_dir())
+            .filter_map(|e| {
+                let dir = e.file_name().to_string_lossy().into_owned();
+                self.read_meta(&dir).map(|m| (dir, m))
+            })
+            .collect()
+    }
+
+    /// Миграция v3: выдать uid тайтлам v2 без него. Возвращает число выданных.
+    pub fn ensure_uids(&self) -> io::Result<usize> {
+        let mut n = 0;
+        for (dir, meta) in self.titles() {
+            if meta.uid.is_empty() {
+                self.set_uid(&dir, &new_uid())?;
+                n += 1;
+            }
+        }
+        Ok(n)
+    }
+
+    /// Переписать uid (алиас с сервера). Папка не переименовывается (спека §4).
+    pub fn set_uid(&self, dir: &str, uid: &str) -> io::Result<()> {
+        let _guard = WRITE_LOCK.lock().expect("лок библиотеки не отравлен");
+        let path = self.title_dir(dir).join(META_FILE);
+        let Some(mut meta) = read_json::<MangaMeta>(&path)? else {
+            return Ok(());
+        };
+        meta.uid = uid.into();
+        write_meta(&path, &mut meta)
+    }
+
+    /// Имя папки тайтла с этим uid. ponytail: полный обход Library/ —
+    /// тайтлов сотни; индекс uid → папка, если станет горячо.
+    pub fn dir_by_uid(&self, uid: &str) -> Option<String> {
+        self.titles()
+            .into_iter()
+            .find(|(_, m)| m.uid == uid)
+            .map(|(d, _)| d)
     }
 
     /// Импорт: тайтл есть на диске — merge (sources пополняются, state по
@@ -429,10 +484,7 @@ impl Library {
         if meta.cover_url.is_empty() {
             meta.cover_url = incoming.cover_url.clone();
         }
-        write_atomic(
-            &path,
-            &serde_json::to_vec_pretty(&meta).map_err(io::Error::other)?,
-        )?;
+        write_meta(&path, &mut meta)?;
         Ok(existed)
     }
 }
@@ -461,6 +513,42 @@ mod tests {
         assert!(serde_json::to_string(&p)
             .unwrap()
             .contains(r#""zoom":"width""#));
+    }
+
+    #[test]
+    fn uid_is_given_once_and_survives_rewrites() {
+        let (_tmp, lib) = lib();
+        lib.ensure_title("Берсерк", "mangalib", "1", "", None)
+            .unwrap();
+        let uid = lib.read_meta("Берсерк").unwrap().uid;
+        assert_eq!(uid.len(), 36);
+        lib.ensure_title("Берсерк", "remanga", "7", "", None)
+            .unwrap();
+        lib.record_chapter_source("Берсерк", "1-1", "remanga")
+            .unwrap();
+        assert_eq!(lib.read_meta("Берсерк").unwrap().uid, uid);
+        assert_eq!(
+            lib.dir_by_uid(&uid).as_deref(),
+            Some(safe_name("Берсерк").as_str())
+        );
+    }
+
+    #[test]
+    fn ensure_uids_migrates_v2_titles_and_set_uid_rewrites() {
+        let (_tmp, lib) = lib();
+        let dir = lib.title_dir("Old");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(META_FILE),
+            r#"{"version":1,"title":"Old","norm_title":"old"}"#,
+        )
+        .unwrap();
+        assert_eq!(lib.read_meta("Old").unwrap().uid, "", "v2 без uid читается");
+        assert_eq!(lib.ensure_uids().unwrap(), 1);
+        assert_eq!(lib.ensure_uids().unwrap(), 0);
+        lib.set_uid("Old", "u-2").unwrap();
+        assert_eq!(lib.read_meta("Old").unwrap().uid, "u-2");
+        assert_eq!(lib.dir_by_uid("u-2").as_deref(), Some("Old"));
     }
 
     #[test]
