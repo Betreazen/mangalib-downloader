@@ -8,7 +8,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const RUN_KEY = "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const runValue = (name) => {
   try {
-    return execFileSync("reg", ["query", RUN_KEY, "/v", name], { encoding: "utf8" });
+    return execFileSync("reg", ["query", RUN_KEY, "/v", name], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return null; // значения нет
   }
