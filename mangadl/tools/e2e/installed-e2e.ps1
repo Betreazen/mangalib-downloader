@@ -1,5 +1,5 @@
 <#
-  S4 E2E на УСТАНОВЛЕННОЙ сборке (спека §11.4): тосты + обновление 0.0.1 → 0.0.2
+  E2E на УСТАНОВЛЕННОЙ сборке (сценарии S4, общий стенд tools/e2e) (спека §11.4): тосты + обновление 0.0.1 → 0.0.2
   + отказ по битой подписи. Временный ключ подписи (D46/Q-S4-4) живёт в tempdir
   и удаляется в конце. Сборка с identifier dev.mangadl.app.e2e ставится тихо в
   tempdir и удаляется: настоящая установка пользователя не задевается.
@@ -26,7 +26,7 @@ try {
     $ver = Join-Path $tmp "ver-$v.json"
     @{ version = $v } | ConvertTo-Json | Set-Content $ver -Encoding utf8
     & ./scripts/release.ps1 -Endpoint $endpoint -PubKeyFile "$tmp\test.key.pub" `
-      -OutDir "$tmp\rel-$v" -ExtraConfig @("tools/s4/e2e.conf.json", $ver)
+      -OutDir "$tmp\rel-$v" -ExtraConfig @("tools/e2e/e2e.conf.json", $ver)
   }
   # Битая подпись: копия 0.0.2 с подменённым .sig от 0.0.1.
   Copy-Item "$tmp\rel-0.0.2" "$tmp\rel-bad" -Recurse
@@ -39,8 +39,8 @@ try {
   $exe = (Get-ChildItem $app -Filter *.exe | Where-Object Name -notlike "uninstall*")[0].FullName
 
   $run = { param($scenario, $dir)
-    $s = Start-Process node -ArgumentList "tools/s4/serve.mjs", $dir, "8789" -PassThru -WindowStyle Hidden
-    try { node tools/e2e/run.mjs "tools/s4/scenarios/$scenario.mjs" --bin $exe --port 9224
+    $s = Start-Process node -ArgumentList "tools/e2e/lib/serve-releases.mjs", $dir, "8789" -PassThru -WindowStyle Hidden
+    try { node tools/e2e/run.mjs $scenario --bin $exe --port 9224
           if ($LASTEXITCODE) { throw "сценарий $scenario упал" } }
     finally { Stop-Process $s -ErrorAction SilentlyContinue } }
 

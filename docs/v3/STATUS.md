@@ -5,14 +5,15 @@
 
 | Сессия | Сейчас | Ждёт | Последний отчёт |
 | --- | --- | --- | --- |
-| S1 | сценарий живого входа для пользователя; помощь S2 со склейкой | — | S1-04/05 аккаунт, вход, IPC (влиты) |
+| S1 | Android session_store на плагин S5 → релиз-кандидат против tidewill | фронт S2 в v3 — для RC | S1-05 итог: s1-sync 9/9, приёмка входа (влит) |
 | S2 | этап F: мост убран, стенд против сервера → «фронт готов к слиянию» | — | S2-10 этап F (б, в закрыты) |
-| S3 | клиент SSE + tracker_hints; выкатка сервера из v3 | гейт v3 | S3-02 спека (одобрена, D53) |
-| S4 | IPC инвентаря, автоскачки, команд на БД аккаунта; device-sim | — | S4-02 клиент + /v1/devices, /v1/update (влит) |
-| S5 | S5-04: плагин mangadl-mobile на эмуляторе, rusqlite под Android | — | S5-03 стенд S4 + эмулятор (влит) |
+| S3 | E2E полного цикла трекера, covered(), ARCHITECTURE (S3-06) | — | S3-05 клиент SSE + подсказки (влит) |
+| S4 | IPC инвентаря/автоскачки/команд на БД; device-sim; tracker://hints → decide | — | S4-02 клиент + /v1/devices, /v1/update (влит) |
+| S5 | foreground-service скачки (Android) | — | S5-05 сценарии S4 в стенде (влит); Android жив на AccountHub |
 
 ## Ждёт решения пользователя
 
+- **Приёмка живого входа (для пользователя, в конце):** `mangadl/scripts/s1-acceptance.ps1`, шаги — docs/v3/S1-SIM.md «Приёмка на tidewill».
 - Google OAuth client Desktop — **готов и проверен** (проект `mangadl-516216`,
   секрет в `C:/Users/ampro/.mangadl-secrets/google-oauth-desktop.json`).
   Allowlist — `C:/Users/ampro/.mangadl-secrets/allowlist.txt` (D54).
@@ -23,7 +24,7 @@
 
 - **Временный sudo на tidewill** (выдан 2026-11-29 20:07):
   `ssh -t tidewill 'sudo rm /etc/sudoers.d/90-mangadl-temp && sudo -k'`
-  Постоянно (разрешил пользователь 2026-11-30 00:42, остаётся после отката): `/etc/sudoers.d/91-mangadl-status` → только root-обёртка `/usr/local/sbin/mangadl-status` (чтение: admin tracker/health/users, journalctl --no-pager). Удалить: `sudo rm /etc/sudoers.d/91-mangadl-status /usr/local/sbin/mangadl-status`
+  Постоянно (поставил пользователь 2026-11-30 00:48, проверено; остаётся после отката): `/etc/sudoers.d/91-mangadl-status` → только root-обёртка `/usr/local/sbin/mangadl-status` (чтение: admin tracker/health/users, journalctl --no-pager). Удалить: `sudo rm /etc/sudoers.d/91-mangadl-status /usr/local/sbin/mangadl-status`
 
 ## Журнал слияний в `v3`
 
@@ -37,6 +38,8 @@
 - 2026-11-29 — S2-05 paid/zoom в ядре (cherry-pick d18fc01); S3-03 tracker.rs, адаптеры, модули tracker/events, деплой (6ec9dac). Боевой сервер: https://193-181-219-218.sslip.io
 - 2026-11-29 — S4-02 инвентарь, трей, автозапуск, single-instance, уведомления, updater, /v1/devices, /v1/update (3020370).
 - 2026-11-30 — S1-04/05 (52735a1, конфликты с S4-02 сведены оркестратором), S3-04 (981b256), S2-07 bytes + disk_free (fb438bd). Сервер на tidewill выкачен с devices/update (S3, 21:23 UTC).
+- 2026-11-30 — гейт v3 зелёный (36 наборов); S5-04 мобильный плагин (0e4bcd0).
+- 2026-11-30 — S1-05 итог (adafc47). Сервер на tidewill = v3 @ 5739692 (выкачен из git archive, 22:23 UTC).
 
 ## Сервер tidewill (ведёт S3)
 

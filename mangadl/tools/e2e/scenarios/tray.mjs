@@ -3,7 +3,7 @@ import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { DEFAULT_BIN } from "../../e2e/lib/app.mjs";
+import { DEFAULT_BIN } from "../lib/app.mjs";
 import { alive, waitExit } from "../lib/proc.mjs";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

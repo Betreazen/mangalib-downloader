@@ -151,14 +151,31 @@ install_app() {
     exit 1
 }
 
+# Обёртка мониторинга + узкое sudo-правило. Ставит пользователь сам (sudo с
+# паролем): `install.sh status`. Правило проверяется visudo до установки.
+install_status() {
+    install -m 0755 -o root -g root "$HERE/mangadl-status" /usr/local/sbin/mangadl-status
+    tmp=$(mktemp)
+    cp "$HERE/sudoers-mangadl-status" "$tmp"
+    if ! visudo -cf "$tmp" >/dev/null; then
+        rm -f "$tmp"
+        log "status: visudo НЕ принял правило, ничего не поставлено в sudoers.d"
+        exit 1
+    fi
+    install -m 0440 -o root -g root "$tmp" /etc/sudoers.d/91-mangadl-status
+    rm -f "$tmp"
+    log "status: /usr/local/sbin/mangadl-status (0755) и /etc/sudoers.d/91-mangadl-status (0440)"
+}
+
 case "${1:-all}" in
 caddy) caddy_apply ;;
+status) install_status ;;
 all)
     install_app
     caddy_apply
     ;;
 *)
-    echo "использование: install.sh [all|caddy]" >&2
+    echo "использование: install.sh [all|caddy|status]" >&2
     exit 2
     ;;
 esac

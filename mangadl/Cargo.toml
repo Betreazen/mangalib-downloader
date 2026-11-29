@@ -8,6 +8,7 @@ members = [
     "crates/mangadl-server",
     "crates/mangadl-account",
     "tools/device-sim",
+    "crates/tauri-plugin-mangadl-mobile",
 ]
 
 [workspace.package]

@@ -100,7 +100,12 @@ try {
   console.error(`✘ ${e?.stack ?? e}`);
 }
 const ok =
-  journal.write({ mode: o.live ? "live" : "mock", error: failed ? String(failed?.stack ?? failed) : undefined }) &&
+  journal.write({
+    mode: o.live ? "live" : "mock",
+    error: failed ? String(failed?.stack ?? failed) : undefined,
+    // хвост запросов к mock — при зависании видно, на чём встало
+    mockHits: mock ? { total: mock.hits.length, last: mock.hits.slice(-12) } : undefined,
+  }) &&
   !failed;
 for (const app of journal.apps) await app.close({ keepHome: o.keep || !ok });
 for (const c of cleanups.reverse()) await Promise.resolve(c()).catch((e) => console.error(`уборка: ${e.message}`));

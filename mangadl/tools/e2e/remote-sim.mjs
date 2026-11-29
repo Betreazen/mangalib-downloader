@@ -4,12 +4,12 @@
 //   2) телефон шлёт команду ПК, ПК в serve её принимает и «качает» → done;
 //   3) у телефона статус done и новые главы ПК в инвентаре;
 //   4) admin revoke ПК → его главы пропадают у телефона.
-// node tools/s4/remote-sim.mjs   (нужны cargo build -p mangadl-server -p device-sim)
+// node tools/e2e/remote-sim.mjs   (нужны cargo build -p mangadl-server -p device-sim)
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { startServer } from "../e2e/lib/server.mjs";
-import { deviceSim } from "../e2e/lib/device-sim.mjs";
+import { startServer } from "./lib/server.mjs";
+import { deviceSim } from "./lib/device-sim.mjs";
 
 const ok = (cond, msg) => {
   if (!cond) throw new Error(msg);

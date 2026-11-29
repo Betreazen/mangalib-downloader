@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-google-sign-in-probe"
+description = "Enables the google_sign_in_probe command without any pre-configured scope."
+commands.allow = ["google_sign_in_probe"]
+
+[[permission]]
+identifier = "deny-google-sign-in-probe"
+description = "Denies the google_sign_in_probe command without any pre-configured scope."
+commands.deny = ["google_sign_in_probe"]

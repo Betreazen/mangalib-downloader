@@ -5,6 +5,7 @@
 pub mod client;
 mod db;
 pub mod devices; // S4
+pub mod events;
 pub mod history;
 pub mod import_v2;
 pub mod reports;
@@ -13,6 +14,7 @@ pub mod sim;
 pub mod site_tokens;
 pub mod state;
 mod store;
+pub mod tracker_hints;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};

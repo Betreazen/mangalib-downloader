@@ -54,6 +54,13 @@ build` для повседневной работы не нужен. Эмуля�
    задаёт их сам. Без них после обновления tauri/wry в APK остаются старые
    `.kt`, JNI-имена расходятся с `.so`, и приложение падает на старте:
    `UnsatisfiedLinkError: … Rust.create()` (поймано E2E-стендом, S5-03).
+   **Разово**, если `gen/android` скопирован из другого checkout или
+   `CARGO_TARGET_DIR` собирался без этих переменных: `cargo clean --release
+   -p tauri -p wry --target <цель>` в том же `CARGO_TARGET_DIR`. Иначе build.rs
+   tauri из кэша не перезапустится: `TauriActivity.kt` останется старым при
+   новой Android-библиотеке tauri, и Gradle упадёт с «No value passed for
+   parameter 'activity'». Дальше переменные заданы всегда, и после
+   обновления tauri build.rs отрабатывает сам.
 
 Ниже — **две грабли Windows**, на которые ушло больше всего времени.
 

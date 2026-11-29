@@ -75,3 +75,18 @@ HTTP → HTTPS 308, rustcraft-mc.games → 200, повторный запуск 
 Раздача обновлений S4: `/var/lib/mangadl/releases` (`MANGADL_RELEASES`,
 владелец mangadl), `latest.json` кладёт `scripts/release.ps1`; до первого
 релиза — заглушка `{"version":"0.0.0"}`.
+
+## Мониторинг без полного sudo
+
+`deploy/status.sh` всегда показывает внешние проверки (health,
+`/v1/update/latest.json`, `/v1/events` → 401), сервис и диск. Трекер, сбои
+клиентов, число пользователей и журнал — через обёртку
+`/usr/local/sbin/mangadl-status` (без аргументов, только чтение, без
+пейджера) по узкому правилу `/etc/sudoers.d/91-mangadl-status`. Ставит
+пользователь сам:
+
+```bash
+ssh -t tidewill 'sudo MANGADL_DOMAIN=193-181-219-218.sslip.io sh ~/mangadl-deploy/install.sh status'
+```
+
+Удалить: `sudo rm /etc/sudoers.d/91-mangadl-status /usr/local/sbin/mangadl-status`.
