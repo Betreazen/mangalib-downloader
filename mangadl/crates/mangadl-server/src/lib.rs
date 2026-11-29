@@ -10,9 +10,12 @@ pub mod db;
 pub mod error;
 pub mod limits;
 pub mod modules;
+pub mod reports;
 pub mod state;
+pub mod sync;
 #[cfg(feature = "testkit")]
 pub mod testkit;
+pub mod tokens;
 
 pub use auth::AuthUser;
 pub use error::ApiError;
