@@ -27,9 +27,10 @@ use tokio::sync::oneshot;
 /// Метка скрытого окна моста.
 const BRIDGE_LABEL: &str = "bridge";
 
-/// Запас Rust-таймаута поверх таймаута скрипта: чанк-передача больших HTML
-/// (сотни ack-раундов) + навигации анти-бот-челленджа между инстансами скрипта.
-const RUST_TIMEOUT_MARGIN_MS: u64 = 15_000;
+/// Запас Rust-таймаута поверх таймаута скрипта (чанк-передача больших HTML).
+/// Скрипт 25 с + запас обязаны уложиться в внешний SOURCE_OP_TIMEOUT агрегатора
+/// (30 с): иначе внешний таймаут рубит future раньше и мост не прибирается сам.
+const RUST_TIMEOUT_MARGIN_MS: u64 = 3_000;
 
 /// Размер чанка base64 в title (безопасно меньше лимитов заголовка окна).
 const CHUNK: usize = 16 * 1024;
@@ -44,6 +45,19 @@ struct Pending {
 }
 
 static PENDING: Mutex<Option<Pending>> = Mutex::new(None);
+
+/// Уборка запроса при любом выходе из `run` — в т.ч. когда внешний таймаут
+/// дропнул future на `.await rx`: закрывает окно и сбрасывает PENDING.
+struct BridgeCleanup(Option<tauri::WebviewWindow>);
+
+impl Drop for BridgeCleanup {
+    fn drop(&mut self) {
+        if let Some(w) = self.0.take() {
+            let _ = w.close();
+        }
+        *PENDING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
 
 /// Очередь к единственному скрытому окну (риск #6: сериализация запросов).
 static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -323,6 +337,7 @@ impl HeadlessBridge for WebviewBridge {
             b64: String::new(),
             total: 0,
         });
+        let mut cleanup = BridgeCleanup(None);
         if let Some(w) = self.app.get_webview_window(BRIDGE_LABEL) {
             let _ = w.close();
         }
@@ -346,9 +361,9 @@ impl HeadlessBridge for WebviewBridge {
             .build()
             .map_err(|e| bridge_err(format!("окно моста не создалось: {e}")))?;
         let total = Duration::from_millis(req.timeout_ms + RUST_TIMEOUT_MARGIN_MS);
+        cleanup.0 = Some(window);
         let got = tokio::time::timeout(total, rx).await;
-        let _ = window.close();
-        *PENDING.lock().expect("mutex не отравлен") = None;
+        drop(cleanup);
         match got {
             Err(_) => Err(bridge_err(format!(
                 "таймаут {} мс — страница не ответила",
@@ -407,6 +422,16 @@ mod tests {
         deliver(Ok("два (игнор)".into()));
         assert_eq!(rx.blocking_recv().expect("канал"), Ok("раз".into()));
         *PENDING.lock().expect("mutex") = None;
+
+        // Drop-guard чистит PENDING (окна в тесте нет — закрытие проверить нельзя).
+        let (tx, _rx) = oneshot::channel();
+        *PENDING.lock().expect("mutex") = Some(Pending {
+            tx: Some(tx),
+            b64: String::new(),
+            total: 0,
+        });
+        drop(BridgeCleanup(None));
+        assert!(PENDING.lock().expect("mutex").is_none());
     }
 
     #[test]
