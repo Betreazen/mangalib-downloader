@@ -58,6 +58,33 @@ export async function ensureEmulator({ avd = "mangadl", serial } = {}) {
 }
 
 /**
+ * Устройство Playwright + страница WebView процесса `pid`. page() на раннем
+ * старте иногда не отвечает, а AndroidWebView кэширует зависший промис —
+ * поэтому повтор идёт с НОВЫМ подключением к устройству.
+ * omitDriverInstall: иначе Playwright ставит свой драйвер-APK на КАЖДОЕ
+ * подключённое устройство, включая настоящие телефоны. Нам нужен только WebView.
+ */
+async function attachWebView(serial, pid, attempts = 3) {
+  const socketName = `webview_devtools_remote_${pid}`;
+  for (let i = 1; ; i++) {
+    const device = (await _android.devices({ omitDriverInstall: true })).find((d) => d.serial() === serial);
+    if (!device) throw new Error(`Playwright не видит ${serial} через adb`);
+    try {
+      const webview = await device.webView({ pkg: PKG, socketName }, { timeout: 30_000 });
+      const page = await Promise.race([
+        webview.page(),
+        new Promise((_, fail) => setTimeout(() => fail(new Error("WebView не отдал страницу за 20 с")), 20_000)),
+      ]);
+      return { device, page };
+    } catch (e) {
+      await device.close().catch(() => {});
+      if (i >= attempts) throw e;
+      await sleep(2000);
+    }
+  }
+}
+
+/**
  * @param {object} o
  * @param {number} o.cdpPort  номер «устройства» в отчёте (S5: 9325); forward делает Playwright
  * @param {string} [o.apk]    APK для установки; null — не ставить (уже стоит)
@@ -78,8 +105,10 @@ export async function launchAndroidApp({ cdpPort, apk = DEFAULT_APK, mockUrl, en
 
   const vars = { ...env };
   if (mockUrl) {
+    // adb reverse: 127.0.0.1:port в эмуляторе = mock на ПК. 10.0.2.2 (NAT
+    // эмулятора) здесь не доходит до ПК — проверено, поиск висел 3 из 3.
     const port = new URL(mockUrl).port;
-    adb(s, "reverse", `tcp:${port}`, `tcp:${port}`); // 127.0.0.1:port в эмуляторе = mock на ПК
+    adb(s, "reverse", `tcp:${port}`, `tcp:${port}`);
     vars.MANGADL_E2E_MOCK = mockUrl;
   }
   const text = Object.entries(vars)
@@ -91,16 +120,19 @@ export async function launchAndroidApp({ cdpPort, apk = DEFAULT_APK, mockUrl, en
   execFileSync(ADB, ["-s", s, "shell", `run-as ${PKG} sh -c 'cat > e2e.env'`], { input: text + "\n" });
 
   adb(s, "shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1");
+  // pid НОВОГО процесса: после pm clear Playwright ещё видит WebView убитого,
+  // и webView({pkg}) мог вернуть его — page() тогда висел на мёртвом сокете.
+  const pid = await until("процесс приложения", async () => adb(s, "shell", "pidof", PKG) || null, 30_000, 300);
+  // Подключаться только после появления сокета devtools: webView() до него
+  // успевал «найти» WebView, а page() потом висел (замер: сокет ~2 с от старта).
+  const socket = `webview_devtools_remote_${pid}`;
+  await until("сокет WebView devtools", async () => adb(s, "shell", "cat", "/proc/net/unix").includes(socket), 30_000, 300);
   // connectOverCDP с Android WebView не работает («Browser context management
   // is not supported») — берём родной _android Playwright: он сам находит
   // webview_devtools_remote_<pid> и делает adb forward.
-  // omitDriverInstall: иначе Playwright ставит свой драйвер-APK на КАЖДОЕ
-  // подключённое устройство, включая настоящие телефоны. Нам нужен только WebView.
-  const device = (await _android.devices({ omitDriverInstall: true })).find((d) => d.serial() === s);
-  if (!device) throw new Error(`Playwright не видит ${s} через adb`);
-
+  let device = null;
   const shutdown = async () => {
-    await device.close().catch(() => {});
+    await device?.close().catch(() => {});
     for (const cmd of [
       ["shell", "am", "force-stop", PKG],
       ["reverse", "--remove-all"],
@@ -120,8 +152,9 @@ export async function launchAndroidApp({ cdpPort, apk = DEFAULT_APK, mockUrl, en
     }
   };
   try {
-    const webview = await device.webView({ pkg: PKG }, { timeout: 60_000 });
-    const page = await webview.page();
+    const attached = await attachWebView(s, pid);
+    device = attached.device;
+    const page = attached.page;
     const app = new App({ browser: null, page, home: null, cdpPort, platform: "android", shutdown });
     app.serial = s;
     return app;
