@@ -201,6 +201,7 @@ pub fn parse_chapters(html: &str) -> Vec<ChapterInfo> {
             name,
             team,
             branch_id: None,
+            paid: false,
         });
     }
     out

@@ -92,6 +92,9 @@ pub struct ReaderPrefs {
     pub mirror: bool,
     #[serde(default)]
     pub mode: String,
+    /// Масштаб читалки v3: "height" | "width" | "1:1"; пусто — по высоте.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub zoom: String,
     pub updated_at: u64,
 }
 
@@ -442,6 +445,22 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let lib = Library::new(tmp.path());
         (tmp, lib)
+    }
+
+    #[test]
+    fn reader_zoom_is_optional_and_skipped_when_empty() {
+        // state.json v2 без zoom читается; пустой zoom не пишется (формы v2 не меняются).
+        let p: ReaderPrefs =
+            serde_json::from_str(r#"{"rtl":true,"mirror":false,"updated_at":1}"#).unwrap();
+        assert_eq!(p.zoom, "");
+        assert!(!serde_json::to_string(&p).unwrap().contains("zoom"));
+        let p = ReaderPrefs {
+            zoom: "width".into(),
+            ..p
+        };
+        assert!(serde_json::to_string(&p)
+            .unwrap()
+            .contains(r#""zoom":"width""#));
     }
 
     #[test]

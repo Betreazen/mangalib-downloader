@@ -1,5 +1,5 @@
 //! CLI сервера (спека §12): `serve` (HTTP), `admin` (прямо над БД, без сети),
-//! `backup`. Ветку `admin tracker` добавляет S3: вариант в `AdminCmd` + строка в `run_admin`.
+//! `backup`. `admin tracker` — здоровье трекера S3.
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
@@ -66,7 +66,8 @@ enum AdminCmd {
     },
     /// Сгенерировать MANGADL_TOKEN_KEY (32 байта, base64).
     GenKey,
-    // S3: Tracker { #[command(subcommand)] cmd: mangadl_server::tracker::TrackerCmd },
+    /// Здоровье серверного трекера: сайты, цели, сбои (S3, D33).
+    Tracker,
 }
 
 #[tokio::main]
@@ -190,6 +191,7 @@ fn run_admin(cmd: AdminCmd) -> Result<String, String> {
         AdminCmd::DevSession { email, device } => admin::dev_session(&conn, &email, &device, now)
             .map(|s| s.token)
             .map_err(e),
+        AdminCmd::Tracker => mangadl_server::tracker::admin_report(&conn).map_err(e),
         AdminCmd::GenKey => unreachable!("обработано выше"),
     }
 }
