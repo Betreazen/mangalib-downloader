@@ -6,7 +6,8 @@
 #   deploy/build-linux.sh mangadl-cli        # только указанные пакеты
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-src=$(cd "$here/../mangadl" && pwd)
+# MANGADL_SRC — собрать другую выгрузку (например, git archive проверенного v3).
+src=$(cd "${MANGADL_SRC:-$here/../mangadl}" && pwd)
 pkgs=("${@:-mangadl-server mangadl-cli}")
 # shellcheck disable=SC2206
 pkgs=(${pkgs[*]})

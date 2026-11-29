@@ -1,27 +1,34 @@
 #!/usr/bin/env bash
-# Мониторинг сервера с ПК: сервис, трекер (что реально опрашивается), сбои
-# клиентов, ошибки журнала за сутки, диск и бэкапы. Только чтение.
-#   deploy/status.sh            # tidewill
-# Нужен sudo на сервере (mdl-admin читает БД сервиса, journalctl — журнал).
-set -euo pipefail
+# Мониторинг сервера с ПК, только чтение.
+#   deploy/status.sh
+# Снаружи (всегда): health, /v1/update/latest.json, ответ /v1/events без
+# сессии, сервис и диск. Изнутри (трекер, сбои клиентов, пользователи,
+# журнал) — через обёртку /usr/local/sbin/mangadl-status по узкому
+# sudo-правилу 91-mangadl-status; без правила этот раздел честно пропускается.
+set -uo pipefail
 host=${MANGADL_HOST:-tidewill}
 domain=${MANGADL_DOMAIN:-193-181-219-218.sslip.io}
-echo "== health снаружи"
-curl -fsS -m 15 "https://$domain/v1/health" && echo
-ssh "$host" 'set -e
-echo "== сервис"
+check() { # путь, ожидаемый код
+    code=$(curl -s -o /tmp/mdl-status.$$ -m 15 -w "%{http_code}" -H "X-MangaDL-Version: 9.9.9" "https://$domain$1")
+    printf '%-24s %s (ждём %s) %s\n' "$1" "$code" "$2" "$(head -c 80 /tmp/mdl-status.$$)"
+    rm -f /tmp/mdl-status.$$
+}
+echo "== снаружи"
+check /v1/health 200
+check /v1/update/latest.json 200
+check /v1/events 401
+ssh "$host" '
+echo "== сервис и диск"
 systemctl is-active mangadl-server
 systemctl show mangadl-server -p ActiveEnterTimestamp -p NRestarts --value | paste -sd " "
-echo "== трекер (admin tracker)"
-sudo -n mdl-admin admin tracker
-echo "== сбои клиентов за сутки (admin health)"
-sudo -n mdl-admin admin health --days 1
-echo "== пользователи"
-sudo -n mdl-admin admin users | tail -n +2 | wc -l
-echo "== ошибки и предупреждения журнала за 24 ч"
-sudo -n journalctl -u mangadl-server --since "-24h" -p warning --no-pager -o cat | tail -15
-sudo -n journalctl -u mangadl-server --since "-24h" --no-pager -o cat | grep -c "WARN\|ERROR" || true
-echo "== диск и бэкапы"
 df -h /var/lib | tail -1
-if sudo -n test -d /var/lib/mangadl/backups; then sudo -n ls -la /var/lib/mangadl/backups | tail -3; else echo "бэкапов ещё нет"; fi
-systemctl list-timers mangadl-backup.timer --no-pager | sed -n 2p'
+systemctl list-timers mangadl-backup.timer --no-pager | sed -n 2p
+if sudo -n /usr/local/sbin/mangadl-status >/tmp/mdl-status.out 2>&1; then
+    # Адреса пользователей наружу не выводим — только их число.
+    awk "/^== пользователи/{u=1; print; next} /^== /{u=0} !u" /tmp/mdl-status.out |
+        grep -v "^ник |" | tail -n 60
+    echo "пользователей: $(awk "/^== пользователи/{u=1; next} /^== /{u=0} u" /tmp/mdl-status.out | grep -vc "^ник |")"
+else
+    echo "== изнутри: нет правила 91-mangadl-status (sudo без пароля) — трекер, сбои и журнал не видны"
+fi
+rm -f /tmp/mdl-status.out'

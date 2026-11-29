@@ -8,8 +8,12 @@ here=$(cd "$(dirname "$0")" && pwd)
 host=${MANGADL_HOST:-tidewill}
 domain=${MANGADL_DOMAIN:-193-181-219-218.sslip.io}
 mode=${1:-all}
+# Сервер изредка не отвечает на ssh сразу после серии подключений — повторы.
+ssh() { command ssh -o ConnectTimeout=15 -o ConnectionAttempts=4 "$@"; }
+scp() { command scp -o ConnectTimeout=15 -o ConnectionAttempts=4 "$@"; }
 files=(install.sh rollback.sh Caddyfile.mangadl mangadl-server.service
-    mangadl-backup.service mangadl-backup.timer server.env.example mdl-admin)
+    mangadl-backup.service mangadl-backup.timer server.env.example mdl-admin
+    mangadl-status sudoers-mangadl-status)
 if [ "$mode" = all ]; then
     "$here/build-linux.sh" mangadl-server
     files+=(out/mangadl-server)

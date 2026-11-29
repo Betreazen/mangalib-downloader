@@ -5,15 +5,16 @@
 
 | Сессия | Сейчас | Ждёт | Последний отчёт |
 | --- | --- | --- | --- |
-| S1 | Android session_store на плагин S5 → релиз-кандидат против tidewill | фронт S2 в v3 — для RC | S1-05 итог: s1-sync 9/9, приёмка входа (влит) |
+| S1 | подготовка релиз-кандидата (release.ps1, сценарии) | фронт S2 в v3 | S1-06 сессия Android (влит) |
 | S2 | этап F: мост убран, стенд против сервера → «фронт готов к слиянию» | — | S2-10 этап F (б, в закрыты) |
-| S3 | клиент SSE + tracker_hints (S3-05) | — | S3-02 спека (одобрена, D53) |
-| S4 | IPC инвентаря, автоскачки, команд на БД аккаунта; device-sim | — | S4-02 клиент + /v1/devices, /v1/update (влит) |
-| S5 | S5-05: tools/s4 в общий стенд; Android на новом lib.rs | — | S5-04 мобильный плагин (влит) |
+| S3 | E2E полного цикла трекера, covered(), ARCHITECTURE (S3-06) | — | S3-05 клиент SSE + подсказки (влит) |
+| S4 | IPC инвентаря/автоскачки/команд на БД; device-sim; tracker://hints → decide | — | S4-02 клиент + /v1/devices, /v1/update (влит) |
+| S5 | S5-07: общая папка («Доступ ко всем файлам») | — | S5-06 foreground-service (влит) |
 
 ## Ждёт решения пользователя
 
 - **Приёмка живого входа (для пользователя, в конце):** `mangadl/scripts/s1-acceptance.ps1`, шаги — docs/v3/S1-SIM.md «Приёмка на tidewill».
+- **Для S5 (Android, позже):** Web OAuth client в том же проекте Google (GOOGLE-OAUTH.md §7), его ID — в `MANGADL_GOOGLE_CLIENT_IDS` на tidewill и `MANGADL_GOOGLE_WEB_CLIENT_ID` при сборке APK; Android client с SHA-1 ключа подписи.
 - Google OAuth client Desktop — **готов и проверен** (проект `mangadl-516216`,
   секрет в `C:/Users/ampro/.mangadl-secrets/google-oauth-desktop.json`).
   Allowlist — `C:/Users/ampro/.mangadl-secrets/allowlist.txt` (D54).

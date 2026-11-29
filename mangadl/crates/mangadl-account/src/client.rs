@@ -17,9 +17,11 @@ const CLOCK_TOLERANCE_MS: i64 = 2 * 60 * 1000;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct SyncClient {
-    base: String,
-    session: String,
-    version: String,
+    // pub(crate): приёмнику SSE (events.rs, S3) нужен свой HTTP-клиент без
+    // общего таймаута, но с тем же адресом, сессией и версией.
+    pub(crate) base: String,
+    pub(crate) session: String,
+    pub(crate) version: String,
     http: reqwest::Client,
 }
 
@@ -70,11 +72,12 @@ pub async fn login_google(
     version: &str,
     id_token: &str,
     device: DeviceInfo,
+    nonce: Option<&str>,
 ) -> Result<AuthResponse, AccountError> {
     let body = GoogleAuthRequest {
         id_token: id_token.into(),
         device,
-        nonce: None,
+        nonce: nonce.map(String::from),
     };
     let resp = http_client()?
         .post(format!("{}/v1/auth/google", base.trim_end_matches('/')))

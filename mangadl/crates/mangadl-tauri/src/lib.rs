@@ -309,6 +309,8 @@ macro_rules! handler {
 fn setup_account(app: &tauri::App) {
     use tauri::Manager;
     let hub = account_hub::hub();
+    #[cfg(target_os = "android")]
+    crate::session_store::set_app(app.handle().clone());
     hub.init_dirs(
         app.path().app_data_dir().ok(),
         app.path().app_config_dir().ok(),
@@ -322,6 +324,7 @@ fn setup_account(app: &tauri::App) {
         prev(info);
     }));
     account_hub::spawn_loop(app.handle().clone());
+    account_hub::spawn_events();
 }
 
 /// Собрать и запустить приложение. На desktop зовётся из `main`; на мобиле
