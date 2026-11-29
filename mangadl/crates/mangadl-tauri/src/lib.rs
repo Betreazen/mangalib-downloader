@@ -77,6 +77,25 @@ pub mod token_capture {
 #[cfg(desktop)]
 pub mod headless_bridge;
 
+// Настройки устройства (device.json, S4) — на всех платформах (install_id).
+pub mod device_config;
+
+// Трей, автозапуск, уведомления, обновления — только ПК (S4). На мобиле
+// одноимённые заглушки из одного файла, чтобы списки команд были общими.
+#[cfg(desktop)]
+pub mod notify;
+#[cfg(desktop)]
+pub mod tray;
+#[cfg(not(desktop))]
+#[path = "pc_stubs.rs"]
+pub mod tray;
+#[cfg(desktop)]
+pub mod updater;
+#[cfg(not(desktop))]
+pub use tray as notify;
+#[cfg(not(desktop))]
+pub use tray as updater;
+
 #[cfg(feature = "devtools")]
 pub use dev::RecordResponse;
 
@@ -244,6 +263,7 @@ macro_rules! handler {
             commands::plan_restore,
             commands::top_get,
             commands::top_refresh,
+            commands::disk_free,
             token_capture::login_sources,
             token_capture::open_login,
             token_capture::token_found,
@@ -265,6 +285,15 @@ macro_rules! handler {
             commands_s1::settings_get,
             commands_s1::settings_patch,
             commands_s1::token_sources,
+            tray::tray_get,
+            tray::tray_set,
+            tray::tray_status,
+            tray::autostart_get,
+            tray::autostart_set,
+            notify::notify_show,
+            updater::update_status,
+            updater::update_check,
+            updater::update_install,
             $($extra),*
         ]
     };
@@ -295,45 +324,109 @@ fn setup_account(app: &tauri::App) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     init_tracing();
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default();
     #[cfg(desktop)]
-    let builder = builder.plugin(tauri_plugin_opener::init());
+    let builder = desktop_plugins(builder);
+    // На мобиле трея нет: фокус окна только запускает внеочередной синк (D16).
+    #[cfg(not(desktop))]
+    let builder = builder.on_window_event(|_, event| {
+        if let tauri::WindowEvent::Focused(true) = event {
+            account_hub::hub().sync_soon();
+        }
+    });
+    let builder = builder.plugin(tauri_plugin_dialog::init()).setup(setup_app);
     #[cfg(feature = "devtools")]
     let builder = builder.invoke_handler(handler![
+        tray::debug::tray_debug_state,
+        tray::debug::tray_debug_click,
+        tray::debug::tray_debug_close,
         dev::dev_run_site_test,
         dev::dev_record,
         dev::dev_doctor
     ]);
     #[cfg(not(feature = "devtools"))]
     let builder = builder.invoke_handler(handler![]);
-    let builder = builder.setup(|app| {
-        // Мост доступен всем адаптерам через bridge::global() (registry не меняется).
-        #[cfg(desktop)]
-        mangadl_core::bridge::set_global(std::sync::Arc::new(headless_bridge::WebviewBridge::new(
-            app.handle().clone(),
-        )));
-        // Android: каталог для tokens.json задаём явно. `directories` эту
-        // платформу не знает, а `HOME` у процесса приложения не задан — без
-        // этого сохранение токена падало с «нет домашней папки».
-        #[cfg(not(desktop))]
-        {
-            use tauri::Manager;
-            match app.path().app_config_dir() {
-                Ok(dir) => mangadl_core::tokens::set_config_dir(dir),
-                Err(e) => tracing::warn!(error = %e, "нет app-config-dir: логины не сохранятся"),
-            }
-        }
-        setup_account(app);
-        Ok(())
-    });
-    // Фокус окна — внеочередной синк (D16).
-    let builder = builder.on_window_event(|_, event| {
-        if let tauri::WindowEvent::Focused(true) = event {
-            account_hub::hub().sync_soon();
-        }
-    });
 
     builder
         .run(tauri::generate_context!())
         .expect("Tauri-приложение запускается");
+}
+
+/// Плагины ПК. Один экземпляр — первым: иначе ярлык при работающем в трее
+/// процессе запустит второй над той же Library/ (DOWNLOAD_BUSY у каждого
+/// свой). Стенд E2E запускает по экземпляру на «устройство» (MANGADL_HOME),
+/// там плагин включает только MANGADL_SINGLE_INSTANCE=1 — для его же проверки.
+#[cfg(desktop)]
+fn desktop_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
+    let single = mangadl_core::tokens::home_override().is_none()
+        || std::env::var_os("MANGADL_SINGLE_INSTANCE").is_some();
+    let builder = if single {
+        builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            tray::show_main(app)
+        }))
+    } else {
+        builder
+    };
+    builder
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name(tray::autostart_name())
+                .arg(tray::AUTOSTART_ARG)
+                .build(),
+        )
+        .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        // Системный браузер для входа через Google (S1).
+        .plugin(tauri_plugin_opener::init())
+        // Обработчик окна у Builder один: трей (S4) и синк по фокусу (S1, D16).
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Focused(true) = event {
+                account_hub::hub().sync_soon();
+            }
+            tray::on_window_event(window, event);
+        })
+}
+
+/// Единый setup (у Builder он один: второй `.setup` заменил бы первый).
+fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    use tauri::Manager;
+    // Мост доступен всем адаптерам через bridge::global() (registry не меняется).
+    #[cfg(desktop)]
+    mangadl_core::bridge::set_global(std::sync::Arc::new(headless_bridge::WebviewBridge::new(
+        app.handle().clone(),
+    )));
+    // Android: каталог для tokens.json задаём явно. `directories` эту платформу
+    // не знает, а `HOME` у процесса приложения не задан — без этого сохранение
+    // токена падало с «нет домашней папки» (не работали ни ручная вставка, ни
+    // перенос логинов). На desktop путь прежний, из ядра.
+    #[cfg(not(desktop))]
+    match app.path().app_config_dir() {
+        Ok(dir) => mangadl_core::tokens::set_config_dir(dir),
+        Err(e) => tracing::warn!(error = %e, "нет app-config-dir: логины не сохранятся"),
+    }
+    // E2E-стенд (tools/e2e --android): env в процесс приложения не передать,
+    // поэтому стенд кладёт `<app_data>/e2e.env` (KEY=value по строкам) через
+    // `adb shell run-as`. Только devtools-сборка; до первого IPC (реестр ещё
+    // не собран). На Android app_data = activity.dataDir = cwd `run-as`.
+    #[cfg(all(not(desktop), feature = "devtools"))]
+    if let Ok(text) = app
+        .path()
+        .app_data_dir()
+        .and_then(|d| Ok(std::fs::read_to_string(d.join("e2e.env"))?))
+    {
+        for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
+            std::env::set_var(k.trim(), v.trim());
+        }
+    }
+    app.manage(device_config::DeviceState::new(device_config::path(
+        app.path().app_config_dir().ok(),
+    )));
+    #[cfg(desktop)]
+    {
+        tray::setup(app)?;
+        notify::init(app);
+        updater::init(app);
+    }
+    setup_account(app);
+    Ok(())
 }

@@ -1,0 +1,7 @@
+{
+  "identifier": "dev.mangadl.app.e2e",
+  "productName": "MangaDL E2E",
+  "plugins": {
+    "updater": { "dangerousInsecureTransportProtocol": true }
+  }
+}

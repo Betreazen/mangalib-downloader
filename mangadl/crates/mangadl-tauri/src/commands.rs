@@ -60,6 +60,12 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 /// в те же папки глав (тот же принцип, что busy-флаг TRACKER).
 static DOWNLOAD_BUSY: AtomicBool = AtomicBool::new(false);
 
+/// Идёт ли ручная скачка — трей спрашивает перед выходом (S4).
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) fn download_busy() -> bool {
+    DOWNLOAD_BUSY.load(Ordering::SeqCst)
+}
+
 pub async fn search_all_data(query: &str, source_ids: Option<Vec<String>>) -> SearchResponse {
     let agg = Aggregator::new(Some(crate::account_hub::tokens()));
     let (mut titles, errors) = agg.search_all(query, source_ids.as_deref(), 5).await;
@@ -474,7 +480,7 @@ pub async fn tracker_check_now(
     let storage = FsStorage::new(&output_root);
     let toks = crate::account_hub::tokens();
     let make = move |id: &str| registry::create_source(id, toks.get(id).cloned());
-    let reports = tracker::check_all(&make, &lib, &storage).await;
+    let reports = tracker::check_all(&make, &lib, &storage, &tracker::TrackOpts::default()).await;
     {
         let mut st = TRACKER.lock().unwrap_or_else(|e| e.into_inner());
         st.last_run = Some(unix_now());
@@ -644,6 +650,46 @@ pub async fn top_refresh(app: tauri::AppHandle) -> Result<TopCache, String> {
         }
     }
     Ok(cache)
+}
+
+/// Свободное место (байты) на диске, где лежит `path`: «Свободно N ГБ» у папки
+/// в онбординге (S2). Папки может ещё не быть — берётся ближайший предок.
+#[tauri::command]
+pub fn disk_free(path: String) -> Result<u64, String> {
+    let p = std::path::Path::new(&path);
+    let existing = p
+        .ancestors()
+        .find(|a| a.exists())
+        .ok_or_else(|| format!("Нет такого диска: {path}"))?;
+    free_space(existing).map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+fn free_space(p: &std::path::Path) -> std::io::Result<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide: Vec<u16> = p.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut free = 0u64;
+    // SAFETY: `wide` — нуль-терминированная UTF-16 строка, живёт до конца вызова;
+    // `free` — валидный *mut u64; остальные выходы необязательны (null).
+    let ok = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            wide.as_ptr(),
+            &mut free,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(free)
+    }
+}
+
+#[cfg(unix)]
+fn free_space(p: &std::path::Path) -> std::io::Result<u64> {
+    let s = rustix::fs::statvfs(p)?;
+    Ok(s.f_bavail * s.f_frsize)
 }
 
 /// Папка по умолчанию (desktop): <Загрузки>/MangaDL (фолбэк — домашняя папка).

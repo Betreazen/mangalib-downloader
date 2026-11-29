@@ -168,6 +168,7 @@ pub fn parse_chapters_page(
                     ch_team
                 },
                 branch_id: Some(branch_id.to_string()),
+                paid: false,
             }
         })
         .collect())

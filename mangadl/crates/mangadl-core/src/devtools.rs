@@ -409,18 +409,53 @@ pub struct DoctorRow {
     pub verified_failure: bool,
 }
 
+/// Запасной запрос doctor: тайтла из основного запроса может не быть в каталоге
+/// сайта (mangabuff снял «Наруто»), и пустой ответ на него — не поломка сайта.
+const DOCTOR_FALLBACK_QUERY: &str = "ван пис";
+
+/// Пробный поиск doctor: пустой ответ → ещё один запрос. Ошибка сайта — сразу.
+/// Запрос передаётся владеющей строкой: с `&str` future замыкания получает
+/// HRTB-время жизни и перестаёт быть Send (ломает Tauri-команду doctor).
+async fn doctor_probe<F, Fut>(search: F, query: &str) -> Result<String, String>
+where
+    F: Fn(String) -> Fut,
+    Fut: std::future::Future<Output = Result<usize, SourceError>>,
+{
+    for q in [query, DOCTOR_FALLBACK_QUERY] {
+        match search(q.to_string()).await {
+            Ok(0) => continue,
+            Ok(n) if q == query => return Ok(format!("ok ({n} тайтл)")),
+            Ok(n) => return Ok(format!("ok ({n} тайтл, по «{q}»)")),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("пустой ответ поиска".into())
+}
+
+/// Мёртвые для HTTP сайты: doctor их не опрашивает, иначе ждёт таймаут
+/// (inkstory — 5–6 с на мёртвом DNS). Адресно (`test-source`, QA) — работают (D55).
+const DOCTOR_SKIP: &[(&str, &str)] = &[("inkstory", "skip (мёртв: DNS + Anubis, 2026-11-29)")];
+
 /// Health-чек всех источников лёгким поиском: stub → skip, unverified → warn.
 pub async fn run_doctor(tokens: &HashMap<String, String>, query: &str) -> Vec<DoctorRow> {
     let mut rows = Vec::new();
     for m in registry::source_meta() {
-        if m.status == SourceStatus::Stub {
+        let skip = if m.status == SourceStatus::Stub {
+            Some("skip (заглушка)")
+        } else {
+            DOCTOR_SKIP
+                .iter()
+                .find(|(id, _)| *id == m.id)
+                .map(|(_, why)| *why)
+        };
+        if let Some(why) = skip {
             rows.push(DoctorRow {
                 id: m.id.into(),
                 status: m.status,
                 ms: 0,
                 skipped: true,
                 ok: false,
-                message: "skip (заглушка)".into(),
+                message: why.into(),
                 verified_failure: false,
             });
             continue;
@@ -428,11 +463,14 @@ pub async fn run_doctor(tokens: &HashMap<String, String>, query: &str) -> Vec<Do
         let src = registry::create_source(m.id, tokens.get(m.id).cloned())
             .expect("id из реестра создаётся");
         let started = Instant::now();
-        let outcome = match src.search(query, 1).await {
-            Ok(r) if !r.is_empty() => Ok(format!("ok ({} тайтл)", r.len())),
-            Ok(_) => Err("пустой ответ поиска".to_string()),
-            Err(e) => Err(e.to_string()),
-        };
+        let outcome = doctor_probe(
+            |q: String| {
+                let src = &src;
+                async move { src.search(&q, 1).await.map(|r| r.len()) }
+            },
+            query,
+        )
+        .await;
         let ms = started.elapsed().as_millis();
         let (ok, message) = match outcome {
             Ok(msg) => (true, msg),
@@ -469,6 +507,36 @@ pub async fn record_site(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn doctor_probe_falls_back_only_on_empty_result() {
+        // Основной запрос пуст → запасной находит: ok с пометкой запроса.
+        let empty_then_found =
+            |q: String| async move { Ok(usize::from(q == DOCTOR_FALLBACK_QUERY)) };
+        assert_eq!(
+            doctor_probe(empty_then_found, "naruto").await,
+            Ok(format!("ok (1 тайтл, по «{DOCTOR_FALLBACK_QUERY}»)"))
+        );
+        // Оба пусты → «пустой ответ»; ошибка сайта не маскируется запасным запросом.
+        assert_eq!(
+            doctor_probe(|_| async { Ok(0) }, "naruto").await,
+            Err("пустой ответ поиска".into())
+        );
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let failing = |_| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            async { Err(SourceError::Http("x".into(), "HTTP 404".into())) }
+        };
+        assert_eq!(
+            doctor_probe(failing, "naruto").await,
+            Err("x: сеть/HTTP: HTTP 404".into())
+        );
+        assert_eq!(calls.into_inner(), 1);
+        assert_eq!(
+            doctor_probe(|_| async { Ok(2) }, "naruto").await,
+            Ok("ok (2 тайтл)".into())
+        );
+    }
 
     #[test]
     fn test_opts_deserialize_from_panel_json() {

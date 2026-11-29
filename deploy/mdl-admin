@@ -1,0 +1,7 @@
+#!/bin/sh
+# Админка MangaDL с окружением сервиса: sudo mdl-admin admin users
+set -eu
+set -a
+. /etc/mangadl/server.env
+set +a
+exec setpriv --reuid=mangadl --regid=mangadl --init-groups /opt/mangadl/mangadl-server "$@"

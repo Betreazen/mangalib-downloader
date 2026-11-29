@@ -1,7 +1,7 @@
 // Запуск MangaDL.exe под управлением стенда: изолированные папки, WebView2 с
 // CDP-портом, Playwright connectOverCDP. Один вызов launchApp = один экземпляр
 // («устройство»); два вызова с разными портами/папками = два устройства.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -33,7 +33,7 @@ async function waitForCdp(port, proc, timeoutMs) {
 }
 
 /** Главное окно приложения (не окно моста/логина): http://tauri.localhost. */
-async function mainPage(browser, timeoutMs) {
+export async function mainPage(browser, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const pages = browser.contexts().flatMap((c) => c.pages());
@@ -88,16 +88,36 @@ export async function launchApp({ cdpPort, bin = DEFAULT_BIN, home, mockUrl, env
     await waitForCdp(cdpPort, proc, 60_000);
     browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
     const page = await mainPage(browser, 30_000);
-    return new App({ proc, browser, page, home, cdpPort });
+    const shutdown = async ({ keepHome }) => {
+      if (proc.exitCode === null) {
+        // Мягко (WM_CLOSE), как пользователь: при TerminateProcess WebView2 не
+        // успевает сбросить localStorage — настройки «не переживали» перезапуск.
+        const exited = new Promise((r) => proc.once("exit", r));
+        try {
+          execFileSync("taskkill", ["/PID", String(proc.pid)], { stdio: "ignore" });
+        } catch {
+          /* окна нет — добьём ниже */
+        }
+        if (!(await Promise.race([exited.then(() => true), sleep(5000).then(() => false)]))) {
+          proc.kill(); // ponytail: окно ушло в трей (S4) или зависло — тогда жёстко
+          await exited;
+        }
+      }
+      if (!keepHome) await rmRetry(home);
+    };
+    return new App({ browser, page, home, cdpPort, platform: "windows", shutdown });
   } catch (e) {
     proc.kill();
+    // Папку не удаляем: в ней stderr.log и mangadl.log для разбора.
+    e.message += `\nданные экземпляра (логи; удалить вручную): ${home}`;
     throw e;
   }
 }
 
 export class App {
-  constructor({ proc, browser, page, home, cdpPort }) {
-    Object.assign(this, { proc, browser, page, home, cdpPort });
+  /** `shutdown({keepHome})` — платформенная часть закрытия (процесс, папки, adb). */
+  constructor({ browser, page, home, cdpPort, platform, shutdown }) {
+    Object.assign(this, { browser, page, home, cdpPort, platform, shutdown });
     /** Консоль и ошибки страницы: {type, text, t}. */
     this.console = [];
     this.errors = [];
@@ -105,9 +125,9 @@ export class App {
     page.on("pageerror", (e) => this.errors.push({ text: String(e), t: Date.now() }));
   }
 
-  /** Папка вывода по умолчанию (то, что отдаёт default_output_dir). */
+  /** Папка вывода по умолчанию на ПК (то, что отдаёт default_output_dir); на Android — null. */
   get outputRoot() {
-    return path.join(this.home, "MangaDL");
+    return this.home ? path.join(this.home, "MangaDL") : null;
   }
 
   /** Прямой вызов IPC-команды (как фронт: invoke(cmd, args)). */
@@ -138,21 +158,21 @@ export class App {
 
   /** Закрыть экземпляр; `keepHome` — оставить папку данных для разбора. */
   async close({ keepHome = false } = {}) {
+    if (this.closed) return; // сценарий может закрыть сам (напр. перед удалением установки)
+    this.closed = true;
     await this.browser?.close().catch(() => {});
-    if (this.proc.exitCode === null) {
-      this.proc.kill();
-      await new Promise((r) => this.proc.once("exit", r));
-    }
-    if (!keepHome) {
-      // WebView2 отпускает файлы профиля не сразу после смерти процесса.
-      for (let i = 0; i < 10; i++) {
-        try {
-          fs.rmSync(this.home, { recursive: true, force: true });
-          break;
-        } catch {
-          await sleep(500);
-        }
-      }
+    await this.shutdown({ keepHome });
+  }
+}
+
+/** Удалить папку с повторами: WebView2 отпускает файлы профиля не сразу. */
+export async function rmRetry(dir) {
+  for (let i = 0; i < 10; i++) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+      return;
+    } catch {
+      await sleep(500);
     }
   }
 }

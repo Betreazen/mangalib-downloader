@@ -1,0 +1,5 @@
+__MANGADL_DOMAIN__ {
+	encode zstd gzip
+	# text/event-stream Caddy отдаёт без буферизации; heartbeat SSE — 25 с.
+	reverse_proxy 127.0.0.1:8788
+}

@@ -15,7 +15,7 @@ cd mangadl
 build` для повседневной работы не нужен. Эмулятор: AVD `mangadl`
 (Pixel 6, Android 14, x86_64) — `emulator -avd mangadl`.
 
-## ⚠️ Четыре вещи, без которых сборка бесполезна
+## ⚠️ Пять вещей, без которых сборка бесполезна
 
 1. **Фронт вшивается фичей `tauri/custom-protocol`, а не профилем.**
    В крейте `tauri` буквально `dev = !custom-protocol`, так что `--debug`
@@ -44,6 +44,16 @@ build` для повседневной работы не нужен. Эмуля�
    запускает его в каталоге фронта, поэтому в `tauri.conf.json` стоит
    `npm run build` (было `npm --prefix ../../ui run build` — искал
    `<репозиторий>/ui` и падал с ENOENT ещё до компиляции).
+
+5. **Kotlin-обвязку wry/tauri генерируют их build.rs, а не `android init`.**
+   Файлы `gen/android/app/src/main/java/dev/mangadl/app/generated/*.kt`
+   (`Rust.kt`, `WryActivity.kt`…) пишутся при `cargo build`, только если
+   заданы `WRY_ANDROID_PACKAGE`, `WRY_ANDROID_LIBRARY`,
+   `WRY_ANDROID_KOTLIN_FILES_OUT_DIR` (и `TAURI_ANDROID_PROJECT_PATH`). Их
+   обычно ставит tauri-cli. Наш `android-apk.sh` обходит tauri-cli и теперь
+   задаёт их сам. Без них после обновления tauri/wry в APK остаются старые
+   `.kt`, JNI-имена расходятся с `.so`, и приложение падает на старте:
+   `UnsatisfiedLinkError: … Rust.create()` (поймано E2E-стендом, S5-03).
 
 Ниже — **две грабли Windows**, на которые ушло больше всего времени.
 
