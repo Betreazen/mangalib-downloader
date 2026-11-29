@@ -13,7 +13,7 @@
 
 ## Ждёт решения пользователя
 
-- (пока ничего)
+- Google OAuth client (Desktop, Testing) — инструкция [GOOGLE-OAUTH.md](GOOGLE-OAUTH.md); нужен S1 для живого входа
 
 ## Журнал слияний в `v3`
 
