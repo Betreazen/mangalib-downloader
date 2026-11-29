@@ -27,6 +27,13 @@ export const DEFAULT_CATALOG = {
       adult: true,
       chapters: [{ number: "1", name: "18+", pages: 2 }],
     },
+    {
+      // Для скачки в фоне (спека S5 § 10.3 п. 3): 40 глав по 2 страницы.
+      id: "e2e-long",
+      title: "Длинный тайтл E2E",
+      alt_titles: ["Long E2E"],
+      chapters: Array.from({ length: 40 }, (_, i) => ({ number: String(i + 1), name: "", pages: 2 })),
+    },
   ],
 };
 

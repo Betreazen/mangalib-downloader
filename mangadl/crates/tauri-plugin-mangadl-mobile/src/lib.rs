@@ -148,6 +148,96 @@ pub fn google_sign_in<R: Runtime>(
     }
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ServiceArgs<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<&'a str>,
+    text: &'a str,
+    /// 0..100; -1 — неизвестно (полоса «бегает»).
+    progress: i32,
+}
+
+fn service_call<R: Runtime>(
+    app: &AppHandle<R>,
+    cmd: &str,
+    args: ServiceArgs,
+) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return android::call(app, cmd, args);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, cmd, args);
+        only_android()
+    }
+}
+
+/// Foreground-service на время очереди скачки (спека § 7): постоянное
+/// уведомление «title · text» с прогрессом. Скачка остаётся в Rust; сервис
+/// только не даёт системе убить процесс, пока приложение свёрнуто.
+pub fn download_service_start<R: Runtime>(
+    app: &AppHandle<R>,
+    title: &str,
+    text: &str,
+) -> Result<(), String> {
+    let args = ServiceArgs {
+        title: Some(title),
+        text,
+        progress: -1,
+    };
+    service_call(app, "downloadServiceStart", args)
+}
+
+/// Обновить текст и прогресс (0..100, `None` — неизвестно).
+pub fn download_service_update<R: Runtime>(
+    app: &AppHandle<R>,
+    text: &str,
+    progress: Option<u8>,
+) -> Result<(), String> {
+    let args = ServiceArgs {
+        title: None,
+        text,
+        progress: progress.map_or(-1, i32::from),
+    };
+    service_call(app, "downloadServiceUpdate", args)
+}
+
+/// Остановить сервис; непустой `summary` — итоговое уведомление.
+pub fn download_service_stop<R: Runtime>(app: &AppHandle<R>, summary: &str) -> Result<(), String> {
+    let args = ServiceArgs {
+        title: None,
+        text: summary,
+        progress: -1,
+    };
+    service_call(app, "downloadServiceStop", args)
+}
+
+/// Спросить разрешение на уведомления (Android 13+), если ещё не дано.
+/// → `true`, если разрешено (встроенная команда Tauri по алиасу «notifications»).
+pub fn request_notification_permission<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
+    #[cfg(target_os = "android")]
+    {
+        #[derive(Serialize)]
+        struct Req {
+            permissions: [&'static str; 1],
+        }
+        #[derive(Deserialize)]
+        struct Resp {
+            notifications: Option<String>,
+        }
+        let req = Req {
+            permissions: ["notifications"],
+        };
+        let r: Resp = android::call(app, "requestPermissions", req)?;
+        Ok(r.notifications.as_deref() == Some("granted"))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(true) // ПК: разрешения на уведомления нет
+    }
+}
+
 #[tauri::command]
 async fn insets<R: Runtime>(app: AppHandle<R>) -> Result<Insets, String> {
     #[cfg(target_os = "android")]
@@ -211,6 +301,20 @@ async fn google_sign_in_probe<R: Runtime>(
     .map_err(|e| e.to_string())
 }
 
+/// Проба сервиса скачки для стенда: `action` = "start" | "stop".
+#[tauri::command]
+async fn download_service_probe<R: Runtime>(
+    app: AppHandle<R>,
+    action: String,
+    text: String,
+) -> Result<(), String> {
+    match action.as_str() {
+        "start" => download_service_start(&app, "MangaDL E2E", &text),
+        "stop" => download_service_stop(&app, &text),
+        other => Err(format!("неизвестное действие: {other}")),
+    }
+}
+
 /// Регистрация: `builder.plugin(tauri_plugin_mangadl_mobile::init())`.
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("mangadl-mobile")
@@ -218,7 +322,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             insets,
             open_url,
             session_selftest,
-            google_sign_in_probe
+            google_sign_in_probe,
+            download_service_probe
         ])
         .setup(|_app, _api| {
             #[cfg(target_os = "android")]
