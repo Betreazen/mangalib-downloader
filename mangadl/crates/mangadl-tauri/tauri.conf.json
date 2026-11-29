@@ -41,7 +41,9 @@
   "plugins": {
     "updater": {
       "pubkey": "",
-      "endpoints": [],
+      "endpoints": [
+        "https://193-181-219-218.sslip.io/v1/update/latest.json"
+      ],
       "windows": {
         "installMode": "passive"
       }

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::library::Library;
 use crate::reader;
 use crate::source::{canon_key, chapter_key};
+use crate::tracker::TrackAction;
 
 /// Сколько отрезков показывать в подписи, дальше «…».
 const LABEL_SEGMENTS: usize = 3;
@@ -162,26 +163,20 @@ pub enum AutoMode {
     Notify,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AutoAction {
-    Download,
-    Notify,
-}
-
-/// Качать ли новые главы тайтла на этом устройстве (спека S4 §6).
+/// Качать ли новые главы тайтла на этом устройстве (спека S4 §6); ответ —
+/// параметр трекера (`TrackOpts::action`, S3 §6.3).
 /// `title_flag` — запись `autodl` тайтла; без неё в режиме `selected`
 /// решает `has_local` («на устройстве уже есть главы», D46/Q-S4-1).
-pub fn decide(mode: AutoMode, title_flag: Option<bool>, has_local: bool) -> AutoAction {
+pub fn decide(mode: AutoMode, title_flag: Option<bool>, has_local: bool) -> TrackAction {
     let download = match mode {
         AutoMode::All => true,
         AutoMode::Notify => false,
         AutoMode::Selected => title_flag.unwrap_or(has_local),
     };
     if download {
-        AutoAction::Download
+        TrackAction::Download
     } else {
-        AutoAction::Notify
+        TrackAction::Notify
     }
 }
 
@@ -304,7 +299,7 @@ mod tests {
 
     #[test]
     fn decide_table() {
-        use AutoAction::{Download, Notify};
+        use crate::tracker::TrackAction::{Download, Notify};
         for (mode, flag, local, want) in [
             (AutoMode::All, None, false, Download),
             (AutoMode::All, Some(false), false, Download),
