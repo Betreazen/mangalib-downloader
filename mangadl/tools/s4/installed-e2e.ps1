@@ -6,14 +6,18 @@
 #>
 param([switch] $Keep)
 $ErrorActionPreference = "Stop"
-$env:CARGO_BUILD_JOBS = "6"
+$env:CARGO_BUILD_JOBS = "4"
 Set-Location (Join-Path $PSScriptRoot "../..")          # mangadl/
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("mangadl-s4-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
 New-Item -ItemType Directory $tmp | Out-Null
 $app = Join-Path $tmp "app"
+# Страховка: установщик обновления перезапускает приложение — пусть и этот
+# процесс (наследует env) живёт в tempdir, а не в профиле пользователя.
+$env:MANGADL_HOME = Join-Path $tmp "home"
+$env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $tmp "home\webview2"
 $srv = $null
 try {
-  cargo tauri signer generate --ci -w "$tmp\test.key" -p '""'
+  cargo tauri signer generate --ci -w "$tmp\test.key"   # --ci без -p = пустой пароль
   if ($LASTEXITCODE) { throw "signer generate упал" }
   $env:TAURI_SIGNING_PRIVATE_KEY = "$tmp\test.key"
   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
