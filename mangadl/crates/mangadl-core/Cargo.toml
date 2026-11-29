@@ -41,5 +41,10 @@ rustls = { version = "0.23", default-features = false, features = ["std", "aws-l
 webpki-roots = "1"
 
 [dev-dependencies]
+criterion = "0.8.2"
 tempfile = "3"
 wiremock = "0.6"
+
+[[bench]]
+name = "hot_paths"
+harness = false

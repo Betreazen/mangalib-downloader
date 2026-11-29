@@ -27,4 +27,5 @@ graphify-out/
 *.rar
 
 # Claude Code: локальные разрешения этой машины/сессии
-.claude/
+.claude/*
+!.claude/skills/
