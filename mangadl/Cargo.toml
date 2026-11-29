@@ -6,6 +6,7 @@ members = [
     "crates/mangadl-tauri",
     "crates/mangadl-sync",
     "crates/mangadl-server",
+    "crates/mangadl-account",
     "crates/tauri-plugin-mangadl-mobile",
 ]
 

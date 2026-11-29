@@ -43,17 +43,27 @@ mangadl/
     library.rs / reader.rs  Library/ на диске: manga.json+state.json+merge+экспорт /
                           скан тайтлов и глав для читалки
     tracker.rs            трекер новых глав tracked-тайтлов + автодокачка (Ф3)
+    inventory.rs / remote.rs  v3 S4: главы устройства отрезками + decide /
+                          команда «скачать на другом устройстве» (чистая логика)
     top.rs                сводный топ-100: catalog_top 3 сайтов + байес (Ф4)
     download.rs           страницы: fetch_full_bytes, ZIP-главы (comx), терпимость к битым
     convert.rs / package.rs  формат/AVIF→JPG (фича avif) / CBZ
     tokens.rs / storage.rs   tokens.json (~/.mangalib_downloader) / OutputStorage
     devtools.rs / record.rs  per-site прогоны (QA) / запись живых фикстур
-  crates/mangadl-cli      sources|search|test-source|test-all|record|doctor
+  crates/mangadl-sync     v3: Record/Kind, LWW merge, DTO API v1, проекция TitleState, формы IPC S1
+  crates/mangadl-server   v3: axum+rusqlite из модулей (modules.rs), вход Google, синк, CLI admin/backup, testkit
+  crates/mangadl-account  v3: account.db, outbox, синк-клиент, импорт v2, симулятор сходимости
+  crates/mangadl-cli      sources|search|test-source|test-all|record|doctor|sim
   crates/mangadl-tauri    оболочка Tauri 2: commands.rs (IPC), headless_bridge.rs
-                          (WebviewBridge), token_capture.rs (окно логина; devtools)
+                          (WebviewBridge), token_capture.rs (окно логина сайтов),
+                          S1: account_hub.rs, auth.rs, commands_s1.rs, session_store.rs;
+                          S4: tray.rs, notify.rs, updater.rs, device_config.rs
+                          (device.json), pc_stubs.rs (заглушки для мобилы)
   ui/                     Svelte 5: Поиск/Тайтл/Библиотека/Читалка/Кабинет/
                           Топ-100/Загрузки/Настройки + QaPanel
   tools/e2e/              E2E-стенд .exe (CDP + Playwright, mock-сайт; README)
+  (сценарии S4 — трей, тосты, обновление — тоже в tools/e2e)
+  scripts/release.ps1     подписанный релиз + latest.json (docs/RELEASE.md)
 docs/                     ARCHITECTURE, SITES, ANDROID-BUILD, AVIF-BUILD,
                           perf-log (журнал оптимизаций)
   v3/                     README, DISCUSSION (решения), UI-SPEC, mockups/
@@ -135,6 +145,13 @@ emulator -avd mangadl                       # эмулятор Pixel 6 / Android
   comctl v6 Windows не даёт стартовать (`0xc0000139`) — падают ВСЕ его тесты.
 - Обход каталогов — `DirEntry::file_type()`, не `path.is_file()/is_dir()`:
   на Windows это stat на каждый файл (скан библиотеки был 5.8 с вместо 0.5).
+- **Тосты Windows молча теряются,** если exe не установлен и лежит не в
+  `targetdebug|release` (`targete2e`, свой `CARGO_TARGET_DIR`): плагин
+  ставит AUMID = identifier, а ярлыка «Пуск» с ним нет. Проверять тосты
+  только на установленной сборке (`tools/e2e/installed-e2e.ps1`).
+- Под `MANGADL_HOME` (стенд E2E) `single-instance` выключен (стенд запускает
+  несколько «устройств»; включает `MANGADL_SINGLE_INSTANCE=1`), а автозапуск
+  пишет значение «MangaDL E2E», чтобы не задеть настоящую установку.
 - `.cargo/config.toml` форсирует статическую dav1d из `C:\dav1d-install` для
   всех платформ; в CI (Linux) env job переключает на `libdav1d-dev` (dylib).
 

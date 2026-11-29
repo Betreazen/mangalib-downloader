@@ -7,6 +7,7 @@ pub mod config;
 pub mod core;
 pub mod crypto;
 pub mod db;
+pub mod devices; // S4
 pub mod error;
 pub mod events;
 pub mod limits;
@@ -18,6 +19,7 @@ pub mod sync;
 pub mod testkit;
 pub mod tokens;
 pub mod tracker;
+pub mod update; // S4
 
 pub use auth::AuthUser;
 pub use error::ApiError;

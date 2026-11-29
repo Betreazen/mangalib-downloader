@@ -10,7 +10,6 @@
 
 use std::sync::Mutex;
 
-use mangadl_core::tokens;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// Стартовые страницы логина по источникам. Покрывают ВЕСЬ реестр — логин
@@ -231,10 +230,14 @@ fn store_captured_token(app: &tauri::AppHandle, token: &str) {
     }
     // Дедуп: cookie-путь дёргается на каждое изменение хранилищ — не сохраняем и
     // не шумим в лог, если тот же токен уже лежит.
-    if tokens::load_tokens().get(&source_id).map(String::as_str) == Some(token) {
+    if crate::account_hub::tokens()
+        .get(&source_id)
+        .map(String::as_str)
+        == Some(token)
+    {
         return;
     }
-    if let Err(e) = tokens::save_token(&source_id, token) {
+    if let Err(e) = crate::account_hub::save_token(&source_id, token) {
         tracing::warn!(source = %source_id, error = %e, "не удалось сохранить токен");
         return;
     }
