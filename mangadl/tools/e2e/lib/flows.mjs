@@ -10,8 +10,16 @@ export const MOCK_TITLE = "Тестовая манга E2E";
 /** Раздел «Моё» (библиотека + кабинет v2). */
 export const LIBRARY = /Моё/;
 
-/** Приложение загрузилось: каркас с разделами на экране. */
+/** Приложение загрузилось: каркас с разделами ИЛИ онбординг (без входа —
+ * экран «Войди, чтобы начать»). Для install/plugin: им вход не нужен. */
 export async function waitReady(app, timeout = 30_000) {
+  const shell = app.page.getByRole("navigation", { name: "Разделы" });
+  const onboarding = app.page.getByRole("heading", { name: /Войди, чтобы начать|Как тебя подписывать/ });
+  await shell.or(onboarding).first().waitFor({ timeout });
+}
+
+/** Каркас после входа: сайдбар с разделами. */
+export async function waitShell(app, timeout = 30_000) {
   await app.page.getByRole("navigation", { name: "Разделы" }).waitFor({ timeout });
 }
 
@@ -111,7 +119,7 @@ export async function launchSignedIn({ launch, server }, { name = "e2e-pc", nick
   }
   if (me.nick || nick) {
     try {
-      await waitReady(app);
+      await waitShell(app);
     } catch (e) {
       // Диагностика для отчёта: где застряли и что думает бэкенд о входе.
       const st = await app.invoke("auth_status").catch((x) => String(x));

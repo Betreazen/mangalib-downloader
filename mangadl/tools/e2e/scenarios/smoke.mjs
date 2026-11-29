@@ -3,7 +3,7 @@
 //   cargo build -p mangadl-server && node tools/e2e/build.mjs
 // На эмуляторе вход без Google — забота S5 (сервер хоста ему не виден).
 import path from "node:path";
-import { downloadAll, openReader, MOCK_TITLE, waitReady, launchSignedIn } from "../lib/flows.mjs";
+import { downloadAll, openReader, MOCK_TITLE, waitShell, launchSignedIn } from "../lib/flows.mjs";
 
 export default async function smoke({ launch, server, journal, live, android }) {
   if (live) throw new Error("smoke рассчитан на mock-режим (без --live)");
@@ -11,7 +11,7 @@ export default async function smoke({ launch, server, journal, live, android }) 
   let outputRoot;
 
   await journal.step("Запуск: окно и реестр из одного mock", async () => {
-    await waitReady(app);
+    await waitShell(app);
     const boot = await app.invoke("app_bootstrap");
     const ids = boot.sources.map((s) => s.id);
     if (ids.join() !== "mock") throw new Error(`реестр не mock: ${ids}`);
