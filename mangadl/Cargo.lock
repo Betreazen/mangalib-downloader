@@ -3425,6 +3425,7 @@ dependencies = [
  "directories",
  "mangadl-core",
  "mangadl-sync",
+ "rustix",
  "serde",
  "serde_json",
  "tauri",
@@ -3433,6 +3434,7 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

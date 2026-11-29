@@ -541,3 +541,17 @@ fn s1_shapes_match_frontend() {
     assert_eq!(k, HistoryKind::Recent);
     assert_eq!(ERR_NOT_SIGNED_IN, "not_signed_in");
 }
+
+#[test]
+fn disk_free_reports_space_even_for_missing_folder() {
+    // Онбординг показывает «Свободно N ГБ» для папки, которой ещё может не быть.
+    let tmp = std::env::temp_dir();
+    let free =
+        mangadl_tauri_lib::commands::disk_free(tmp.display().to_string()).expect("есть место");
+    assert!(free > 0);
+    let missing = tmp.join("mangadl-нет-такой-папки").join("глубже");
+    assert_eq!(
+        mangadl_tauri_lib::commands::disk_free(missing.display().to_string()).map(|f| f > 0),
+        Ok(true)
+    );
+}

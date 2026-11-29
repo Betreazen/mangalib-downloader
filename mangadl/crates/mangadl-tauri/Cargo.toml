@@ -46,6 +46,14 @@ tauri-plugin-dialog = "2"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
+# disk_free: свободное место на диске папки вывода (онбординг, S2). Обе уже есть
+# в дереве зависимостей — новых крейтов не добавляют.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [dev-dependencies]
 # Формы IPC S1 (mangadl_sync::ipc) закреплены в tests/ipc_contract.rs.
 mangadl-sync = { path = "../mangadl-sync" }
