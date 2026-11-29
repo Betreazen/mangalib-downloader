@@ -56,7 +56,7 @@ export default async function s2Onboarding({ launch, server, journal, live }) {
 
   const b = await launchSignedIn({ launch, server }, { name: "pc-b", device: 2, srv: a.srv, email: a.email, nick: null });
   await journal.step(
-    "Второе устройство того же пользователя: ник и тема пришли с сервера",
+    "Второе устройство того же пользователя: тема пришла синком с сервера",
     async () => {
       await syncDone(b.app);
       await b.app.page.reload();

@@ -110,11 +110,11 @@ export async function launchSignedIn({ launch, server }, { name = "e2e-pc", nick
     await app.invoke("set_nick", { nick });
     await app.page.reload();
   } else if (me.nick) {
-    // Засеянный дом не знает ник (при входе Google его отдаёт сервер):
-    // подтягиваем синком, затем перезагрузка — каркас без онбординга.
+    // Засеянный дом не знает ник: при входе Google его отдаёт сервер, а синк
+    // ник не переносит (клиент S1 берёт его только из входа и set_nick).
+    // Ставим тот же ник пользователя — сервер примет свой же.
     await app.invoke("sync_now");
-    const until = Date.now() + 30_000;
-    while (!(await app.invoke("auth_status")).nick && Date.now() < until) await new Promise((r) => setTimeout(r, 400));
+    if (!(await app.invoke("auth_status")).nick) await app.invoke("set_nick", { nick: me.nick });
     await app.page.reload();
   }
   if (me.nick || nick) {
