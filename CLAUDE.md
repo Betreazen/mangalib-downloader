@@ -67,6 +67,7 @@ cargo run -p mangadl-tauri                  # GUI
 cargo test --workspace                      # PR-гейт (сеть не нужна)
 cargo run -p mangadl-cli -- doctor          # health-чек всех сайтов (live)
 cargo run -p mangadl-cli -- test-all --verified-only   # pipeline по всем (live)
+cargo bench -p mangadl-core --bench hot_paths -- --baseline before  # горячие пути (docs/perf-log.md)
 ./scripts/android-apk.sh                    # APK в эмулятор (x86_64); aarch64 — телефон
 emulator -avd mangadl                       # эмулятор Pixel 6 / Android 14
 # QA-окно: $env:MANGADL_MODE="site-test"; cargo run -p mangadl-tauri  (или Ctrl+Shift+D)
@@ -121,6 +122,13 @@ emulator -avd mangadl                       # эмулятор Pixel 6 / Android
   обходы в docs/ANDROID-BUILD.md.
 - reqwest: фича называется `rustls`, не `rustls-tls`; mangadex требует
   НЕ-браузерный User-Agent.
+- Тесты `mangadl-tauri` не должны вызывать код, линкующий API окна
+  (`WebviewWindow::close` в Drop и т.п.): тестовому exe без манифеста
+  comctl v6 Windows не даёт стартовать (`0xc0000139`) — падают ВСЕ его тесты.
+- Обход каталогов — `DirEntry::file_type()`, не `path.is_file()/is_dir()`:
+  на Windows это stat на каждый файл (скан библиотеки был 5.8 с вместо 0.5).
+- `.cargo/config.toml` форсирует статическую dav1d из `C:\dav1d-install` для
+  всех платформ; в CI (Linux) env job переключает на `libdav1d-dev` (dylib).
 
 ## Скиллы и правила (что применяем)
 
