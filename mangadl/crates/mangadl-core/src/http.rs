@@ -110,6 +110,18 @@ pub fn default_client() -> Result<reqwest::Client, SourceError> {
         .map_err(|e| SourceError::Http("client".into(), e.to_string()))
 }
 
+/// «HTTP 404», а если сайт увёл редиректом на другой путь, то
+/// «HTTP 404 (редирект на /_c)»: так видны анти-бот-заглушки (comx), которые
+/// иначе выглядят как «страницы нет».
+fn status_message(status: u16, requested: &str, landed: &reqwest::Url) -> String {
+    let moved = reqwest::Url::parse(requested).is_ok_and(|u| u.path() != landed.path());
+    if moved {
+        format!("HTTP {status} (редирект на {})", landed.path())
+    } else {
+        format!("HTTP {status}")
+    }
+}
+
 /// Запрос с уважением лимитов: токен-бакет, ретраи, 429/Retry-After.
 /// Порт `request_with_retries` из ratelimit.py.
 pub async fn request_with_retries(
@@ -169,7 +181,10 @@ pub async fn request_with_retries(
                 } else if resp.status().is_client_error() || resp.status().is_server_error() {
                     // Неретраябельный статус — сразу ошибка (как raise_for_status).
                     tracing::debug!(url, status, %method, "неретраябельная ошибка HTTP");
-                    return Err(SourceError::Http(url.to_string(), format!("HTTP {status}")));
+                    return Err(SourceError::Http(
+                        url.to_string(),
+                        status_message(status, url, resp.url()),
+                    ));
                 } else {
                     tracing::debug!(url, status, %method, attempt, "HTTP ok");
                     return Ok(resp);
@@ -199,6 +214,23 @@ pub async fn request_with_retries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_message_names_redirect_target_only_when_path_changed() {
+        let landed = reqwest::Url::parse("https://s.test/_c?t=abc").unwrap();
+        assert_eq!(
+            status_message(404, "https://s.test/search/x", &landed),
+            "HTTP 404 (редирект на /_c)"
+        );
+        // Query от req.query() — не редирект.
+        let same = reqwest::Url::parse("https://s.test/search/x?q=1").unwrap();
+        assert_eq!(
+            status_message(404, "https://s.test/search/x", &same),
+            "HTTP 404"
+        );
+        // Префикс «HTTP 403» сохраняется — по нему трекер S3 считает блоки.
+        assert!(status_message(403, "https://s.test/a", &landed).starts_with("HTTP 403"));
+    }
 
     #[test]
     fn retry_after_seconds() {

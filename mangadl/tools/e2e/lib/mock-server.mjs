@@ -4,7 +4,10 @@
 import http from "node:http";
 import zlib from "node:zlib";
 
-/** Каталог по умолчанию: один тайтл, 3 главы по 3 страницы; глава 3 платная. */
+/**
+ * Каталог по умолчанию: «Тестовая манга E2E» — 3 главы по 3 страницы, глава 3
+ * платная; «Взрослый тайтл E2E» — с меткой 18+ (`adult`, D14) для фильтра S2.
+ */
 export const DEFAULT_CATALOG = {
   titles: [
     {
@@ -16,6 +19,13 @@ export const DEFAULT_CATALOG = {
         { number: "2", name: "Продолжение", pages: 3 },
         { number: "3", name: "Платная", pages: 3, locked: true },
       ],
+    },
+    {
+      id: "e2e-adult",
+      title: "Взрослый тайтл E2E",
+      alt_titles: ["Adult E2E"],
+      adult: true,
+      chapters: [{ number: "1", name: "18+", pages: 2 }],
     },
   ],
 };
@@ -87,6 +97,7 @@ export async function startMockServer({ port = 0, catalog = DEFAULT_CATALOG } = 
           url: `${base}/title/${t.id}`,
           cover: `${base}/img/cover/${t.id}.png`,
           chapters_count: null,
+          adult: t.adult ?? null,
           extra: null,
         })),
       );

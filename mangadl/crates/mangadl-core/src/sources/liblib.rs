@@ -275,6 +275,21 @@ fn team_label(teams: &[String]) -> String {
     }
 }
 
+/// HentaiLib без действующего токена (нет или истёк) отвечает 404 на любую
+/// главу, хотя поиск и список глав анонимны (SITES.md). Отдаём `AuthRequired`:
+/// «HTTP 404» выглядел как сломанный адаптер.
+fn chapter_404_to_auth(site: &LibSite, e: SourceError) -> SourceError {
+    match e {
+        SourceError::Http(_, ref msg) if site.id == "hentailib" && msg.starts_with("HTTP 404") => {
+            SourceError::AuthRequired(format!(
+                "{} (нужен действующий токен: без него главы отдают 404)",
+                site.name
+            ))
+        }
+        other => other,
+    }
+}
+
 /// Разбор списка глав + разворот по веткам — порт `api.get_chapters`
 /// (включая «грязные данные»: ветка/команда может быть строкой) +
 /// `_LibSource.get_chapters` (одна ChapterInfo на ветку).
@@ -590,7 +605,8 @@ impl MangaSource for LibSource {
         }
         let raw = self
             .get_text(&format!("{LIB_API_BASE}/manga/{manga_id}/chapter"), &q)
-            .await?;
+            .await
+            .map_err(|e| chapter_404_to_auth(self.site, e))?;
         let pages = parse_chapter_pages(&raw, self.site)?;
         let sample = pages
             .first()
@@ -669,6 +685,23 @@ mod tests {
         let raw = r#"{"data":{"pages":[],"restricted_view":{"is_open":false,"price":5}}}"#;
         let err = parse_chapter_pages(raw, &MANGALIB).expect_err("платная");
         assert!(matches!(err, SourceError::Locked(_)));
+    }
+
+    #[test]
+    fn hentailib_chapter_404_means_auth_required() {
+        let e404 = || SourceError::Http("u".into(), "HTTP 404".into());
+        let err = chapter_404_to_auth(&HENTAILIB, e404());
+        assert!(matches!(err, SourceError::AuthRequired(ref m) if m.contains("токен")));
+        // У mangalib 404 — настоящая «нет главы», не подменяем.
+        assert!(matches!(
+            chapter_404_to_auth(&MANGALIB, e404()),
+            SourceError::Http(..)
+        ));
+        let e500 = SourceError::Http("u".into(), "HTTP 500".into());
+        assert!(matches!(
+            chapter_404_to_auth(&HENTAILIB, e500),
+            SourceError::Http(..)
+        ));
     }
 
     #[test]

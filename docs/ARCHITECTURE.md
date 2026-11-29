@@ -152,6 +152,11 @@ failed** (а не «тихо пусто»). Страницы пишет толь
 - `plan_restore` — план докачки после импорта: по `chapter_sources` строит
   задания «(source_id, manga_id, главы)», главы без метки берёт с best;
   сбойный сайт уходит в warn, план не рвётся.
+- v3 (S3 §6.3): `TrackOpts { action: Download | Notify, only }` — «качать
+  или только сообщить» (решает `autodl::decide` S4) и фильтр источников
+  (клиент пропускает сайты, которые проверяет сервер).
+  `pending_from_hint(lib, dir, keys)` — новые главы по подсказке серверного
+  трекера без похода на сайт.
 
 ## Топ-100 (`top.rs`)
 
@@ -301,6 +306,35 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
 - **Фронт:** Svelte → React 19 + shadcn/ui + Tailwind v4
   ([v3/UI-SPEC.md](v3/UI-SPEC.md)). IPC-контракт ядра сохраняется.
 
+## Устройства, трей, обновления (v3, S4) — as-built клиентской части
+
+Спека — [superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md](superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md).
+Серверная часть (`/v1/devices`, `/v1/update/*`) и записи синка подключаются
+после каркаса S1.
+
+- **Ядро, чистая логика:** `inventory.rs` (главы тайтла на диске в компактных
+  отрезках по томам: значение записи `inventory`; `label`/`segments` для
+  «Где лежит»; правило автоскачки `decide`) и `remote.rs` (команда «скачать
+  на другом устройстве»: что получателю делать с записью — `next_action`,
+  какие главы качать — `select_chapters`). Тестируются без окна.
+- **`mangadl-tauri`:** `device_config.rs` (`device.json`: `install_id`, трей,
+  флаги подсказок; корень — `$MANGADL_HOME/config` или `app_config_dir`),
+  `tray.rs` (значок, меню, крестик → трей, выход с вопросом при скачке,
+  автозапуск с `--autostart`), `notify.rs` (все тосты + диагностика AUMID),
+  `updater.rs` (проверка 10 с после старта и раз в сутки, установка в один
+  клик). На мобиле те же команды отдаёт `pc_stubs.rs`.
+- **Порядок плагинов:** `single-instance` первым (под `MANGADL_HOME` только
+  с `MANGADL_SINGLE_INSTANCE=1`), затем autostart, notification, updater,
+  dialog. `setup` один — `setup_app` в `lib.rs`.
+- **Фоновые часы — в Rust** (`tokio::time`): скрытый WebView2 тормозит
+  JS-таймеры. Фронт будят события (`tray://check-now`, `notify://open`,
+  `update://available|progress`).
+- **Окно стартует скрытым** на Windows (`tauri.windows.conf.json`), его
+  показывает `tray::setup`, если запуск не из автозапуска.
+- **Релизы:** `scripts/release.ps1` → каталог `latest.json` + `files/`
+  (та же раскладка у сервера и у `tools/s4/serve.mjs`). Порядок выпуска и
+  ключ — [RELEASE.md](RELEASE.md). E2E — `tools/s4/`.
+
 ### Сервер v3 (`mangadl-server`) — as-built, каркас
 
 - **Модули.** Сервер = `modules()` в `src/modules.rs`. Модуль — `Module {
@@ -324,6 +358,23 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
   `srv.set_now(ms)`. Пример — `crates/mangadl-server/tests/skeleton.rs`.
 - **CLI:** `mangadl-server serve | admin …`; `admin dev-session` — только при
   `MANGADL_DEV=1`, печатает токен сессии.
+- **SSE (`events.rs`, S3):** `GET /v1/events` — `hello {seq}`, `records
+  {seq, device}` (из `Event::RecordsChanged`, кроме своего устройства),
+  `resync` при отставании; heartbeat `: ping` 25 с; раз в 60 с проверка, что
+  у устройства есть живые сессии (иначе поток закрывается). В `testkit`
+  интервалы 300 мс.
+- **Трекер (`tracker/`, S3, D15/D33):** тик раз в 30 с. Цели `(source_id,
+  manga_id)` пересобираются из записей `tracked` + `title` (дедуп),
+  очередь на сайт с паузой ≥ 1 с, интервал 2 ч ± 20 %. Результат —
+  записи `kind=tracker` подписчикам через `sync::store::write_as_server`.
+  Здоровье сайтов: 3 × 403/429 → `down` 6 ч → проба → ×2 до 24 ч,
+  `NotImplemented` → `client`. `GET /v1/tracker/status`, `admin tracker`.
+  ENV `MANGADL_TRACKER=0`, `MANGADL_TRACKER_INTERVAL_MIN`, `_GAP_MS`,
+  `_BATCH`. Логика тика — `tracker::tick(&st, &make, &cfg)`, тесты и
+  симулятор (`tests/tracker_sim.rs`, 50 × 100 подписок, сутки виртуального
+  времени) зовут его с фейковыми сайтами.
+- **Деплой** — `deploy/` (README): musl в Docker, systemd на 127.0.0.1:8788,
+  блок в Caddy rustcraft-web на tidewill, домен `193-181-219-218.sslip.io`.
 
 ## Как добавить источник
 

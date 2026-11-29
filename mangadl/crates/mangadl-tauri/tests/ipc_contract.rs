@@ -485,6 +485,56 @@ fn restore_plan_shape_matches_cabinet() {
     }
 }
 
+#[test]
+fn inventory_record_shape() {
+    use mangadl_core::inventory::{AutoMode, Inventory};
+    let v = serde_json::to_value(Inventory::from_keys(["-1", "-2", "-2.5"])).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({"count": 3, "vols": {"": {"runs": [[1, 2]], "other": ["2.5"]}}})
+    );
+    assert_eq!(serde_json::to_value(AutoMode::Notify).unwrap(), "notify");
+}
+
+#[test]
+fn remote_command_shape() {
+    use mangadl_core::remote::{RemoteCommand, Select};
+    let raw = r#"{"target":"d2","from":"d1","uid":"u","title":"T","source_id":"mangalib",
+                  "manga_id":"1","select":{"kind":"keys","keys":["-1"]},"created_at":5}"#;
+    let c: RemoteCommand = serde_json::from_str(raw).expect("фронт шлёт такую форму");
+    assert_eq!(
+        c.select,
+        Select::Keys {
+            keys: vec!["-1".into()]
+        }
+    );
+    assert_eq!(c.branch_id, None);
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[test]
+fn notify_note_accepts_front_payload() {
+    let n: mangadl_tauri_lib::notify::Note =
+        serde_json::from_str(r#"{"title":"Скачано","body":"42 гл."}"#).unwrap();
+    assert_eq!(n.route, None);
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[test]
+fn update_status_shape() {
+    let v = serde_json::to_value(mangadl_tauri_lib::updater::UpdateStatus::default()).unwrap();
+    for k in [
+        "current",
+        "available",
+        "notes",
+        "checked_at",
+        "error",
+        "configured",
+    ] {
+        assert!(v.get(k).is_some(), "нет поля {k}");
+    }
+}
+
 /// Формы IPC S1 (таблица «Формы IPC S1» в плане S1): по ним S2 строит фейк.
 #[test]
 fn s1_shapes_match_frontend() {
