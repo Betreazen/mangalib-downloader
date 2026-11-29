@@ -72,11 +72,12 @@ pub async fn login_google(
     version: &str,
     id_token: &str,
     device: DeviceInfo,
+    nonce: Option<&str>,
 ) -> Result<AuthResponse, AccountError> {
     let body = GoogleAuthRequest {
         id_token: id_token.into(),
         device,
-        nonce: None,
+        nonce: nonce.map(String::from),
     };
     let resp = http_client()?
         .post(format!("{}/v1/auth/google", base.trim_end_matches('/')))
