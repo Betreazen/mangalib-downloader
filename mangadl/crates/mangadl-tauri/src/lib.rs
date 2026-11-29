@@ -316,6 +316,7 @@ fn setup_account(app: &tauri::App) {
         prev(info);
     }));
     account_hub::spawn_loop(app.handle().clone());
+    account_hub::spawn_events();
 }
 
 /// Собрать и запустить приложение. На desktop зовётся из `main`; на мобиле

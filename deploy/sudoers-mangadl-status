@@ -1,0 +1,4 @@
+# /etc/sudoers.d/91-mangadl-status — мониторинг MangaDL без пароля.
+# "" в конце: только вызов без аргументов. Удалить:
+#   sudo rm /etc/sudoers.d/91-mangadl-status /usr/local/sbin/mangadl-status
+tidewill_main ALL=(root) NOPASSWD: /usr/local/sbin/mangadl-status ""
