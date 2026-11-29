@@ -15,7 +15,7 @@ execFileSync(bash, ["scripts/android-apk.sh", arch, "build"], {
   cwd: MANGADL_ROOT,
   stdio: "inherit",
   env: {
-    CARGO_BUILD_JOBS: "6",
+    CARGO_BUILD_JOBS: "4",
     PROFILE: "release", // debug-.so раздувает APK до сотен МБ (ANDROID-BUILD.md)
     ...process.env,
     EXTRA_FEATURES: "devtools,tauri/devtools",

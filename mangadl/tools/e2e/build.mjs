@@ -21,7 +21,7 @@ const { values: o } = parseArgs({
     version: { type: "string" },
   },
 });
-const sh = (cmd, cwd = MANGADL_ROOT) => execSync(cmd, { cwd, stdio: "inherit", env: { CARGO_BUILD_JOBS: "6", ...process.env } });
+const sh = (cmd, cwd = MANGADL_ROOT) => execSync(cmd, { cwd, stdio: "inherit", env: { CARGO_BUILD_JOBS: "4", ...process.env } });
 const OUT = path.dirname(DEFAULT_BIN);
 fs.mkdirSync(OUT, { recursive: true });
 
