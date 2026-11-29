@@ -301,6 +301,35 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
 - **Фронт:** Svelte → React 19 + shadcn/ui + Tailwind v4
   ([v3/UI-SPEC.md](v3/UI-SPEC.md)). IPC-контракт ядра сохраняется.
 
+## Устройства, трей, обновления (v3, S4) — as-built клиентской части
+
+Спека — [superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md](superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md).
+Серверная часть (`/v1/devices`, `/v1/update/*`) и записи синка подключаются
+после каркаса S1.
+
+- **Ядро, чистая логика:** `inventory.rs` (главы тайтла на диске в компактных
+  отрезках по томам: значение записи `inventory`; `label`/`segments` для
+  «Где лежит»; правило автоскачки `decide`) и `remote.rs` (команда «скачать
+  на другом устройстве»: что получателю делать с записью — `next_action`,
+  какие главы качать — `select_chapters`). Тестируются без окна.
+- **`mangadl-tauri`:** `device_config.rs` (`device.json`: `install_id`, трей,
+  флаги подсказок; корень — `$MANGADL_HOME/config` или `app_config_dir`),
+  `tray.rs` (значок, меню, крестик → трей, выход с вопросом при скачке,
+  автозапуск с `--autostart`), `notify.rs` (все тосты + диагностика AUMID),
+  `updater.rs` (проверка 10 с после старта и раз в сутки, установка в один
+  клик). На мобиле те же команды отдаёт `pc_stubs.rs`.
+- **Порядок плагинов:** `single-instance` первым (под `MANGADL_HOME` только
+  с `MANGADL_SINGLE_INSTANCE=1`), затем autostart, notification, updater,
+  dialog. `setup` один — `setup_app` в `lib.rs`.
+- **Фоновые часы — в Rust** (`tokio::time`): скрытый WebView2 тормозит
+  JS-таймеры. Фронт будят события (`tray://check-now`, `notify://open`,
+  `update://available|progress`).
+- **Окно стартует скрытым** на Windows (`tauri.windows.conf.json`), его
+  показывает `tray::setup`, если запуск не из автозапуска.
+- **Релизы:** `scripts/release.ps1` → каталог `latest.json` + `files/`
+  (та же раскладка у сервера и у `tools/s4/serve.mjs`). Порядок выпуска и
+  ключ — [RELEASE.md](RELEASE.md). E2E — `tools/s4/`.
+
 ## Как добавить источник
 
 1. `mangadl-core/src/sources/<id>.rs`: константы `ID/NAME/BASE_URL/NOTES`,

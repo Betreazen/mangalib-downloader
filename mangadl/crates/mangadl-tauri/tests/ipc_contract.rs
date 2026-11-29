@@ -507,3 +507,27 @@ fn remote_command_shape() {
     );
     assert_eq!(c.branch_id, None);
 }
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[test]
+fn notify_note_accepts_front_payload() {
+    let n: mangadl_tauri_lib::notify::Note =
+        serde_json::from_str(r#"{"title":"Скачано","body":"42 гл."}"#).unwrap();
+    assert_eq!(n.route, None);
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[test]
+fn update_status_shape() {
+    let v = serde_json::to_value(mangadl_tauri_lib::updater::UpdateStatus::default()).unwrap();
+    for k in [
+        "current",
+        "available",
+        "notes",
+        "checked_at",
+        "error",
+        "configured",
+    ] {
+        assert!(v.get(k).is_some(), "нет поля {k}");
+    }
+}
