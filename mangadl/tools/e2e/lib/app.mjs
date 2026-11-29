@@ -105,7 +105,7 @@ export async function launchApp({ cdpPort, bin = DEFAULT_BIN, home, mockUrl, env
       }
       if (!keepHome) await rmRetry(home);
     };
-    return new App({ browser, page, home, cdpPort, platform: "windows", shutdown });
+    return new App({ browser, page, home, cdpPort, platform: "windows", shutdown, proc });
   } catch (e) {
     proc.kill();
     // Папку не удаляем: в ней stderr.log и mangadl.log для разбора.
@@ -116,8 +116,9 @@ export async function launchApp({ cdpPort, bin = DEFAULT_BIN, home, mockUrl, env
 
 export class App {
   /** `shutdown({keepHome})` — платформенная часть закрытия (процесс, папки, adb). */
-  constructor({ browser, page, home, cdpPort, platform, shutdown }) {
-    Object.assign(this, { browser, page, home, cdpPort, platform, shutdown });
+  /** `proc` — процесс exe (только Windows; сценарии S4 смотрят exitCode/spawnfile). */
+  constructor({ browser, page, home, cdpPort, platform, shutdown, proc = null }) {
+    Object.assign(this, { browser, page, home, cdpPort, platform, shutdown, proc });
     /** Консоль и ошибки страницы: {type, text, t}. */
     this.console = [];
     this.errors = [];
@@ -160,6 +161,10 @@ export class App {
   async close({ keepHome = false } = {}) {
     if (this.closed) return; // сценарий может закрыть сам (напр. перед удалением установки)
     this.closed = true;
+    if (this.platform === "windows" && this.proc?.exitCode === null) {
+      // Крестик уводит в трей (S4): без трея мягкое закрытие = выход, как у пользователя «Выход».
+      await Promise.race([this.invoke("tray_set", { enabled: false }), sleep(3000)]).catch(() => {});
+    }
     await this.browser?.close().catch(() => {});
     await this.shutdown({ keepHome });
   }
