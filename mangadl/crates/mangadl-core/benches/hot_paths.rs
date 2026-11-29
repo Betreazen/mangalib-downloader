@@ -81,7 +81,9 @@ fn bench_library(c: &mut Criterion) {
     }
     let mut g = c.benchmark_group("library");
     g.sample_size(20);
-    g.bench_function("scan_100x40x15", |b| b.iter(|| reader::scan(black_box(&lib))));
+    g.bench_function("scan_100x40x15", |b| {
+        b.iter(|| reader::scan(black_box(&lib)))
+    });
     let first = lib.title_dir("Тайтл номер 0");
     g.bench_function("chapter_list_40x15", |b| {
         b.iter(|| reader::chapter_list(black_box(&first)))
