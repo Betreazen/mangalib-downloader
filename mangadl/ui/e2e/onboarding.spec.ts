@@ -81,3 +81,9 @@ test("18+: выбор сохраняется в настройках аккау�
   await page.reload();
   await expect(page.getByRole("radio", { name: /Показывать 18\+/ })).toHaveAttribute("aria-checked", "true");
 });
+
+test("перезапуск на шаге онбординга при уже заданном нике — на Главную", async ({ page }) => {
+  // Окно восстанавливает адрес #/welcome/nick, а ник уже есть (перезапуск / синк).
+  await page.goto("/?fake=default#/welcome/nick");
+  await expect(page.getByRole("heading", { level: 1, name: "Главная" })).toBeVisible();
+});

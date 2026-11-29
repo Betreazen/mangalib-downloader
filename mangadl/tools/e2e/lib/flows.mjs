@@ -79,23 +79,43 @@ function seedHome({ userId, deviceId, token, server }) {
 
 /**
  * Локальный mangadl-server стенда + dev-session + ник → вошедший экземпляр
- * на Главной (без онбординга). → { app, srv, home, env } — `home` и `env`
+ * на Главной (без онбординга). → { app, srv, email, home, env } — `home` и `env`
  * нужны для перезапуска того же «устройства».
  */
-export async function launchSignedIn({ launch, server }, { device = "e2e-pc", nick = "e2e", ...opts } = {}) {
-  const srv = await server();
-  const email = `${device}@example.com`;
-  const token = await srv.devSession(email, device);
+export async function launchSignedIn({ launch, server }, { name = "e2e-pc", nick = "e2e", srv: given, email: givenEmail, port = 8791, ...opts } = {}) {
+  // srv/email — второе «устройство» того же пользователя на том же сервере.
+  // port: локальный сервер своей сессии (ORCHESTRATION.md; 8791 — S2).
+  const srv = given ?? (await server({ port }));
+  const email = givenEmail ?? `${name}@example.com`;
+  const token = await srv.devSession(email, name);
   const r = await fetch(`${srv.url}/v1/me`, { headers: { authorization: `Bearer ${token}`, "x-mangadl-version": "99.0.0" } });
   if (!r.ok) throw new Error(`/v1/me → ${r.status}`);
   const me = await r.json();
-  const home = seedHome({ userId: me.id, deviceId: device, token, server: srv.url });
+  const home = seedHome({ userId: me.id, deviceId: name, token, server: srv.url });
   const env = { MANGADL_SERVER: srv.url };
   const app = await launch({ home, env, ...opts });
-  if (!me.nick) {
+  // nick: null — оставить без ника (сценарий онбординга).
+  if (!me.nick && nick) {
     await app.invoke("set_nick", { nick });
     await app.page.reload();
+  } else if (me.nick) {
+    // Засеянный дом не знает ник (при входе Google его отдаёт сервер):
+    // подтягиваем синком, затем перезагрузка — каркас без онбординга.
+    await app.invoke("sync_now");
+    const until = Date.now() + 30_000;
+    while (!(await app.invoke("auth_status")).nick && Date.now() < until) await new Promise((r) => setTimeout(r, 400));
+    await app.page.reload();
   }
-  await waitReady(app);
-  return { app, srv, home, env };
+  if (me.nick || nick) {
+    try {
+      await waitReady(app);
+    } catch (e) {
+      // Диагностика для отчёта: где застряли и что думает бэкенд о входе.
+      const st = await app.invoke("auth_status").catch((x) => String(x));
+      const shot = path.join(home, "launch-fail.png");
+      await app.page.screenshot({ path: shot }).catch(() => {});
+      throw new Error(`каркас не появился: url=${app.page.url()} auth=${JSON.stringify(st)} (снимок: ${shot})\n${e.message}`);
+    }
+  }
+  return { app, srv, email, home, env };
 }

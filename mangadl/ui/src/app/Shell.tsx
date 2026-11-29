@@ -1,7 +1,7 @@
 // Каркас окна: сайдбар + экран + палитра + панель загрузок + тосты.
 // Читалка и онбординг идут без сайдбара (UI-SPEC § 3).
 import { Tooltip } from "radix-ui";
-import { lazy, Suspense, useEffect } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { Toaster } from "sonner";
 import { Redirect, Route, Switch, useLocation } from "wouter";
 import { useAuth, useBootstrap, useSettings } from "../ipc/queries";
@@ -65,6 +65,15 @@ export function Shell() {
   useEffect(() => {
     if (boot.data?.mode === "site-test") navigate("/qa", { replace: true });
   }, [boot.data?.mode, navigate]);
+  // Окно восстановило адрес шага онбординга, а вход и ник уже есть (перезапуск,
+  // ник пришёл синком с другого устройства) — на Главную. Только при первой
+  // загрузке: посреди онбординга ник появляется раньше перехода к шагу 2.
+  const firstAuth = useRef(true);
+  useEffect(() => {
+    if (!auth.data || !firstAuth.current) return;
+    firstAuth.current = false;
+    if (auth.data.signed_in && auth.data.nick && path.startsWith("/welcome")) navigate("/", { replace: true });
+  }, [auth.data, path, navigate]);
 
   if (boot.isError || auth.isError) {
     return (
