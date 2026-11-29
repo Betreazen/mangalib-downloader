@@ -276,6 +276,25 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
 красит run, а ведёт одно issue `nightly-live` (комментарий — только при смене
 набора сломанных сайтов, закрытие — когда всё зелёное). Не блок PR.
 
+## v3 — что изменится (план, не as-built)
+
+Утверждено 2026-11-29, код не начат. Подробности —
+[v3/README.md](v3/README.md) и спеки `superpowers/specs/2026-11-29-v3-*`.
+
+- **Новые крейты:** `mangadl-sync` (записи, LWW-слияние с tombstones —
+  общее для клиента и сервера), `mangadl-account` (локальная БД аккаунта,
+  outbox, синк, импорт v2), `mangadl-server` (axum + SQLite, Google-вход,
+  CLI-админка). Во всём workspace SQLite только через rusqlite.
+- **Правда о состоянии переезжает:** прогресс, read, закладки, tracked и
+  настройки читалки пишутся в `accounts/<user>/account.db`, а не в
+  `Library/<Тайтл>/state.json`. `TitleState` остаётся проекцией для IPC.
+  Контент и `manga.json` по-прежнему в `Library/` (+ поле `uid`).
+- **Токены:** `accounts/<user>/tokens.json` + синхронизация с сервером
+  (AES-GCM на сервере, мастер-аккаунт для JWT-сайтов). `token_capture`
+  выходит из-под `devtools`.
+- **Фронт:** Svelte → React 19 + shadcn/ui + Tailwind v4
+  ([v3/UI-SPEC.md](v3/UI-SPEC.md)). IPC-контракт ядра сохраняется.
+
 ## Как добавить источник
 
 1. `mangadl-core/src/sources/<id>.rs`: константы `ID/NAME/BASE_URL/NOTES`,

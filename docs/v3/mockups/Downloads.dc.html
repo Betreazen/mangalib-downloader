@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Загрузки — панель</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;family=Golos+Text:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<style>
+body{margin:0}
+.app{position:relative;font-family:'Golos Text',system-ui,sans-serif;background:#0f1016;color:#e9eaf0;height:820px;overflow:hidden;display:flex}
+.disp{font-family:'Dela Gothic One','Golos Text',sans-serif;font-weight:400}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#9096a8}
+.cover{aspect-ratio:3/4;max-width:100%;border:2px solid #e9eaf0;background-size:7px 7px,100% 100%;flex:none}
+.cv1{background-color:#6d85ff;background-image:radial-gradient(rgba(10,11,15,.5) 1.2px,transparent 1.5px)}
+.cv2{background-color:#ff5c9e;background-image:radial-gradient(rgba(10,11,15,.5) 1.2px,transparent 1.5px)}
+.cv3{background-color:#e9eaf0;background-image:radial-gradient(rgba(10,11,15,.4) 1.2px,transparent 1.5px)}
+.cv4{background-image:radial-gradient(rgba(10,11,15,.5) 1.2px,transparent 1.5px),linear-gradient(135deg,#6d85ff 50%,#ff5c9e 50%)}
+.ib{all:unset;box-sizing:border-box;width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;border:2px solid transparent;color:#9096a8;cursor:pointer}
+.ib:hover{border-color:#2c303d;color:#e9eaf0}
+.ib:focus-visible,.btn:focus-visible{outline:2px solid #ff5c9e;outline-offset:2px}
+.btn{all:unset;box-sizing:border-box;font-size:13px;font-weight:600;color:#e9eaf0;border:2px solid #2c303d;padding:7px 12px;cursor:pointer}
+.chip{font-family:'JetBrains Mono',monospace;font-size:11px;border:1.5px solid #2c303d;padding:2px 7px;color:#c5c8d4;white-space:nowrap}
+.chip.ok{border-color:#3ecf8e;color:#3ecf8e}.chip.lock{border-color:#e0a33a;color:#e0a33a}.chip.err{border-color:#ff6b5c;color:#ff6b5c}
+.q{display:grid;grid-template-columns:16px 30px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #2c303d}
+.bar{height:10px;border:1.5px solid #e9eaf0;background:#0a0b0f}.bar i{display:block;height:100%;background:#ff5c9e}
+</style>
+</helmet>
+<div class="app">
+  <aside aria-hidden="true" style="flex:0 0 232px;border-right:2px solid #e9eaf0;background:#0a0b0f;opacity:.35;padding:22px 16px;box-sizing:border-box"><span class="disp" style="font-size:19px">漫 MangaDL</span></aside>
+  <div aria-hidden="true" style="flex:1;padding:28px 36px;opacity:.25"><div class="disp" style="font-size:40px">Главная</div><div style="margin-top:28px;height:280px;border:2px solid #e9eaf0"></div></div>
+  <div aria-hidden="true" style="position:absolute;inset:0;background:rgba(7,8,11,.45)"></div>
+
+  <section role="dialog" aria-label="Загрузки" style="position:absolute;top:0;right:0;bottom:0;width:460px;box-sizing:border-box;background:#0f1016;border-left:2px solid #e9eaf0;box-shadow:-8px 0 0 #6d85ff;display:flex;flex-direction:column">
+    <header style="display:flex;align-items:center;gap:12px;padding:18px 20px;border-bottom:2px solid #e9eaf0">
+      <h2 class="disp" style="margin:0;font-size:22px;flex:1">Загрузки</h2>
+      <button class="btn">Пауза</button>
+      <button class="ib" aria-label="Закрыть"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+    </header>
+
+    <div style="padding:18px 20px;display:flex;flex-direction:column;gap:22px;overflow:hidden">
+      <section style="display:flex;flex-direction:column;gap:10px;border:2px solid #e9eaf0;background:#171922;padding:14px;box-shadow:4px 4px 0 #ff5c9e">
+        <span class="eyebrow">Сейчас</span>
+        <div style="display:flex;gap:12px;align-items:center"><div class="cover cv4" style="width:40px"></div><div style="flex:1;min-width:0"><b>Дандадан</b><div class="mono" style="font-size:12px;color:#9096a8">MangaLib · гл. 171 · стр. 13 / 21</div></div><button class="btn" style="padding:5px 10px">Отменить</button></div>
+        <span class="bar"><i style="width:62%"></i></span>
+        <span class="mono" style="font-size:11px;color:#9096a8">глава 1 из 2 · 1,9 МБ/с</span>
+      </section>
+
+      <section>
+        <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="eyebrow">Очередь · 2</span><span style="font-size:12px;color:#9096a8">перетащи, чтобы поменять порядок</span></div>
+        <div class="q"><span class="mono" aria-hidden="true" style="color:#9096a8">⋮⋮</span><div class="cover cv3" style="width:30px"></div><div style="min-width:0"><b style="font-size:14px">Человек-бензопила</b><div class="mono" style="font-size:11px;color:#9096a8">Senkuro · гл. 219</div></div><button class="ib" aria-label="Убрать из очереди">×</button></div>
+        <div class="q"><span class="mono" aria-hidden="true" style="color:#9096a8">⋮⋮</span><div class="cover cv1" style="width:30px"></div><div style="min-width:0"><b style="font-size:14px">Провожающая Фрирен</b><div class="mono" style="font-size:11px;color:#9aabff">с телефона · гл. 1–20</div></div><button class="ib" aria-label="Убрать из очереди">×</button></div>
+      </section>
+
+      <section>
+        <span class="eyebrow">Готово за сессию</span>
+        <div class="q" style="grid-template-columns:30px minmax(0,1fr)"><div class="cover cv2" style="width:30px"></div><div style="min-width:0;display:flex;flex-direction:column;gap:5px"><b style="font-size:14px">Магическая битва · гл. 271–272</b><span style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip ok">готово 2</span><span class="mono" style="font-size:11px;color:#9096a8">трекер · 14:02</span></span></div></div>
+        <div class="q" style="grid-template-columns:30px minmax(0,1fr)"><div class="cover cv1" style="width:30px"></div><div style="min-width:0;display:flex;flex-direction:column;gap:5px"><b style="font-size:14px">Берсерк · гл. 360–374</b><span style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip ok">готово 13</span><span class="chip lock">платных 1</span><span class="chip err">ошибок 1</span></span></div></div>
+      </section>
+    </div>
+
+    <footer style="margin-top:auto;padding:12px 20px;border-top:1px solid #2c303d;font-size:12px;color:#9096a8">Очередь переживает перезапуск только как «докачать недостающее» — повтор дешёвый, скачанное пропускается.</footer>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

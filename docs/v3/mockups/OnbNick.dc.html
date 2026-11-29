@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Онбординг — ник и 18+</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;family=Golos+Text:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<style>
+body{margin:0}
+.app{font-family:'Golos Text',system-ui,sans-serif;background:#0f1016;color:#e9eaf0;min-height:820px;display:flex;justify-content:center;padding:48px 16px;box-sizing:border-box}
+.disp{font-family:'Dela Gothic One','Golos Text',sans-serif;font-weight:400}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#9096a8}
+.step{flex:1;display:flex;align-items:center;gap:8px;padding:10px 12px;border:2px solid #2c303d;font-size:13px;color:#9096a8}
+.step.on{border-color:#e9eaf0;background:#6d85ff;color:#0a0b0f;font-weight:600}
+.opt{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;padding:16px;border:2px solid #2c303d;cursor:pointer;flex:1}
+.opt.on{border-color:#e9eaf0;background:#171922;box-shadow:4px 4px 0 #ff5c9e}
+.btn-p{all:unset;box-sizing:border-box;font-family:'Dela Gothic One',sans-serif;font-size:15px;background:#6d85ff;color:#0a0b0f;border:2px solid #e9eaf0;box-shadow:4px 4px 0 #e9eaf0;padding:12px 26px;cursor:pointer}
+.btn{all:unset;box-sizing:border-box;font-size:14px;font-weight:600;color:#e9eaf0;border:2px solid #2c303d;padding:11px 18px;cursor:pointer}
+.btn-p:focus-visible,.btn:focus-visible,.opt:focus-visible{outline:2px solid #ff5c9e;outline-offset:3px}
+</style>
+</helmet>
+<div class="app">
+  <div style="width:100%;max-width:680px;display:flex;flex-direction:column;gap:30px">
+    <ol aria-label="Шаги" style="list-style:none;margin:0;padding:0;display:flex;gap:8px">
+      <li class="step on"><span class="mono">1</span>Ник и 18+</li>
+      <li class="step"><span class="mono">2</span>Прошлая версия</li>
+      <li class="step"><span class="mono">3</span>Папка и тема</li>
+    </ol>
+
+    <section style="display:flex;flex-direction:column;gap:14px">
+      <h1 class="disp" style="margin:0;font-size:32px">Как тебя подписывать?</h1>
+      <div style="display:flex;gap:20px;align-items:center;flex-wrap:wrap">
+        <span aria-hidden="true" style="width:92px;height:92px;flex:none;border:2px solid #e9eaf0;box-shadow:4px 4px 0 #6d85ff;background-image:radial-gradient(#0a0b0f 2px,transparent 2.4px),linear-gradient(90deg,#ff5c9e 50%,#6d85ff 50%);background-size:9px 9px,100% 100%;display:flex;align-items:center;justify-content:center"><b class="disp" style="font-size:36px;color:#0a0b0f;background:#e9eaf0;padding:0 8px">К</b></span>
+        <div style="flex:1 1 300px;display:flex;flex-direction:column;gap:8px">
+          <label for="nick" class="eyebrow">Ник</label>
+          <input id="nick" value="kuro" style="all:unset;box-sizing:border-box;width:100%;padding:12px 14px;border:2px solid #e9eaf0;background:#0a0b0f;font-size:18px;font-weight:600">
+          <span style="font-size:13px"><b style="color:#3ecf8e">свободен</b> <span style="color:#9096a8">· 3–24 символа: буквы, цифры и _ · сменить можно в настройках</span></span>
+        </div>
+      </div>
+    </section>
+
+    <section style="display:flex;flex-direction:column;gap:12px">
+      <h2 class="disp" style="margin:0;font-size:20px">Взрослый контент</h2>
+      <div role="radiogroup" aria-label="Взрослый контент" style="display:flex;gap:12px;flex-wrap:wrap">
+        <button class="opt on" role="radio" aria-checked="true"><b style="font-size:15px">Скрывать 18+</b><span style="font-size:13px;line-height:1.5;color:#c5c8d4">HentaiLib и YaoiLib не ищутся. Тайтлы с меткой 18+ не видны в поиске, топе, «Моём» и истории.</span></button>
+        <button class="opt" role="radio" aria-checked="false"><b style="font-size:15px">Показывать 18+</b><span style="font-size:13px;line-height:1.5;color:#c5c8d4">Всё ищется и показывается. Тайтлы с меткой отмечены значком <span class="mono" style="color:#ff5c9e">18+</span>.</span></button>
+      </div>
+      <span style="font-size:12px;color:#9096a8">Скачанные файлы никогда не удаляются. Метку отдают не все сайты, поэтому фильтр может пропустить отдельные тайтлы.</span>
+    </section>
+
+    <div style="display:flex;justify-content:space-between;margin-top:auto"><button class="btn">Выйти</button><button class="btn-p">Дальше</button></div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":820}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

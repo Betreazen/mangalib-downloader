@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Поиск — результаты</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;family=Golos+Text:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<style>
+body{margin:0}
+.app{font-family:'Golos Text',system-ui,sans-serif;background:#0f1016;color:#e9eaf0;min-height:900px;display:flex;flex-wrap:wrap}
+.disp{font-family:'Dela Gothic One','Golos Text',sans-serif;font-weight:400}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#9096a8}
+.cover{aspect-ratio:3/4;max-width:100%;border:2px solid #e9eaf0;background-size:7px 7px,100% 100%}
+.cv1{background-color:#6d85ff;background-image:radial-gradient(rgba(10,11,15,.5) 1.2px,transparent 1.5px)}
+.cv2{background-color:#ff5c9e;background-image:radial-gradient(rgba(10,11,15,.5) 1.2px,transparent 1.5px)}
+.cv3{background-color:#e9eaf0;background-image:radial-gradient(rgba(10,11,15,.4) 1.2px,transparent 1.5px)}
+.nav button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;font-size:15px;font-weight:500;color:#c5c8d4;cursor:pointer;border:2px solid transparent}
+.nav button.on{background:#6d85ff;color:#0a0b0f;border-color:#e9eaf0;box-shadow:3px 3px 0 #e9eaf0;transform:translate(-2px,-2px)}
+.nav button:focus-visible,.res:focus-visible,.btn:focus-visible{outline:2px solid #ff5c9e;outline-offset:2px}
+.chip{font-family:'JetBrains Mono',monospace;font-size:11px;border:1.5px solid #2c303d;padding:3px 8px;color:#c5c8d4;white-space:nowrap}
+.chip.best{border-color:#3ecf8e;color:#3ecf8e}
+.chip.mine{background:#6d85ff;border-color:#6d85ff;color:#0a0b0f;font-weight:600}
+.chip.adult{border-color:#ff5c9e;color:#ff5c9e}
+.res{all:unset;box-sizing:border-box;display:grid;grid-template-columns:72px minmax(0,1fr) 190px;gap:18px;align-items:center;width:100%;padding:16px;border:2px solid #2c303d;cursor:pointer}
+.res:hover{border-color:#e9eaf0;box-shadow:4px 4px 0 #6d85ff}
+.res.top{border-color:#e9eaf0;box-shadow:5px 5px 0 #ff5c9e;background:#171922}
+.btn{all:unset;box-sizing:border-box;font-size:13px;font-weight:600;color:#e9eaf0;border:2px solid #2c303d;padding:8px 12px;cursor:pointer}
+</style>
+</helmet>
+<div class="app">
+  <aside style="flex:0 0 232px;box-sizing:border-box;border-right:2px solid #e9eaf0;padding:22px 16px;display:flex;flex-direction:column;gap:28px;background:#0a0b0f">
+    <div style="display:flex;align-items:center;gap:10px"><span class="disp" style="font-size:26px;color:#ff5c9e">漫</span><span class="disp" style="font-size:19px">MangaDL</span></div>
+    <nav class="nav" aria-label="Разделы" style="display:flex;flex-direction:column;gap:6px"><button>Главная</button><button class="on" aria-current="page">Поиск</button><button>Моё</button><button>Топ-100</button></nav>
+  </aside>
+
+  <main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 36px 36px;display:flex;flex-direction:column;gap:18px">
+    <label for="q" style="display:flex;align-items:center;gap:14px;border:2px solid #e9eaf0;background:#0a0b0f;padding:14px 18px;box-shadow:5px 5px 0 #6d85ff">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ff5c9e" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <input id="q" value="берсерк" style="all:unset;flex:1;min-width:0;font-family:'Dela Gothic One',sans-serif;font-size:26px">
+      <span class="mono" style="font-size:12px;color:#9096a8">Enter</span>
+    </label>
+    <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;color:#9096a8">
+      <span class="mono"><b style="color:#e9eaf0">3</b> тайтла · 11 из 13 сайтов ответили · 1,8 с</span>
+      <button class="btn" style="padding:3px 10px;font-size:12px;color:#e0a33a;border-color:#e0a33a">2 сайта не ответили ▾</button>
+      <span style="margin-left:auto">18+ скрыто · HentaiLib, YaoiLib не опрашивались</span>
+    </div>
+
+    <button class="res top">
+      <div class="cover cv1"></div>
+      <div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span class="disp" style="font-size:22px">Берсерк</span><span class="chip mine">в Моём</span></div>
+        <span style="font-size:13px;color:#9096a8">Berserk · ベルセルク · Кэнтаро Миура</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip best">ReManga 374</span><span class="chip">MangaLib 372</span><span class="chip">Senkuro 370</span><span class="chip">ReadManga 365</span><span class="chip">MangaDex 0</span></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end;text-align:right">
+        <span class="eyebrow">лучший источник</span><span class="disp" style="font-size:20px">374 гл.</span><span class="mono" style="font-size:11px;color:#3ecf8e">на ПК 372</span>
+      </div>
+    </button>
+
+    <button class="res">
+      <div class="cover cv3"></div>
+      <div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+        <span class="disp" style="font-size:20px">Берсерк обжорства</span>
+        <span style="font-size:13px;color:#9096a8">Boushoku no Berserk · Иссики Ичика</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip best">MangaLib 78</span><span class="chip">ReManga 76</span><span class="chip">Senkuro 61</span></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end;text-align:right"><span class="eyebrow">лучший источник</span><span class="disp" style="font-size:20px">78 гл.</span><span class="mono" style="font-size:11px;color:#9096a8">не скачано</span></div>
+    </button>
+
+    <button class="res">
+      <div class="cover cv2"></div>
+      <div style="display:flex;flex-direction:column;gap:6px;min-width:0">
+        <span class="disp" style="font-size:20px">Берсерк: Прототип</span>
+        <span style="font-size:13px;color:#9096a8">Berserk Prototype · ваншот</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip best">MangaLib 1</span><span class="chip">ReadManga 1</span></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end;text-align:right"><span class="eyebrow">лучший источник</span><span class="disp" style="font-size:20px">1 гл.</span><span class="mono" style="font-size:11px;color:#9096a8">смотрел вчера</span></div>
+    </button>
+
+    <p style="margin:6px 0 0;font-size:12px;color:#9096a8">«лучший» = больше всего уникальных глав по (том, номер), не по числу строк у сайта.</p>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

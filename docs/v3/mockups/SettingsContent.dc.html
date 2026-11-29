@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Настройки — сайты и скачивание</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;family=Golos+Text:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<style>
+body{margin:0}
+.app{font-family:'Golos Text',system-ui,sans-serif;background:#0f1016;color:#e9eaf0;min-height:1100px;display:flex;flex-wrap:wrap}
+.disp{font-family:'Dela Gothic One','Golos Text',sans-serif;font-weight:400}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#9096a8}
+.nav button{all:unset;box-sizing:border-box;display:flex;width:100%;padding:10px 12px;font-size:15px;font-weight:500;color:#c5c8d4;cursor:pointer}
+.sub button{all:unset;box-sizing:border-box;display:block;width:100%;padding:9px 12px;font-size:14px;color:#c5c8d4;cursor:pointer;border-left:3px solid transparent}
+.sub button.on{border-left-color:#ff5c9e;color:#e9eaf0;font-weight:600;background:#171922}
+.nav button:focus-visible,.sub button:focus-visible,.btn:focus-visible,.opt:focus-visible{outline:2px solid #ff5c9e;outline-offset:2px}
+.btn{all:unset;box-sizing:border-box;font-size:12px;font-weight:600;color:#e9eaf0;border:2px solid #2c303d;padding:6px 12px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:#e9eaf0}
+h2{margin:0;font-family:'Dela Gothic One',sans-serif;font-weight:400;font-size:20px}
+.src{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:14px;align-items:center;padding:10px 0;border-bottom:1px solid #2c303d}
+.chip{font-family:'JetBrains Mono',monospace;font-size:11px;border:1.5px solid #2c303d;padding:2px 7px;color:#c5c8d4;white-space:nowrap}
+.chip.ok{border-color:#3ecf8e;color:#3ecf8e}.chip.m{border-color:#6d85ff;color:#9aabff}.chip.need{border-color:#e0a33a;color:#e0a33a}
+.row{display:flex;align-items:center;gap:14px;padding:12px 0;border-bottom:1px solid #2c303d}
+.sw{position:relative;width:40px;height:22px;border:2px solid #e9eaf0;flex:none}
+.sw.on{background:#ff5c9e}.sw.on::after{content:"";position:absolute;top:2px;right:2px;width:14px;height:14px;background:#0a0b0f}
+.sw.off{background:#0a0b0f}.sw.off::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;background:#9096a8}
+.opt{all:unset;box-sizing:border-box;padding:8px 12px;border:2px solid #2c303d;font-size:13px;cursor:pointer}
+.opt.on{border-color:#e9eaf0;background:#e9eaf0;color:#0a0b0f;font-weight:600}
+</style>
+</helmet>
+<div class="app">
+  <aside style="flex:0 0 232px;box-sizing:border-box;border-right:2px solid #e9eaf0;padding:22px 16px;display:flex;flex-direction:column;gap:28px;background:#0a0b0f">
+    <div style="display:flex;align-items:center;gap:10px"><span class="disp" style="font-size:26px;color:#ff5c9e">漫</span><span class="disp" style="font-size:19px">MangaDL</span></div>
+    <nav class="nav" aria-label="Разделы" style="display:flex;flex-direction:column;gap:6px"><button>Главная</button><button>Поиск</button><button>Моё</button><button>Топ-100</button></nav>
+  </aside>
+
+  <main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 36px 36px;display:flex;gap:32px;flex-wrap:wrap;align-items:flex-start">
+    <nav class="sub" aria-label="Разделы настроек" style="flex:0 0 190px;display:flex;flex-direction:column;gap:2px">
+      <h1 class="disp" style="margin:0 0 14px;font-size:30px">Настройки</h1>
+      <button>Аккаунт и устройства</button><button class="on" aria-current="page">Сайты и 18+</button><button>Скачивание</button><button>Читалка</button><button>Приватность</button><button>О программе</button>
+    </nav>
+
+    <div style="flex:1 1 520px;min-width:0;display:flex;flex-direction:column;gap:30px">
+      <section style="display:flex;flex-direction:column">
+        <h2>Сайты и 18+</h2>
+        <div class="row"><span class="sw off" aria-hidden="true"></span><div style="flex:1"><b>Показывать 18+</b><div style="font-size:13px;color:#9096a8">Выключено: HentaiLib и YaoiLib не ищутся, тайтлы с меткой скрыты везде</div></div></div>
+        <span class="eyebrow" style="margin-top:14px">Входы на сайты</span>
+        <div class="src"><div><b>MangaLib</b><div class="mono" style="font-size:11px;color:#9096a8">твой вход · обновлён 3 дня назад</div></div><span class="chip ok">личный</span><button class="btn">Выйти</button></div>
+        <div class="src"><div><b>ReManga</b><div class="mono" style="font-size:11px;color:#9096a8">работает через общий аккаунт администратора</div></div><span class="chip m">общий</span><button class="btn">Войти своим</button></div>
+        <div class="src"><div><b>Com-x</b><div class="mono" style="font-size:11px;color:#9096a8">без входа главы не качаются</div></div><span class="chip need">нужен вход</span><button class="btn">Войти</button></div>
+        <div class="src"><div><b>ReadManga</b><div class="mono" style="font-size:11px;color:#9096a8">твой вход · обновлён вчера</div></div><span class="chip ok">личный</span><button class="btn">Выйти</button></div>
+        <div class="src"><div><b>NewManga</b><div class="mono" style="font-size:11px;color:#9096a8">для платных глав: логин и пароль сайта</div></div><span class="chip">не задан</span><button class="btn">Ввести</button></div>
+        <div class="src" style="border-bottom:0"><div style="color:#9096a8;font-size:13px">Senkuro, MangaHub, MangaDex, MangaBuff, MangaPoisk, WEBTOON — вход не нужен</div><span></span><span></span></div>
+      </section>
+
+      <section style="display:flex;flex-direction:column">
+        <h2>Скачивание</h2>
+        <div class="row"><div style="flex:1"><b>Папка на этом ПК</b><div class="mono" style="font-size:12px;color:#9096a8">D:\Manga · свободно 412 ГБ</div></div><button class="btn">Изменить</button></div>
+        <div class="row"><span class="sw on" aria-hidden="true"></span><div style="flex:1"><b>Пропускать скачанное</b><div style="font-size:13px;color:#9096a8">Сверка по тому и номеру главы, а не по имени папки</div></div></div>
+        <div class="row"><span class="sw off" aria-hidden="true"></span><div style="flex:1"><b>Собирать CBZ</b><div style="font-size:13px;color:#9096a8">Архив главы для сторонних читалок</div></div></div>
+        <div class="row" style="flex-wrap:wrap"><div style="flex:1 1 220px"><b>Новые главы отслеживаемых</b><div style="font-size:13px;color:#9096a8">Что делать на этом ПК, когда трекер нашёл новое</div></div>
+          <div role="radiogroup" aria-label="Автоскачка" style="display:flex;gap:6px;flex-wrap:wrap"><button class="opt on" role="radio" aria-checked="true">Качать все</button><button class="opt" role="radio" aria-checked="false">Только выбранные</button><button class="opt" role="radio" aria-checked="false">Только уведомлять</button></div></div>
+        <div class="row" style="border-bottom:0"><span class="sw on" aria-hidden="true"></span><div style="flex:1"><b>Работать в трее и запускаться с Windows</b><div style="font-size:13px;color:#9096a8">Трей включён · автозапуск выключен</div></div><button class="btn">Подробнее</button></div>
+      </section>
+
+      <section style="display:flex;flex-direction:column">
+        <h2>Приватность</h2>
+        <div class="row"><span class="sw on" aria-hidden="true"></span><div style="flex:1"><b>Отправлять отчёты о сбоях</b><div style="font-size:13px;color:#9096a8">Какой сайт и на каком шаге упал, версия приложения. Без токенов и содержимого страниц</div></div><button class="btn">Что мы храним</button></div>
+      </section>
+
+      <section style="display:flex;flex-direction:column">
+        <h2>О программе</h2>
+        <div class="row" style="border-bottom:0"><div style="flex:1"><b>MangaDL 3.0.0</b> <span class="chip ok">последняя</span><div class="mono" style="font-size:12px;color:#9096a8">проверено сегодня в 09:12 · сервер отвечает</div></div><button class="btn">Проверить обновления</button></div>
+      </section>
+    </div>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1100}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Топ-100</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&amp;family=Golos+Text:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<style>
+body{margin:0}
+.app{font-family:'Golos Text',system-ui,sans-serif;background:#0f1016;color:#e9eaf0;min-height:1000px;display:flex;flex-wrap:wrap}
+.disp{font-family:'Dela Gothic One','Golos Text',sans-serif;font-weight:400}
+.mono{font-family:'JetBrains Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.eyebrow{font-size:11px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:#9096a8}
+.cover{position:relative;aspect-ratio:3/4;max-width:100%;border:2px solid #e9eaf0;overflow:hidden;background-size:7px 7px,100% 100%}
+.cv1{background-color:#6d85ff;background-image:radial-gradient(rgba(10,11,15,.5) 1.2px,transparent 1.5px)}
+.cv2{background-color:#ff5c9e;background-image:radial-gradient(rgba(10,11,15,.5) 1.2px,transparent 1.5px)}
+.cv3{background-color:#e9eaf0;background-image:radial-gradient(rgba(10,11,15,.4) 1.2px,transparent 1.5px)}
+.cv4{background-image:radial-gradient(rgba(10,11,15,.5) 1.2px,transparent 1.5px),linear-gradient(135deg,#6d85ff 50%,#ff5c9e 50%)}
+.nav button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;font-size:15px;font-weight:500;color:#c5c8d4;cursor:pointer;border:2px solid transparent}
+.nav button.on{background:#6d85ff;color:#0a0b0f;border-color:#e9eaf0;box-shadow:3px 3px 0 #e9eaf0;transform:translate(-2px,-2px)}
+.nav button:focus-visible,.btn:focus-visible,.podium:focus-visible,.row:focus-visible{outline:2px solid #ff5c9e;outline-offset:2px}
+.btn{all:unset;box-sizing:border-box;font-size:13px;font-weight:600;color:#e9eaf0;border:2px solid #2c303d;padding:8px 14px;cursor:pointer}
+.chip{font-family:'JetBrains Mono',monospace;font-size:11px;border:1.5px solid #2c303d;padding:2px 7px;color:#c5c8d4;white-space:nowrap}
+.podium{all:unset;box-sizing:border-box;position:relative;display:flex;gap:16px;padding:16px;border:2px solid #e9eaf0;background:#171922;cursor:pointer}
+.podium:hover{box-shadow:5px 5px 0 #6d85ff}
+.rank{position:absolute;top:-22px;left:10px;font-family:'Dela Gothic One',sans-serif;font-size:56px;line-height:1;color:#ff5c9e;-webkit-text-stroke:2px #0f1016;paint-order:stroke}
+.bar{height:6px;background:#1f2230;width:100%}.bar i{display:block;height:100%;background:#6d85ff}
+.row{all:unset;box-sizing:border-box;display:grid;grid-template-columns:44px 36px minmax(0,1.3fr) minmax(0,.8fr) minmax(0,1.4fr);gap:16px;align-items:center;width:100%;padding:9px 6px;border-bottom:1px solid #2c303d;cursor:pointer}
+.row:hover{background:#171922}
+</style>
+</helmet>
+<div class="app">
+  <aside style="flex:0 0 232px;box-sizing:border-box;border-right:2px solid #e9eaf0;padding:22px 16px;display:flex;flex-direction:column;gap:28px;background:#0a0b0f">
+    <div style="display:flex;align-items:center;gap:10px"><span class="disp" style="font-size:26px;color:#ff5c9e">漫</span><span class="disp" style="font-size:19px">MangaDL</span></div>
+    <nav class="nav" aria-label="Разделы" style="display:flex;flex-direction:column;gap:6px"><button>Главная</button><button>Поиск</button><button>Моё</button><button class="on" aria-current="page">Топ-100</button></nav>
+  </aside>
+
+  <main style="flex:999 1 560px;min-width:0;box-sizing:border-box;padding:28px 36px 36px;display:flex;flex-direction:column;gap:30px">
+    <header style="display:flex;align-items:flex-end;gap:16px;flex-wrap:wrap">
+      <div style="flex:1;min-width:0"><h1 class="disp" style="margin:0;font-size:40px;line-height:1">Топ-100</h1><span style="font-size:13px;color:#9096a8">MangaLib + ReManga + Senkuro · байесовский балл, оценки приведены к 10</span></div>
+      <span class="mono" style="font-size:12px;color:#9096a8">обновлено 3 ч назад</span><button class="btn">Обновить</button>
+    </header>
+
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;padding-top:14px">
+      <button class="podium"><span class="rank">1</span><div class="cover cv1" style="width:92px;flex:none"></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><span class="disp" style="font-size:18px">Берсерк</span><span class="disp" style="font-size:30px;line-height:1">9,41</span><span class="bar"><i style="width:94%"></i></span><span class="mono" style="font-size:11px;color:#9096a8">ML 9,6 · RM 9,3 · SK 9,2</span><span class="mono" style="font-size:11px;color:#3ecf8e">в Моём</span></div></button>
+      <button class="podium"><span class="rank">2</span><div class="cover cv3" style="width:92px;flex:none"></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><span class="disp" style="font-size:18px">Вагабонд</span><span class="disp" style="font-size:30px;line-height:1">9,33</span><span class="bar"><i style="width:93%"></i></span><span class="mono" style="font-size:11px;color:#9096a8">ML 9,5 · RM 9,2 · SK 9,1</span><span class="mono" style="font-size:11px;color:#3ecf8e">в Моём</span></div></button>
+      <button class="podium"><span class="rank">3</span><div class="cover cv2" style="width:92px;flex:none"></div><div style="display:flex;flex-direction:column;gap:6px;min-width:0"><span class="disp" style="font-size:18px">Провожающая Фрирен</span><span class="disp" style="font-size:30px;line-height:1">9,27</span><span class="bar"><i style="width:92%"></i></span><span class="mono" style="font-size:11px;color:#9096a8">ML 9,4 · RM 9,3 · SK 8,9</span></div></button>
+    </div>
+
+    <section>
+      <div class="row" style="cursor:default;border-bottom:2px solid #e9eaf0" aria-hidden="true"><span class="eyebrow">#</span><span></span><span class="eyebrow">тайтл</span><span class="eyebrow">балл</span><span class="eyebrow">по сайтам · голоса</span></div>
+      <button class="row"><span class="disp" style="font-size:20px">4</span><div class="cover cv4"></div><span style="font-weight:600">Монолог фармацевта</span><span style="display:flex;align-items:center;gap:8px"><span class="mono">9,21</span><span class="bar"><i style="width:92%"></i></span></span><span style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip">ML 9,3 · 41k</span><span class="chip">RM 9,2 · 18k</span><span class="chip">SK 9,0</span></span></button>
+      <button class="row"><span class="disp" style="font-size:20px">5</span><div class="cover cv1"></div><span style="font-weight:600">Монстр</span><span style="display:flex;align-items:center;gap:8px"><span class="mono">9,18</span><span class="bar"><i style="width:91%"></i></span></span><span style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip">ML 9,4 · 22k</span><span class="chip">RM 9,0 · 7k</span></span></button>
+      <button class="row"><span class="disp" style="font-size:20px">6</span><div class="cover cv3"></div><span style="font-weight:600">Стальной алхимик</span><span style="display:flex;align-items:center;gap:8px"><span class="mono">9,12</span><span class="bar"><i style="width:91%"></i></span></span><span style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip">ML 9,3 · 35k</span><span class="chip">RM 9,1 · 12k</span><span class="chip">SK 8,9</span></span></button>
+      <button class="row"><span class="disp" style="font-size:20px">7</span><div class="cover cv2"></div><span style="font-weight:600">Атака титанов</span><span style="display:flex;align-items:center;gap:8px"><span class="mono">9,05</span><span class="bar"><i style="width:90%"></i></span></span><span style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip">ML 9,1 · 64k</span><span class="chip">RM 9,0 · 30k</span><span class="chip">SK 8,8</span></span></button>
+      <button class="row"><span class="disp" style="font-size:20px">8</span><div class="cover cv4"></div><span style="font-weight:600">Ван-Пис</span><span style="display:flex;align-items:center;gap:8px"><span class="mono">9,01</span><span class="bar"><i style="width:90%"></i></span></span><span style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip">ML 9,2 · 58k</span><span class="chip">RM 8,9 · 25k</span></span></button>
+      <button class="row"><span class="disp" style="font-size:20px">9</span><div class="cover cv1"></div><span style="font-weight:600">Магическая битва</span><span style="display:flex;align-items:center;gap:8px"><span class="mono">8,94</span><span class="bar"><i style="width:89%"></i></span></span><span style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip">ML 9,0 · 47k</span><span class="chip">RM 8,9 · 21k</span><span class="chip">SK 8,7</span></span></button>
+      <button class="row" style="border-bottom:0"><span class="disp" style="font-size:20px">10</span><div class="cover cv3"></div><span style="font-weight:600">Человек-бензопила</span><span style="display:flex;align-items:center;gap:8px"><span class="mono">8,90</span><span class="bar"><i style="width:89%"></i></span></span><span style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip">ML 9,0 · 39k</span><span class="chip">RM 8,8 · 17k</span></span></button>
+    </section>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1000}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>
