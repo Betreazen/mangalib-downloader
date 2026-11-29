@@ -533,6 +533,7 @@ fn update_status_shape() {
     ] {
         assert!(v.get(k).is_some(), "нет поля {k}");
     }
+}
 
 /// Формы IPC S1 (таблица «Формы IPC S1» в плане S1): по ним S2 строит фейк.
 #[test]
