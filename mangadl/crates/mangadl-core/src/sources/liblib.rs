@@ -35,6 +35,8 @@ pub struct LibSite {
     pub site_id: u32,
     pub can_download: bool,
     pub notes: &'static str,
+    /// Сайт целиком 18+ (D14): при выключенном 18+ не опрашивается.
+    pub adult: bool,
 }
 
 pub static MANGALIB: LibSite = LibSite {
@@ -44,6 +46,7 @@ pub static MANGALIB: LibSite = LibSite {
     site_id: 1,
     can_download: true,
     notes: "",
+    adult: false,
 };
 
 pub static YAOILIB: LibSite = LibSite {
@@ -53,6 +56,7 @@ pub static YAOILIB: LibSite = LibSite {
     site_id: 2,
     can_download: true,
     notes: "",
+    adult: true,
 };
 
 pub static HENTAILIB: LibSite = LibSite {
@@ -62,7 +66,20 @@ pub static HENTAILIB: LibSite = LibSite {
     site_id: 4,
     can_download: true,
     notes: "18+: почти всё требует токен авторизации.",
+    adult: true,
 };
+
+/// Метка 18+ тайтла: сайт целиком 18+ или `ageRestriction.id >= 4`
+/// («18+»; у 0–3 метки до 16+). Нет поля — `None`.
+fn lib_adult(it: &Value, site: &LibSite) -> Option<bool> {
+    if site.adult {
+        return Some(true);
+    }
+    it.get("ageRestriction")
+        .and_then(|a| a.get("id"))
+        .and_then(Value::as_u64)
+        .map(|id| id >= 4)
+}
 
 use super::{py_str, str_or_empty};
 
@@ -156,6 +173,7 @@ pub fn parse_search(
             extra: serde_json::json!({
                 "items_count": it.get("items_count").cloned().unwrap_or(Value::Null)
             }),
+            adult: lib_adult(it, site),
         });
     }
     Ok(out)
@@ -232,6 +250,7 @@ pub fn parse_catalog(raw: &str, site: &LibSite) -> Result<(Vec<CatalogEntry>, bo
             rating: average,
             rating_scale: 10.0,
             votes,
+            adult: lib_adult(it, site),
         });
     }
     let has_next = v

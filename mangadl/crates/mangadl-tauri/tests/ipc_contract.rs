@@ -431,6 +431,7 @@ fn top_cache_shape_matches_top100_page() {
                     url: "https://mangalib.me/ru/manga/berserk".into(),
                 },
             )]),
+            adult: None,
         }],
         errors: vec![],
     };
