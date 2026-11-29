@@ -35,8 +35,20 @@ pub fn to_jpeg(data: &[u8], quality: u8) -> Result<Vec<u8>, SourceError> {
     let img = image::load_from_memory(data)
         .map_err(|e| SourceError::Parse("convert".into(), e.to_string()))?;
     let mut out = Cursor::new(Vec::new());
-    img.to_rgb8()
-        .write_with_encoder(JpegEncoder::new_with_quality(&mut out, quality))
+    let rgb = if img.color().has_alpha() {
+        // JPEG без альфы: прозрачное иначе станет чёрным — кладём на белый фон.
+        let mut rgba = img.into_rgba8();
+        for p in rgba.pixels_mut() {
+            let a = u16::from(p[3]);
+            for c in &mut p.0[..3] {
+                *c = ((u16::from(*c) * a + 255 * (255 - a)) / 255) as u8;
+            }
+        }
+        image::DynamicImage::ImageRgba8(rgba).into_rgb8()
+    } else {
+        img.into_rgb8()
+    };
+    rgb.write_with_encoder(JpegEncoder::new_with_quality(&mut out, quality))
         .map_err(|e| SourceError::Parse("convert".into(), e.to_string()))?;
     Ok(out.into_inner())
 }
@@ -104,5 +116,24 @@ mod tests {
     fn broken_data_is_parse_error() {
         let err = to_jpeg(b"not an image", 92).unwrap_err();
         assert!(matches!(err, SourceError::Parse(..)));
+    }
+
+    #[test]
+    fn transparency_is_composited_over_white() {
+        let mut rgba = image::RgbaImage::new(2, 2);
+        rgba.put_pixel(1, 1, image::Rgba([0, 0, 0, 128]));
+        let mut png = Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgba8(rgba)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let jpg = to_jpeg(&png.into_inner(), 95).unwrap();
+        let out = image::load_from_memory(&jpg).unwrap().to_luma8();
+        for (x, y, p) in out.enumerate_pixels() {
+            if (x, y) == (1, 1) {
+                assert!((110..=150).contains(&p[0]), "полупрозрачный: {}", p[0]);
+            } else {
+                assert!(p[0] > 240, "прозрачный стал тёмным: {}", p[0]);
+            }
+        }
     }
 }
