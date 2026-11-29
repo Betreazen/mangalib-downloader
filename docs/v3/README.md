@@ -22,6 +22,7 @@ Android.
 | [../superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md](../superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md) | S4: устройства, инвентарь, удалённая скачка, трей, уведомления, обновления (одобрена, D46) |
 | [UI-SPEC.md](UI-SPEC.md) | интерфейс: направление, токены, компоненты, все экраны, движение, инструменты |
 | [mockups/](mockups/) | исходники макетов с холста |
+| [GOOGLE-OAUTH.md](GOOGLE-OAUTH.md) | как создать OAuth client в Google Cloud |
 | [ORCHESTRATION.md](ORCHESTRATION.md) · [STATUS.md](STATUS.md) | параллельная работа S1–S5: ветки, зоны, отчёты, правила; доска статуса |
 
 ## Подпроекты (D35)

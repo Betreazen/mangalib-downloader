@@ -53,6 +53,7 @@ mangadl/
                           (WebviewBridge), token_capture.rs (окно логина; devtools)
   ui/                     Svelte 5: Поиск/Тайтл/Библиотека/Читалка/Кабинет/
                           Топ-100/Загрузки/Настройки + QaPanel
+  tools/e2e/              E2E-стенд .exe (CDP + Playwright, mock-сайт; README)
 docs/                     ARCHITECTURE, SITES, ANDROID-BUILD, AVIF-BUILD,
                           perf-log (журнал оптимизаций)
   v3/                     README, DISCUSSION (решения), UI-SPEC, mockups/
@@ -107,6 +108,8 @@ emulator -avd mangadl                       # эмулятор Pixel 6 / Android
   `cargo run -p mangadl-tauri` грузит фронт с vite (`devUrl`) — подними
   `npm --prefix ui run dev`, иначе окно покажет ERR_CONNECTION_REFUSED.
   `cargo tauri build` фичу подставляет сам, прямой `cargo build` — нет.
+  И `cargo test` перелинковывает `target/debug/mangadl-tauri.exe` без фичи —
+  E2E гоняет копию из `target/e2e/` (`node mangadl/tools/e2e/build.mjs`).
 - **Тач-экран ломает то, чего нет на десктопе:** Chromium после каждого тапа
   шлёт синтетический `mousemove` ПЕРЕД `click` (в читалке он зажигал панель,
   а следующий клик её гасил — панель не появлялась вовсе; отсекается
