@@ -45,3 +45,7 @@ tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[dev-dependencies]
+# Формы IPC S1 (mangadl_sync::ipc) закреплены в tests/ipc_contract.rs.
+mangadl-sync = { path = "../mangadl-sync" }

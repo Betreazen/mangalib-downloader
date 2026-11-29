@@ -1,0 +1,41 @@
+# Сервер v3: axum + rusqlite. Собирается из модулей (src/modules.rs):
+# S3 (трекер, SSE) и S4 (устройства, обновления) добавляют свои модули туда.
+[package]
+name = "mangadl-server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+# Тестовый стенд: in-process сервер + SQLite в памяти + тестовый RSA-ключ.
+# Включают dev-dependencies (свои тесты, mangadl-account, модули S3/S4).
+testkit = []
+
+[dependencies]
+mangadl-sync = { path = "../mangadl-sync" }
+axum = "0.8"
+tokio = { version = "1.53.0", features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
+tower-http = { version = "0.6", features = ["trace"] }
+tower_governor = "0.8"
+rusqlite = { version = "0.37", features = ["bundled"] }
+jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto", "use_pem"] }
+aes-gcm = "0.10"
+sha2 = "0.10"
+rand = "0.9"
+base64 = "0.22"
+hex = "0.4"
+uuid = { version = "1", features = ["v7"] }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+chrono = "0.4.45"
+# JWKS Google по сети; в testkit — HTTP-клиент тестов.
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls", "json"] }
+
+[dev-dependencies]
+mangadl-server = { path = ".", features = ["testkit"] }
+rusqlite = { version = "0.37", features = ["bundled"] }
+tempfile = "3"
