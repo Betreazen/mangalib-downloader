@@ -53,7 +53,8 @@ mangadl/
                           (WebviewBridge), token_capture.rs (окно логина; devtools)
   ui/                     Svelte 5: Поиск/Тайтл/Библиотека/Читалка/Кабинет/
                           Топ-100/Загрузки/Настройки + QaPanel
-docs/                     ARCHITECTURE, SITES, ANDROID-BUILD, AVIF-BUILD
+docs/                     ARCHITECTURE, SITES, ANDROID-BUILD, AVIF-BUILD,
+                          perf-log (журнал оптимизаций)
   v3/                     README, DISCUSSION (решения), UI-SPEC, mockups/
   superpowers/specs/      спеки v3 (обзор, S1)
 ```
