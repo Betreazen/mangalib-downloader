@@ -150,7 +150,10 @@ pub fn new_keys(prev: Option<&[String]>, now: &[String]) -> Vec<String> {
         return Vec::new();
     };
     let old: std::collections::HashSet<&str> = prev.iter().map(String::as_str).collect();
-    now.iter().filter(|k| !old.contains(k.as_str())).cloned().collect()
+    now.iter()
+        .filter(|k| !old.contains(k.as_str()))
+        .cloned()
+        .collect()
 }
 
 #[cfg(test)]
@@ -167,14 +170,23 @@ mod tests {
     fn classify_by_status_text() {
         assert_eq!(classify(&http("HTTP 403")), Outcome::Blocked);
         assert_eq!(classify(&http("HTTP 429")), Outcome::Blocked);
-        assert_eq!(classify(&http("HTTP 403 (редирект на /x)")), Outcome::Blocked);
+        assert_eq!(
+            classify(&http("HTTP 403 (редирект на /x)")),
+            Outcome::Blocked
+        );
         assert_eq!(classify(&http("HTTP 404")), Outcome::TargetFail);
-        assert_eq!(classify(&http("Запрос не удался после 4 попыток")), Outcome::TargetFail);
+        assert_eq!(
+            classify(&http("Запрос не удался после 4 попыток")),
+            Outcome::TargetFail
+        );
         assert_eq!(
             classify(&SourceError::NotImplemented("n".into(), "мост".into())),
             Outcome::Bridge
         );
-        assert_eq!(classify(&SourceError::AuthRequired("n".into())), Outcome::TargetFail);
+        assert_eq!(
+            classify(&SourceError::AuthRequired("n".into())),
+            Outcome::TargetFail
+        );
     }
 
     #[test]
@@ -223,7 +235,13 @@ mod tests {
     fn first_poll_has_no_new_keys() {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert!(new_keys(None, &s(&["1-1", "1-2"])).is_empty());
-        assert_eq!(new_keys(Some(&s(&["1-1"])), &s(&["1-1", "1-2", "1-3"])), s(&["1-2", "1-3"]));
-        assert!(new_keys(Some(&s(&["1-1", "1-2"])), &s(&["1-1"])).is_empty(), "пропажа — не новое");
+        assert_eq!(
+            new_keys(Some(&s(&["1-1"])), &s(&["1-1", "1-2", "1-3"])),
+            s(&["1-2", "1-3"])
+        );
+        assert!(
+            new_keys(Some(&s(&["1-1", "1-2"])), &s(&["1-1"])).is_empty(),
+            "пропажа — не новое"
+        );
     }
 }

@@ -8,11 +8,13 @@ pub mod core;
 pub mod crypto;
 pub mod db;
 pub mod error;
+pub mod events;
 pub mod limits;
 pub mod modules;
 pub mod state;
 #[cfg(feature = "testkit")]
 pub mod testkit;
+pub mod tracker;
 
 pub use auth::AuthUser;
 pub use error::ApiError;
