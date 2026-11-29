@@ -495,6 +495,7 @@ mod tests {
             rating: 9.2,
             rating_scale: 10.0,
             votes: 41000,
+            adult: None,
         };
         let (ok, detail) = catalog_step(&Ok(vec![entry]));
         assert!(ok);

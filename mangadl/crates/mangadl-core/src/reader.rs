@@ -21,6 +21,8 @@ pub struct LibraryTitle {
     /// Локальный фолбэк обложки: первая страница первой главы (работает офлайн).
     pub cover_page: Option<PathBuf>,
     pub chapters: usize,
+    /// Метка 18+ из manga.json (D14) — для фильтра «Моё».
+    pub adult: Option<bool>,
 }
 
 /// Скачанная глава тайтла (папка с ≥1 страницей).
@@ -118,6 +120,7 @@ pub fn scan(lib: &Library) -> Vec<LibraryTitle> {
                 .as_ref()
                 .map(|m| m.title.clone())
                 .unwrap_or_else(|| dir.clone()),
+            adult: meta.as_ref().and_then(|m| m.adult),
             cover_url: meta.map(|m| m.cover_url).unwrap_or_default(),
             cover_page,
             chapters: chapters.len(),
@@ -283,7 +286,7 @@ mod tests {
     fn scan_lists_titles_with_meta_and_cover_fallback() {
         let tmp = tempfile::tempdir().unwrap();
         let lib = Library::new(tmp.path());
-        lib.ensure_title("Берсерк", "mangalib", "berserk", "https://c/1.jpg")
+        lib.ensure_title("Берсерк", "mangalib", "berserk", "https://c/1.jpg", None)
             .unwrap();
         mk_chapter(&lib.title_dir("Берсерк"), "Глава 1", 2);
         // Папка-мусор без глав и manga.json — не тайтл.

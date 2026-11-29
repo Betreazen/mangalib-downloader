@@ -65,6 +65,13 @@ fn liblib_parses_catalog_fixture() {
     );
     // chapters_count поиск *Lib не отдаёт — уточняется enrich'ем.
     assert_eq!(first.chapters_count, None);
+    // 18+ (D14): ageRestriction есть у всех 13, id 4 («18+») — у трёх.
+    let all = liblib::parse_search(raw, &liblib::MANGALIB, 100).expect("разобран");
+    assert!(all.iter().all(|r| r.adult.is_some()));
+    assert_eq!(all.iter().filter(|r| r.adult == Some(true)).count(), 3);
+    // HentaiLib целиком 18+, независимо от метки тайтла.
+    let h = liblib::parse_search(raw, &liblib::HENTAILIB, 100).expect("разобран");
+    assert!(h.iter().all(|r| r.adult == Some(true)));
 }
 
 #[test]
@@ -131,6 +138,12 @@ fn mangalib_parses_catalog_fixture() {
     );
     assert!(e.url.contains("/ru/manga/"));
     assert!(e.cover.starts_with("https://"));
+    // 18+ (D14): 33 из 60 с ageRestriction 18+, 12+/16+ — нет.
+    assert_eq!(entries.iter().filter(|e| e.adult == Some(true)).count(), 33);
+    assert_eq!(
+        entries.iter().filter(|e| e.adult == Some(false)).count(),
+        27
+    );
 }
 
 #[test]

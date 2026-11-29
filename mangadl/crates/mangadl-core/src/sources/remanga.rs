@@ -44,6 +44,14 @@ fn results(v: &Value) -> Result<&[Value], SourceError> {
         .ok_or_else(|| SourceError::Parse(NAME.into(), "в ответе нет `results`".into()))
 }
 
+/// Метка 18+ (D14, Q-S2-3): эротика или яой. Нет обоих полей — `None`.
+fn remanga_adult(it: &Value) -> Option<bool> {
+    let erotic = it.get("is_erotic").and_then(Value::as_bool);
+    let yaoi = it.get("is_yaoi").and_then(Value::as_bool);
+    erotic.or(yaoi)?;
+    Some(erotic == Some(true) || yaoi == Some(true))
+}
+
 /// Есть ли следующая страница: v2 кладёт в `next` номер или URL, в конце — null.
 fn has_next(v: &Value) -> bool {
     !matches!(v.get("next"), None | Some(Value::Null))
@@ -88,6 +96,7 @@ pub fn parse_search(raw: &str, limit: usize) -> Result<Vec<SearchResult>, Source
                 .get("count_chapters")
                 .and_then(Value::as_u64)
                 .map(|c| c as u32),
+            adult: remanga_adult(it),
             ..Default::default()
         });
     }
@@ -143,6 +152,7 @@ pub fn parse_catalog(raw: &str) -> Result<(Vec<CatalogEntry>, bool), SourceError
                 .unwrap_or(0.0) as f32,
             rating_scale: 10.0,
             votes: it.get("total_votes").and_then(Value::as_u64).unwrap_or(0) as u32,
+            adult: None, // в каталоге is_erotic нет
         });
     }
     Ok((out, has_next(&v)))
@@ -372,6 +382,22 @@ impl MangaSource for ReMangaSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adult_from_erotic_or_yaoi_flags() {
+        let r = |s: &str| {
+            parse_search(&format!(r#"{{"results":[{{"dir":"x",{s}}}]}}"#), 1).expect("разобран")[0]
+                .adult
+        };
+        assert_eq!(r(r#""is_erotic":true,"is_yaoi":false"#), Some(true));
+        assert_eq!(r(r#""is_erotic":false,"is_yaoi":true"#), Some(true));
+        assert_eq!(r(r#""is_erotic":false,"is_yaoi":false"#), Some(false));
+        assert_eq!(
+            r(r#""main_name":"T""#),
+            None,
+            "нет полей — метка неизвестна"
+        );
+    }
 
     #[test]
     fn pages_flatten_spreads() {
