@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-download-service-probe"
+description = "Enables the download_service_probe command without any pre-configured scope."
+commands.allow = ["download_service_probe"]
+
+[[permission]]
+identifier = "deny-download-service-probe"
+description = "Denies the download_service_probe command without any pre-configured scope."
+commands.deny = ["download_service_probe"]
