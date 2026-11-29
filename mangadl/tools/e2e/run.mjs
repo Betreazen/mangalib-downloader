@@ -10,6 +10,7 @@ import { deviceSim } from "./lib/device-sim.mjs";
 import { installApp } from "./lib/installer.mjs";
 import { Journal } from "./lib/journal.mjs";
 import { startMockServer } from "./lib/mock-server.mjs";
+import { startServer } from "./lib/server.mjs";
 
 const { values: o, positionals } = parseArgs({
   allowPositionals: true,
@@ -84,9 +85,16 @@ const sim = (opts) => {
   return d;
 };
 
+/** Локальный mangadl-server S1 (временная БД); останавливается в конце. */
+const server = async (opts) => {
+  const srv = await startServer(opts);
+  cleanups.push(() => srv.close({ keep: o.keep }));
+  return srv;
+};
+
 let failed = null;
 try {
-  await run({ launch, install, deviceSim: sim, journal, mock, live: o.live, android: o.android });
+  await run({ launch, install, deviceSim: sim, server, journal, mock, live: o.live, android: o.android });
 } catch (e) {
   failed = e;
   console.error(`✘ ${e?.stack ?? e}`);

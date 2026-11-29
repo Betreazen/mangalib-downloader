@@ -2,6 +2,13 @@
 // При переходе на React (S2) правится этот файл, а не каждый сценарий.
 
 export const MOCK_TITLE = "Тестовая манга E2E";
+/** «Библиотека» на ПК = «Книги» в нижних вкладках телефона. */
+export const LIBRARY = /Библиотека|Книги/;
+
+/** Приложение загрузилось (app_bootstrap отработал): корень .app на экране. */
+export async function waitReady(app, timeout = 30_000) {
+  await app.page.locator(".app").waitFor({ timeout });
+}
 
 /** Раздел: верхнее меню на ПК; на узком экране — нижние вкладки или лист «Ещё». */
 export async function go(app, name) {
@@ -44,7 +51,7 @@ export async function downloadAll(app, { query = "тестовая", title = MOC
 
 /** Библиотека → тайтл → «Читать»/«Продолжить» → первая картинка загрузилась. */
 export async function openReader(app, title = MOCK_TITLE) {
-  await go(app, /Библиотека/);
+  await go(app, LIBRARY);
   await app.page.locator("button.card", { hasText: title }).click();
   await app.page.getByRole("button", { name: /▶ (Читать|Продолжить)/ }).click();
   const img = app.page.locator("img[alt^='стр.']").first();

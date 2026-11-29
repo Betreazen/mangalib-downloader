@@ -47,6 +47,15 @@ export AR_$U="$NDKBIN/llvm-ar.exe"
 # а tauri-cli, который обычно подставляет его сам, здесь не участвует.
 export CARGO_TARGET_$(echo "$U" | tr '[:lower:]' '[:upper:]')_LINKER="$CLANG"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-C:/mdlt}"
+# Kotlin-обвязку wry/tauri (gen/android/.../generated: Rust.kt, WryActivity.kt…)
+# пишут build.rs этих крейтов, только если заданы WRY_ANDROID_* — их обычно
+# ставит tauri-cli, которого тут нет. Без них после обновления tauri/wry в APK
+# остаются старые .kt, JNI-имена расходятся с .so, и приложение падает на
+# старте с UnsatisfiedLinkError `Rust.create` (поймано стендом S5-03).
+export WRY_ANDROID_PACKAGE=dev.mangadl.app
+export WRY_ANDROID_LIBRARY=mangadl_tauri_lib
+export WRY_ANDROID_KOTLIN_FILES_OUT_DIR="$GEN/app/src/main/java/dev/mangadl/app/generated"
+export TAURI_ANDROID_PROJECT_PATH="$GEN"
 
 echo "== фронт =="
 npm --prefix "$ROOT/ui" run build

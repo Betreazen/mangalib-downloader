@@ -4,8 +4,8 @@
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { chromium } from "playwright-core";
-import { App, MANGADL_ROOT, mainPage } from "./app.mjs";
+import { _android } from "playwright-core";
+import { App, MANGADL_ROOT } from "./app.mjs";
 
 export const PKG = "dev.mangadl.app";
 /** Копия APK для стенда (кладёт build-android.mjs). */
@@ -59,7 +59,7 @@ export async function ensureEmulator({ avd = "mangadl", serial } = {}) {
 
 /**
  * @param {object} o
- * @param {number} o.cdpPort  порт на ПК для CDP WebView (S5: 9325)
+ * @param {number} o.cdpPort  номер «устройства» в отчёте (S5: 9325); forward делает Playwright
  * @param {string} [o.apk]    APK для установки; null — не ставить (уже стоит)
  * @param {string} [o.mockUrl] mock-сайт на ПК (http://127.0.0.1:PORT) → adb reverse
  * @param {object} [o.env]    доп. переменные в e2e.env
@@ -86,18 +86,23 @@ export async function launchAndroidApp({ cdpPort, apk = DEFAULT_APK, mockUrl, en
     .map(([k, v]) => `${k}=${v}`)
     .join("\n");
   // run-as работает в debug-APK; cwd = dataDir приложения = Tauri app_data_dir.
-  execFileSync(ADB, ["-s", s, "shell", "run-as", PKG, "sh", "-c", "cat > e2e.env"], { input: text + "\n" });
+  // adb склеивает аргументы в строку для sh устройства: без кавычек `>` уходит
+  // во внешнюю оболочку (cwd /, read-only), а не внутрь run-as.
+  execFileSync(ADB, ["-s", s, "shell", `run-as ${PKG} sh -c 'cat > e2e.env'`], { input: text + "\n" });
 
   adb(s, "shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1");
-  const pid = await until("процесс приложения", async () => adb(s, "shell", "pidof", PKG) || null, 30_000, 300);
-  const socket = `webview_devtools_remote_${pid}`;
-  await until("сокет WebView devtools", async () => adb(s, "shell", "cat", "/proc/net/unix").includes(socket), 30_000, 500);
-  adb(s, "forward", `tcp:${cdpPort}`, `localabstract:${socket}`);
+  // connectOverCDP с Android WebView не работает («Browser context management
+  // is not supported») — берём родной _android Playwright: он сам находит
+  // webview_devtools_remote_<pid> и делает adb forward.
+  // omitDriverInstall: иначе Playwright ставит свой драйвер-APK на КАЖДОЕ
+  // подключённое устройство, включая настоящие телефоны. Нам нужен только WebView.
+  const device = (await _android.devices({ omitDriverInstall: true })).find((d) => d.serial() === s);
+  if (!device) throw new Error(`Playwright не видит ${s} через adb`);
 
   const shutdown = async () => {
+    await device.close().catch(() => {});
     for (const cmd of [
       ["shell", "am", "force-stop", PKG],
-      ["forward", "--remove", `tcp:${cdpPort}`],
       ["reverse", "--remove-all"],
     ]) {
       try {
@@ -115,9 +120,9 @@ export async function launchAndroidApp({ cdpPort, apk = DEFAULT_APK, mockUrl, en
     }
   };
   try {
-    const browser = await chromium.connectOverCDP(`http://127.0.0.1:${cdpPort}`);
-    const page = await mainPage(browser, 30_000);
-    const app = new App({ browser, page, home: null, cdpPort, platform: "android", shutdown });
+    const webview = await device.webView({ pkg: PKG }, { timeout: 60_000 });
+    const page = await webview.page();
+    const app = new App({ browser: null, page, home: null, cdpPort, platform: "android", shutdown });
     app.serial = s;
     return app;
   } catch (e) {

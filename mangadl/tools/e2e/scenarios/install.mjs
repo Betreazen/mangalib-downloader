@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { MANGADL_ROOT } from "../lib/app.mjs";
+import { waitReady } from "../lib/flows.mjs";
 import { isRegistered, uninstallApp, E2E_PRODUCT } from "../lib/installer.mjs";
 
 function latestSetup() {
@@ -24,7 +25,7 @@ export default async function install({ launch, install, journal }) {
   const { exe } = inst;
   const app = await launch({ bin: path.join(inst.dir, exe) });
   await journal.step("Установленный exe стартует под стендом", async () => {
-    await app.waitText("MangaDL", 30_000);
+    await waitReady(app);
     const boot = await app.invoke("app_bootstrap");
     if (!boot.devtools) throw new Error("E2E-сборка без devtools: CDP-хуки S4 не будут доступны");
     return { sources: boot.sources.map((s) => s.id) };

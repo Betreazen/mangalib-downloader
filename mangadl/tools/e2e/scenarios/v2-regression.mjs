@@ -4,7 +4,7 @@
 // Шаг «тема переживает перезапуск» нашёл баг v2 (S5-03): $effect сохранения в
 // App.svelte при монтировании пишет дефолты поверх localStorage раньше, чем
 // app_bootstrap их прочтёт, — тема, CBZ и ВЫБРАННАЯ ПАПКА сбрасываются.
-import { downloadAll, go, openReader, MOCK_TITLE } from "../lib/flows.mjs";
+import { downloadAll, go, openReader, MOCK_TITLE, waitReady, LIBRARY } from "../lib/flows.mjs";
 
 export default async function v2regression({ launch, journal, android }) {
   if (android) throw new Error("v2-regression — сценарий ПК (перезапуск с той же папкой данных)");
@@ -12,7 +12,7 @@ export default async function v2regression({ launch, journal, android }) {
   let outputRoot, dir;
 
   await journal.step("Скачать тайтл", async () => {
-    await app.waitText("MangaDL", 30_000);
+    await waitReady(app);
     outputRoot = await app.invoke("default_output_dir");
     const r = await downloadAll(app);
     if (r.done !== 2) throw new Error(`скачано ${r.done}`);
@@ -54,7 +54,7 @@ export default async function v2regression({ launch, journal, android }) {
     const home = app.home;
     await app.close({ keepHome: true });
     app = await launch({ device: 1, home });
-    await app.waitText("MangaDL", 30_000);
+    await waitReady(app);
     // Настройки применяются после app_bootstrap — даём им секунду-другую.
     await app.page
       .waitForFunction((t) => document.documentElement.dataset.theme === t, after, { timeout: 5000 })
@@ -70,7 +70,7 @@ export default async function v2regression({ launch, journal, android }) {
   await journal.step(
     "«Продолжить» открывает читалку с сохранённого места",
     async () => {
-      await go(app, /Библиотека/);
+      await go(app, LIBRARY);
       await app.page.locator("button.card", { hasText: MOCK_TITLE }).click();
       await app.page.getByRole("button", { name: "▶ Продолжить" }).click();
       await app.page.getByText("02 / 03").waitFor();

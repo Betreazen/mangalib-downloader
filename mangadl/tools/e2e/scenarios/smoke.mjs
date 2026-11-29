@@ -1,7 +1,7 @@
 // Смоук на текущем Svelte-UI против mock-сайта (ПК и эмулятор):
 // запуск → реестр из одного mock → поиск → тайтл → скачка → библиотека → читалка.
 import path from "node:path";
-import { downloadAll, openReader, MOCK_TITLE } from "../lib/flows.mjs";
+import { downloadAll, openReader, MOCK_TITLE, waitReady, LIBRARY } from "../lib/flows.mjs";
 
 export default async function smoke({ launch, journal, live }) {
   if (live) throw new Error("smoke рассчитан на mock-режим (без --live)");
@@ -9,7 +9,7 @@ export default async function smoke({ launch, journal, live }) {
   let outputRoot;
 
   await journal.step("Запуск: окно и реестр из одного mock", async () => {
-    await app.waitText("MangaDL", 30_000);
+    await waitReady(app);
     const boot = await app.invoke("app_bootstrap");
     const ids = boot.sources.map((s) => s.id);
     if (ids.join() !== "mock") throw new Error(`реестр не mock: ${ids}`);
