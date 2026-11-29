@@ -93,8 +93,8 @@ fn build_entries() -> Vec<Entry> {
             inkstory::BASE_URL,
             "ru",
             true,
-            verified,
-            "",
+            SourceStatus::Unverified,
+            inkstory::NOTES,
             Box::new(|t| Box::new(inkstory::InkStorySource::new(t))),
         ),
         entry(
@@ -267,6 +267,7 @@ mod tests {
         for (id, status) in [
             ("senkuro", SourceStatus::Verified),
             ("remanga", SourceStatus::Verified),
+            ("inkstory", SourceStatus::Unverified),
             ("mangadex", SourceStatus::Unverified),
             ("webtoons", SourceStatus::Unverified),
             ("mangabuff", SourceStatus::Unverified),

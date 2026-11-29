@@ -10,9 +10,9 @@
 | MangaLib | `mangalib` | JSON `api.cdnlibs.org` (site_id=1) | verified | токен для 18+/лицензий | Referer + probe живого CDN |
 | YaoiLib | `yaoilib` | тот же API, site_id=2 | verified | токен для 18+ | — |
 | HentaiLib | `hentailib` | тот же API, site_id=4 | verified | токен обязателен (18+) | — |
-| ReManga | `remanga` | JSON `api.remanga.org` | verified | токен для платных | ветки = издатели; развороты флаттенятся; Referer |
+| ReManga | `remanga` | JSON `api.remanga.org/api/v2` | verified | токен для платных | ветки = издатели; пагинация по `next`; развороты флаттенятся; Referer |
 | Senkuro | `senkuro` | GraphQL `api.senkuro.com` | verified | — | Tachiyomi-срез; главы одним списком |
-| InkStory / manga.ovh | `inkstory` | JSON `api.inkstory.net` v2 | verified | — | CDN-обфускация URL картинок (см. ниже) |
+| InkStory / manga.ovh | `inkstory` | JSON `api.inkstory.net` v2 | unverified | — | **недоступен с 2026-11** (см. ниже); вне «поиска по всем» |
 | MangaHub.ru | `mangahub` | HTML-скрапинг | verified | — | главы рендерит JS → **headless-мост (GUI)** |
 | MangaDex | `mangadex` | REST v5 `api.mangadex.org` | unverified | — | нужен НЕ-браузерный UA; ветка = команда; офиц. главы недоступны (лицензия); гео-блок из части сетей |
 | ReadManga / MintManga | `readmanga` | GroupLE HTML | unverified | **Cookie обязателен** (DDoS-Guard) | домен ротируется, актуален `.ru` |
@@ -22,7 +22,7 @@
 | Com-x.life | `comx` | DLE HTML | unverified | **логин обязателен** (Cookie) | глава = **ZIP-архив** (распаковка в download.rs); CDN троттлит бандлы 20+ МБ |
 | WEBTOON | `webtoons` | HTML-скрапинг (локаль en) | unverified | — | картинки в `data-url`, **обязателен Referer** |
 
-Живая скачка валидной картинки подтверждена на 11/14; comx качает под логином;
+Живая скачка валидной картинки подтверждена на 11/14 (до закрытия inkstory); comx качает под логином;
 mangahub/newmanga — через мост в GUI. Пометка `unverified` у рабочих сайтов
 сознательная: их live-путь не проходит из чистого CLI (мост/логин/гео), и
 `verified` давал бы ложные регрессы в `doctor`.
@@ -52,6 +52,19 @@ mangahub/newmanga — через мост в GUI. Пометка `unverified` у
   резолвиться DNS (у сайта анти-VPN на уровне DNS).
 - **comx**: `/engine/ajax/…/chapters/download` → `{data:"//…zip"}`; Cloudflare
   `cf_clearance` + сессия — только с залогиненным Cookie.
+- **remanga** (API v2 с 2026-11, старый `/api/...` отдаёт 404): списки — в
+  `results`, тайтл и глава — объект без обёртки `content`; `count` молча
+  режется до 50, поэтому конец пагинации — только `next: null`, а не
+  «страница короче запрошенной» (иначе список глав обрывался на 50);
+  `avg_rating` бывает строкой. Топ — `ordering=-score`: `-rating` в v2 стал
+  сырым средним (наверху «10.0 при 60 голосах»).
+- **inkstory** (с 2026-11): `api.inkstory.net` снят с DNS, сам сайт закрыт
+  DDoS-Guard + Anubis (proof-of-work; 403 на любой User-Agent). Обычным
+  HTTP-клиентом не чинится — нужен headless-мост, как у newmanga. Адаптер
+  оставлен (unverified), из «поиска по всем» исключён: мёртвый хост держал
+  бы каждый поиск до таймаута.
+- **hentailib**: без токена `/manga/{slug}/chapter` отдаёт 404 на любой
+  главе (поиск и список глав — анонимно). В nightly не участвует.
 - **mangadex**: WAF режет браузероподобный спуф-UA → 400; шлём свой честный UA.
   Главы с `externalUrl` и `pages: 0` — официальные (лицензия), качаются только
   фанатские. В топ-100 (Ф4) НЕ участвует — гео-блок из части сетей делает
@@ -60,7 +73,7 @@ mangahub/newmanga — через мост в GUI. Пометка `unverified` у
   (`test-source`/`test-all`/QA-панель): у трёх сайтов ниже обязан быть зелёным,
   у остальных — «каталога нет» без сети. Детали: mangalib — `/api/manga?sort_by=views` (rate_avg
   отдаёт малоголосные «десятки»), 60/стр; remanga —
-  `search/catalog/?ordering=-rating`, максимум 30/стр; senkuro — GraphQL
+  `api/v2/search/catalog/?ordering=-score`, 30/стр; senkuro — GraphQL
   `mangas(orderBy:{field:SCORE})`, интроспекция закрыта, поля подобраны по
   ошибкам-подсказкам, числа голосов у API нет (votes=0, не взвешивается).
 

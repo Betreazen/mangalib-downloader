@@ -192,10 +192,10 @@ pub async fn run_site_test(
         }
     };
     report.titles_found = results.len();
-    let Some(first) = results.first() else {
+    if results.is_empty() {
         report.error = Some(format!("поиск «{query}» ничего не нашёл"));
         return report;
-    };
+    }
     if opts.stop_after == StopAfter::Search {
         return report;
     }
@@ -210,9 +210,39 @@ pub async fn run_site_test(
         return report;
     }
 
+    // 2–4 по тайтлам-кандидатам: сайты держат в выдаче тайтлы, которые сами
+    // же удалили (страница 404) или закрыли. Смоук проверяет адаптер, а не
+    // конкретный тайтл, — берём первый, что проходит целиком; иначе отчёт
+    // последней попытки.
+    let mut probe = SiteTestReport::new(source_id);
+    for title in &results {
+        probe = probe_title(src.as_ref(), &title.manga_id, opts).await;
+        if probe.is_ok() {
+            break;
+        }
+    }
+    report.steps.extend(probe.steps);
+    report.chapters_found = probe.chapters_found;
+    report.pages_found = probe.pages_found;
+    report.sample_page_urls = probe.sample_page_urls;
+    report.first_page_preview_b64 = probe.first_page_preview_b64;
+    report.detected_format = probe.detected_format;
+    report.branches = probe.branches;
+    report.error = probe.error;
+    report
+}
+
+/// Шаги 2–4 (главы → страницы → скачка) для одного тайтла — частичный отчёт.
+async fn probe_title(
+    src: &dyn crate::source::MangaSource,
+    manga_id: &str,
+    opts: TestOpts,
+) -> SiteTestReport {
+    let mut report = SiteTestReport::new(src.id());
+
     // 2. Главы.
     let t = Instant::now();
-    let chapters = match src.get_chapters(&first.manga_id).await {
+    let chapters = match src.get_chapters(manga_id).await {
         Ok(c) => {
             report.step("chapters", t, true, format!("{} глав", c.len()));
             c
@@ -235,10 +265,10 @@ pub async fn run_site_test(
             report.branches.push(label);
         }
     }
-    let Some(chapter) = chapters.first() else {
+    if chapters.is_empty() {
         report.error = Some("глав не найдено".into());
         return report;
-    };
+    }
     if opts.stop_after == StopAfter::Chapters {
         return report;
     }
@@ -249,7 +279,6 @@ pub async fn run_site_test(
     //    несколько глав-кандидатов (середина обычно свободна и доступна, затем
     //    свежая и первая) и берёт первую, что даёт непустые страницы И реально
     //    скачивается. Это отражает рабочие главы адаптера, а не крайние случаи.
-    let _ = chapter; // guard выше гарантировал непустой список
     let mut cand: Vec<usize> = Vec::new();
     for ix in [chapters.len() / 2, chapters.len() - 1, 0] {
         if !cand.contains(&ix) {
@@ -261,7 +290,7 @@ pub async fn run_site_test(
     let mut last_err: Option<SourceError> = None;
     let mut downloaded: Option<Vec<u8>> = None;
     for &ix in &cand {
-        let pages = match src.get_pages(&first.manga_id, &chapters[ix]).await {
+        let pages = match src.get_pages(manga_id, &chapters[ix]).await {
             Ok(p) => p,
             Err(e) => {
                 last_err = Some(e);

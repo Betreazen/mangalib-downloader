@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::config;
 use crate::error::SourceError;
 use crate::http;
-use crate::source::{ChapterInfo, MangaSource, PageInfo, SearchResult};
+use crate::source::{ChapterInfo, MangaSource, PageInfo, SearchResult, SourceStatus};
 
 use super::{base_client, str_or_empty};
 
@@ -18,6 +18,8 @@ const API: &str = "https://api.inkstory.net/v2";
 pub const ID: &str = "inkstory";
 pub const NAME: &str = "InkStory / manga.ovh";
 pub const BASE_URL: &str = "https://inkstory.net";
+pub const NOTES: &str = "С 2026-11 недоступен: api.inkstory.net снят с DNS, сайт закрыт \
+     DDoS-Guard + Anubis (нужен встроенный браузер). Вне «поиска по всем».";
 
 fn parse_json(raw: &str) -> Result<Value, SourceError> {
     serde_json::from_str(raw).map_err(|e| SourceError::Parse(NAME.into(), e.to_string()))
@@ -264,6 +266,9 @@ impl MangaSource for InkStorySource {
     }
     fn base_url(&self) -> &'static str {
         BASE_URL
+    }
+    fn status(&self) -> SourceStatus {
+        SourceStatus::Unverified // см. NOTES
     }
 
     async fn search(&self, query: &str, limit: usize) -> Result<Vec<SearchResult>, SourceError> {

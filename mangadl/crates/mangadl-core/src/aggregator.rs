@@ -18,7 +18,9 @@ const SOURCE_OP_TIMEOUT: Duration = Duration::from_secs(30);
 /// В «поиске по всем» их пропускаем: открытие окна во время IPC-команды поиска
 /// ломает доставку ответа в главное окно (UI виснет на «Ищу…», хотя ядро
 /// отработало). Такие источники доступны в поштучном тесте/по прямому запросу.
-const SKIP_IN_AGGREGATE_SEARCH: &[&str] = &["newmanga"];
+/// inkstory — там же: с 2026-11 api.inkstory.net снят с DNS, сайт за
+/// DDoS-Guard + Anubis; мёртвый хост держал бы каждый поиск до таймаута.
+const SKIP_IN_AGGREGATE_SEARCH: &[&str] = &["newmanga", "inkstory"];
 
 use crate::registry;
 use crate::source::{ChapterInfo, MangaSource, SearchResult};
