@@ -443,15 +443,16 @@ impl LibSource {
     /// Рабочий CDN-сервер (кэшируется на время жизни источника). «main» из
     /// /constants бывает мёртв (img2.imglib.info -> 404 при живых картинках на
     /// img3.cdnlibs.org), поэтому пробуем серверы по образцу пути первой страницы
-    /// (Range: 0-0) и берём первый отвечающий 2xx; иначе — первый по списку.
+    /// (Range: 0-0) и берём первый отвечающий 2xx; иначе — первый по списку, но
+    /// БЕЗ кэша: сбой всех проб (сеть/429/5xx) не должен залипнуть на всю загрузку.
     async fn working_server(&self, sample_path: &str) -> String {
+        let servers = self.image_servers().await;
+        let default = servers.first().cloned().unwrap_or_default();
+        if sample_path.is_empty() || servers.len() < 2 {
+            return default;
+        }
         self.working_server
-            .get_or_init(|| async {
-                let servers = self.image_servers().await;
-                let default = servers.first().cloned().unwrap_or_default();
-                if sample_path.is_empty() || servers.len() < 2 {
-                    return default;
-                }
+            .get_or_try_init(|| async {
                 for s in servers {
                     let url = build_image_url(s, sample_path);
                     let ok = self
@@ -463,13 +464,14 @@ impl LibSource {
                         .map(|r| r.status().is_success())
                         .unwrap_or(false);
                     if ok {
-                        return s.clone();
+                        return Ok(s.clone());
                     }
                 }
-                default
+                Err(())
             })
             .await
-            .clone()
+            .cloned()
+            .unwrap_or(default)
     }
 
     async fn get_text(&self, url: &str, query: &[(String, String)]) -> Result<String, SourceError> {
@@ -671,5 +673,39 @@ mod tests {
         assert_eq!(chapters[0].name, "Пролог");
         assert_eq!(chapters[1].team, UNSIGNED_LABEL);
         assert_eq!(chapters[1].branch_id, None);
+    }
+
+    /// Регрессия: провал всех проб не должен навсегда кэшировать мёртвый фолбэк.
+    #[tokio::test]
+    async fn working_server_does_not_cache_failed_probes() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let dead = MockServer::start().await;
+        let flaky = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/p.jpg"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&dead)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/p.jpg"))
+            .respond_with(ResponseTemplate::new(500))
+            .up_to_n_times(1)
+            .mount(&flaky)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/p.jpg"))
+            .respond_with(ResponseTemplate::new(206))
+            .mount(&flaky)
+            .await;
+
+        let src = LibSource::new(&MANGALIB, None);
+        src.image_servers
+            .set(vec![dead.uri(), flaky.uri()])
+            .expect("ячейка пуста");
+
+        assert_eq!(src.working_server("/p.jpg").await, dead.uri());
+        assert_eq!(src.working_server("/p.jpg").await, flaky.uri());
     }
 }
