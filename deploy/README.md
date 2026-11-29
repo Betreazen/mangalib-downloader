@@ -56,3 +56,22 @@ Allowlist `deploy.sh` добавляет сам (`mdl-admin admin allow`) из
 Let's Encrypt выпущен, `https://193-181-219-218.sslip.io/v1/health` → 200,
 HTTP → HTTPS 308, rustcraft-mc.games → 200, повторный запуск — «без
 изменений». Боевой сервис — после сервера S1 (S1-03).
+
+## Обновление бинаря
+
+`deploy/deploy.sh` при каждом запуске:
+
+1. делает бэкап БД **прежним** бинарём (`mdl-admin backup
+   /var/lib/mangadl/backups --keep 14`) — новый применил бы свои миграции до
+   снимка;
+2. сохраняет прежний бинарь как `/opt/mangadl/mangadl-server.prev`;
+3. ставит новый, перезапускает юнит, ждёт `/v1/health`. Caddy не трогается.
+
+Откат: `sudo sh ~/mangadl-deploy/rollback.sh --bin` (вернуть `.prev`). Если
+новые миграции успели примениться и прежний бинарь с ними не стартует —
+остановить сервис и вернуть БД из последнего бэкапа в
+`/var/lib/mangadl/backups`.
+
+Раздача обновлений S4: `/var/lib/mangadl/releases` (`MANGADL_RELEASES`,
+владелец mangadl), `latest.json` кладёт `scripts/release.ps1`; до первого
+релиза — заглушка `{"version":"0.0.0"}`.
