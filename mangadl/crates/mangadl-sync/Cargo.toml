@@ -1,0 +1,12 @@
+# Общие типы протокола v3 и LWW-слияние: чистые функции, без IO (спека S1 §3).
+[package]
+name = "mangadl-sync"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+mangadl-core = { path = "../mangadl-core" }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.150"
