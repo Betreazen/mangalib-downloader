@@ -23,8 +23,20 @@ pub fn set_config_dir(dir: PathBuf) {
     let _ = CONFIG_DIR.set(dir);
 }
 
+/// Изолированный корень данных: env `MANGADL_HOME` (E2E-стенд, tools/e2e).
+/// Заданный — все папки приложения уходят под него: конфиг `<home>/config`,
+/// данные `<home>/app-data`, вывод по умолчанию `<home>/MangaDL`, лог.
+pub fn home_override() -> Option<PathBuf> {
+    std::env::var_os("MANGADL_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+}
+
 /// Конфиг-папка — как CONFIG_DIR в storage.py.
 pub fn config_dir() -> Option<PathBuf> {
+    if let Some(home) = home_override() {
+        return Some(home.join("config"));
+    }
     if let Some(dir) = CONFIG_DIR.get() {
         return Some(dir.clone());
     }

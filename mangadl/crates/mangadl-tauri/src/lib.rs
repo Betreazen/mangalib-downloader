@@ -161,15 +161,20 @@ fn init_tracing() {
         .with_target(false)
         .with_filter(filter);
     // Диагностический файл-лог: всегда debug по нашему коду, %TEMP%/mangadl.log
-    // (перезаписывается при старте). Помогает ловить зависания без терминала.
-    let file_layer = std::fs::File::create(std::env::temp_dir().join("mangadl.log"))
-        .ok()
-        .map(|f| {
-            fmt::layer()
-                .with_writer(std::sync::Mutex::new(f))
-                .with_ansi(false)
-                .with_filter(EnvFilter::new("mangadl_core=debug,mangadl_tauri_lib=debug"))
-        });
+    // или `$MANGADL_HOME/mangadl.log` (E2E: свой у каждого экземпляра);
+    // перезаписывается при старте. Помогает ловить зависания без терминала.
+    let file_layer = std::fs::File::create(
+        mangadl_core::tokens::home_override()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("mangadl.log"),
+    )
+    .ok()
+    .map(|f| {
+        fmt::layer()
+            .with_writer(std::sync::Mutex::new(f))
+            .with_ansi(false)
+            .with_filter(EnvFilter::new("mangadl_core=debug,mangadl_tauri_lib=debug"))
+    });
     let _ = tracing_subscriber::registry()
         .with(stderr_layer)
         .with(file_layer)

@@ -533,9 +533,10 @@ pub struct TopCache {
 const TOP_SOURCES: [&str; 3] = ["mangalib", "remanga", "senkuro"];
 
 fn top_cache_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
-    app.path()
-        .app_data_dir()
-        .ok()
+    // MANGADL_HOME (E2E-стенд) уводит данные приложения из профиля пользователя.
+    tokens::home_override()
+        .map(|h| h.join("app-data"))
+        .or_else(|| app.path().app_data_dir().ok())
         .map(|d| d.join("topcache.json"))
 }
 
@@ -581,6 +582,9 @@ pub async fn top_refresh(app: tauri::AppHandle) -> Result<TopCache, String> {
 
 /// Папка по умолчанию (desktop): <Загрузки>/MangaDL (фолбэк — домашняя папка).
 pub fn default_output_dir_data() -> String {
+    if let Some(home) = tokens::home_override() {
+        return home.join("MangaDL").display().to_string();
+    }
     directories::UserDirs::new()
         .and_then(|u| {
             u.download_dir()
