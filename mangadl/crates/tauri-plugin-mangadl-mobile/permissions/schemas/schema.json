@@ -295,6 +295,18 @@
       "type": "string",
       "oneOf": [
         {
+          "description": "Enables the google_sign_in_probe command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-google-sign-in-probe",
+          "markdownDescription": "Enables the google_sign_in_probe command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the google_sign_in_probe command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-google-sign-in-probe",
+          "markdownDescription": "Denies the google_sign_in_probe command without any pre-configured scope."
+        },
+        {
           "description": "Enables the insets command without any pre-configured scope.",
           "type": "string",
           "const": "allow-insets",
@@ -319,10 +331,22 @@
           "markdownDescription": "Denies the open_url command without any pre-configured scope."
         },
         {
-          "description": "Всё, что нужно фронту MangaDL: системные отступы и открытие ссылки.\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-open-url`",
+          "description": "Enables the session_selftest command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-session-selftest",
+          "markdownDescription": "Enables the session_selftest command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the session_selftest command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-session-selftest",
+          "markdownDescription": "Denies the session_selftest command without any pre-configured scope."
+        },
+        {
+          "description": "Всё, что нужно фронту MangaDL: системные отступы, открытие ссылки и пробы стенда (без выдачи секретов).\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-open-url`\n- `allow-session-selftest`\n- `allow-google-sign-in-probe`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Всё, что нужно фронту MangaDL: системные отступы и открытие ссылки.\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-open-url`"
+          "markdownDescription": "Всё, что нужно фронту MangaDL: системные отступы, открытие ссылки и пробы стенда (без выдачи секретов).\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-open-url`\n- `allow-session-selftest`\n- `allow-google-sign-in-probe`"
         }
       ]
     }

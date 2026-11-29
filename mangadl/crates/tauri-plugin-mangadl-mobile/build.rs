@@ -1,5 +1,5 @@
 // Команды плагина → автоматические permissions allow-/deny-<команда>.
-const COMMANDS: &[&str] = &["insets", "open_url"];
+const COMMANDS: &[&str] = &["insets", "open_url", "session_selftest", "google_sign_in_probe"];
 
 fn main() {
     tauri_plugin::Builder::new(COMMANDS)

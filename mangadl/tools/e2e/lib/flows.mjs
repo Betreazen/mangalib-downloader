@@ -25,7 +25,10 @@ export async function go(app, name) {
  * завершённый джоб в сессии (история в Загрузках растёт сверху).
  * → числа свежего отчёта.
  */
-export async function downloadAll(app, { query = "тестовая", title = MOCK_TITLE, chapters = 3, nth = 1 } = {}) {
+export async function downloadAll(app, { query = "тестовая", title = MOCK_TITLE, chapters = 3, nth = 1, timeout } = {}) {
+  // Эмулятор: туннель adb reverse изредка «глотает» запрос — ядро рвёт его по
+  // read/connect-таймауту (30 с) и повторяет. Ждём с запасом на один ретрай.
+  timeout ??= app.platform === "android" ? 180_000 : 60_000;
   await go(app, /Поиск/);
   // «Поиск» при открытом тайтле возвращает в тайтл — выходим к строке поиска.
   const back = app.page.getByRole("button", { name: "← Назад" });
@@ -39,7 +42,7 @@ export async function downloadAll(app, { query = "тестовая", title = MOC
   await app.page.getByRole("button", { name: new RegExp(`Скачать ${chapters} глав`) }).click();
   await go(app, /Загрузки/);
   const items = app.page.locator(".done-item");
-  await items.nth(nth - 1).waitFor({ timeout: 60_000 });
+  await items.nth(nth - 1).waitFor({ timeout });
   const report = items.first(); // свежий — сверху
   if (!(await report.locator(".chip.ok").count())) throw new Error(`джоб не «готово»: ${await report.innerText()}`);
   const num = async (label) => {

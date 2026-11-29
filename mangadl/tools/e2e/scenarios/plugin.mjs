@@ -6,6 +6,10 @@ import { waitReady } from "../lib/flows.mjs";
 
 const ADB = path.join(process.env.ANDROID_HOME ?? path.join(process.env.LOCALAPPDATA ?? "", "Android/Sdk"), "platform-tools/adb.exe");
 const adb = (serial, ...a) => execFileSync(ADB, ["-s", serial, ...a], { encoding: "utf8" });
+const topActivity = (serial) =>
+  adb(serial, "shell", "dumpsys", "activity", "activities")
+    .split("\n")
+    .find((l) => /topResumedActivity/.test(l)) ?? "";
 
 export default async function plugin({ launch, journal, android }) {
   const app = await launch();
@@ -31,6 +35,25 @@ export default async function plugin({ launch, journal, android }) {
   });
 
   if (android) {
+    await journal.step("Сессия в Keystore: записать → прочитать → удалить", async () => {
+      const ok = await app.invoke("plugin:mangadl-mobile|session_selftest");
+      if (ok !== true) throw new Error(`самотест Keystore: ${ok}`);
+      return { ok };
+    });
+
+    await journal.step("Вход Google доходит до Credential Manager (фиктивный client ID)", async () => {
+      // Настоящего Web client ID у стенда нет: ждём внятный отказ Credential
+      // Manager (нет аккаунта / конфигурация), а не падение приложения.
+      const res = await app.invoke("plugin:mangadl-mobile|google_sign_in_probe", {
+        serverClientId: "000000000000-e2e.apps.googleusercontent.com",
+      });
+      if (res === "ok") throw new Error("фиктивный client ID не должен давать токен");
+      await app.invoke("app_bootstrap"); // приложение живо
+      // Шторку Google (если всплыла) закрываем; «Назад» на нашем экране закрыл бы само приложение.
+      if (!topActivity(app.serial).includes("dev.mangadl.app/")) adb(app.serial, "shell", "input", "keyevent", "KEYCODE_BACK");
+      return { credentialManager: res };
+    });
+
     await journal.step("open_url открывает браузер, приложение живо", async () => {
       await app.invoke("plugin:mangadl-mobile|open_url", { url: "https://example.com" });
       let top = "";
