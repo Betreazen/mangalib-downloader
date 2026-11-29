@@ -21,6 +21,7 @@ Android.
 | [../superpowers/specs/2026-11-29-v3-s1-server-auth-sync-design.md](../superpowers/specs/2026-11-29-v3-s1-server-auth-sync-design.md) | S1: сервер, вход через Google, синхронизация (одобрена) |
 | [UI-SPEC.md](UI-SPEC.md) | интерфейс: направление, токены, компоненты, все экраны, движение, инструменты |
 | [mockups/](mockups/) | исходники макетов с холста |
+| [ORCHESTRATION.md](ORCHESTRATION.md) · [STATUS.md](STATUS.md) | параллельная работа S1–S5: ветки, зоны, отчёты, правила; доска статуса |
 
 ## Подпроекты (D35)
 
