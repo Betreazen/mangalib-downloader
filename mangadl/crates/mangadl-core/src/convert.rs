@@ -32,14 +32,9 @@ pub fn to_jpeg(data: &[u8], quality: u8) -> Result<Vec<u8>, SourceError> {
         .map_err(|e| SourceError::Parse("convert".into(), e.to_string()))?;
     let rgb = if img.color().has_alpha() {
         // JPEG без альфы: прозрачное иначе станет чёрным — кладём на белый фон.
-        let mut rgba = img.into_rgba8();
-        for p in rgba.pixels_mut() {
-            let a = u16::from(p[3]);
-            for c in &mut p.0[..3] {
-                *c = ((u16::from(*c) * a + 255 * (255 - a)) / 255) as u8;
-            }
-        }
-        image::DynamicImage::ImageRgba8(rgba).into_rgb8()
+        let mut bg = image::RgbaImage::from_pixel(img.width(), img.height(), image::Rgba([255; 4]));
+        image::imageops::overlay(&mut bg, &img.into_rgba8(), 0, 0);
+        image::DynamicImage::ImageRgba8(bg).into_rgb8()
     } else {
         img.into_rgb8()
     };
@@ -47,22 +42,15 @@ pub fn to_jpeg(data: &[u8], quality: u8) -> Result<Vec<u8>, SourceError> {
     // в рантайме) при том же размере и качестве (см. docs/perf-log.md, H4).
     // Сторона > 65535 px — предел самого формата JPEG, не этого энкодера.
     let (w, h) = rgb.dimensions();
-    let side = |v: u32| {
-        u16::try_from(v).map_err(|_| {
-            SourceError::Parse(
-                "convert".into(),
-                format!("сторона {v} px больше предела JPEG"),
-            )
-        })
+    let (Ok(w16), Ok(h16)) = (u16::try_from(w), u16::try_from(h)) else {
+        let msg = format!("{w}×{h} px больше предела JPEG");
+        return Err(SourceError::Parse("convert".into(), msg));
     };
     let mut out = Vec::new();
-    jpeg_encoder::Encoder::new(&mut out, quality)
-        .encode(
-            rgb.as_raw(),
-            side(w)?,
-            side(h)?,
-            jpeg_encoder::ColorType::Rgb,
-        )
+    let mut enc = jpeg_encoder::Encoder::new(&mut out, quality);
+    // 4:4:4 явно: по умолчанию jpeg-encoder берёт 4:2:0 при quality < 90.
+    enc.set_sampling_factor(jpeg_encoder::SamplingFactor::R_4_4_4);
+    enc.encode(rgb.as_raw(), w16, h16, jpeg_encoder::ColorType::Rgb)
         .map_err(|e| SourceError::Parse("convert".into(), e.to_string()))?;
     Ok(out)
 }

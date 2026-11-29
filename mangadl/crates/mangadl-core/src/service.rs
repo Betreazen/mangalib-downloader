@@ -65,15 +65,18 @@ pub type JobProgressFn<'a> = dyn Fn(&str, usize, usize, usize, usize) + Send + S
 /// на тот же тайтл (ручная скачка + трекер) чистил бы чужой `~part` и
 /// публиковал неполную главу. Ключ по тайтлу, а не глобальный флаг: разные
 /// тайтлы друг другу не мешают (и параллельные тесты на своих tempdir тоже).
-static ACTIVE_TITLES: std::sync::Mutex<Vec<std::path::PathBuf>> = std::sync::Mutex::new(Vec::new());
+/// Ключ в нижнем регистре: на Windows/Android «Berserk» и «BERSERK» — одна
+/// папка. ponytail: охрана в пределах процесса (CLI + GUI разом не защищены).
+static ACTIVE_TITLES: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    std::sync::Mutex::new(std::collections::BTreeSet::new());
 
 /// Drop-guard: тайтл освобождается при любом выходе, в т.ч. панике.
-struct TitleGuard(std::path::PathBuf);
+struct TitleGuard(String);
 
 impl Drop for TitleGuard {
     fn drop(&mut self) {
         let mut a = ACTIVE_TITLES.lock().unwrap_or_else(|e| e.into_inner());
-        a.retain(|p| p != &self.0);
+        a.remove(&self.0);
     }
 }
 
@@ -99,13 +102,15 @@ pub async fn download_chapters(
     let root = format!("Library/{}", safe_name(manga.title));
     report.output_dir = root.clone();
     let _guard = {
-        let key = library.title_dir(manga.title);
+        let key = library
+            .title_dir(manga.title)
+            .to_string_lossy()
+            .to_lowercase();
         let mut a = ACTIVE_TITLES.lock().unwrap_or_else(|e| e.into_inner());
-        if a.contains(&key) {
+        if !a.insert(key.clone()) {
             report.busy = true;
             return report;
         }
-        a.push(key.clone());
         TitleGuard(key)
     };
 

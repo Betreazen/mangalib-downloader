@@ -218,25 +218,21 @@ impl Aggregator {
         // аллокации) — раз на результат, а не на каждую пару сравнения.
         let mut group_keys: Vec<HashSet<String>> = Vec::new();
         for r in results {
-            let chapters_count = r.chapters_count;
             let keys = title_keys(&r);
-            let placed = group_keys.iter().position(|g| !g.is_disjoint(&keys));
-            match placed {
+            let m = SourceMatch {
+                chapters_count: r.chapters_count,
+                result: r,
+            };
+            match group_keys.iter().position(|g| !g.is_disjoint(&keys)) {
                 Some(i) => {
                     group_keys[i].extend(keys);
-                    groups[i].matches.push(SourceMatch {
-                        result: r,
-                        chapters_count,
-                    });
+                    groups[i].matches.push(m);
                 }
                 None => {
                     group_keys.push(keys);
                     groups.push(AggregatedTitle {
-                        key_title: r.title.clone(),
-                        matches: vec![SourceMatch {
-                            result: r,
-                            chapters_count,
-                        }],
+                        key_title: m.result.title.clone(),
+                        matches: vec![m],
                     });
                 }
             }
@@ -341,6 +337,21 @@ mod tests {
         assert_eq!(berserk.matches.len(), 2);
         let ids: HashSet<&str> = berserk.matches.iter().map(|m| m.source_id()).collect();
         assert_eq!(ids, HashSet::from(["mangalib", "senkuro"]));
+    }
+
+    #[test]
+    fn group_joins_through_member_titles() {
+        // C совпадает не с первым членом группы (A), а с B — по его alt.
+        // Ключи группы — объединение ключей членов, как и было попарно.
+        let groups = Aggregator::group(vec![
+            sr("a", "Berserk", &[], None),
+            sr("b", "Берсерк", &["Berserk"], None),
+            sr("c", "Берсерк!", &[], None),
+            sr("d", "Naruto", &[], None),
+        ]);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].matches.len(), 3);
+        assert_eq!(groups[0].key_title, "Berserk");
     }
 
     #[test]

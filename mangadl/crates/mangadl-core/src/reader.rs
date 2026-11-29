@@ -41,12 +41,18 @@ fn is_image(p: &Path) -> bool {
         .is_some_and(|e| IMAGE_EXTS.iter().any(|x| e.eq_ignore_ascii_case(x)))
 }
 
-/// Тип записи из самого листинга: на Windows метаданные приходят вместе с
-/// read_dir, а `path.is_file()/is_dir()` — отдельный stat на КАЖДЫЙ файл.
-/// Симлинки не разыменовываются (страницы пишутся обычными файлами).
-fn is_kind(e: &std::fs::DirEntry, dir: bool) -> bool {
+/// Тип записи берём из самого листинга (`DirEntry::file_type`): на Windows он
+/// приходит вместе с read_dir, а `path.is_dir()/is_file()` — stat на КАЖДУЮ
+/// запись (скан библиотеки был 5.8 с вместо 0.5). Каталог-симлинк/junction
+/// (тайтл, вынесенный на другой диск) разыменовываем — stat только у ссылок.
+fn is_dir_entry(e: &std::fs::DirEntry) -> bool {
     e.file_type()
-        .is_ok_and(|t| if dir { t.is_dir() } else { t.is_file() })
+        .is_ok_and(|t| t.is_dir() || (t.is_symlink() && e.path().is_dir()))
+}
+
+/// Страницы — обычные файлы (пишутся загрузчиком), ссылки не разыменовываем.
+fn is_file_entry(e: &std::fs::DirEntry) -> bool {
+    e.file_type().is_ok_and(|t| t.is_file())
 }
 
 /// Картинки папки по алфавиту имён (страницы пишутся как NNN.jpg).
@@ -54,7 +60,7 @@ fn image_files(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|rd| {
             rd.filter_map(Result::ok)
-                .filter(|e| is_kind(e, false))
+                .filter(is_file_entry)
                 .map(|e| e.path())
                 .filter(|p| is_image(p))
                 .collect()
@@ -94,7 +100,7 @@ pub fn scan(lib: &Library) -> Vec<LibraryTitle> {
     };
     let mut out = Vec::new();
     for e in rd.filter_map(Result::ok) {
-        if !is_kind(&e, true) {
+        if !is_dir_entry(&e) {
             continue;
         }
         let path = e.path();
@@ -132,7 +138,7 @@ pub fn chapter_list(title_dir: &Path) -> Vec<ReaderChapter> {
 fn has_image(dir: &Path) -> bool {
     std::fs::read_dir(dir).is_ok_and(|rd| {
         rd.filter_map(Result::ok)
-            .any(|e| is_kind(&e, false) && is_image(&e.path()))
+            .any(|e| is_file_entry(&e) && is_image(&e.path()))
     })
 }
 
@@ -144,7 +150,7 @@ fn chapters_of(title_dir: &Path, count_pages: bool) -> Vec<ReaderChapter> {
     };
     let mut out = Vec::new();
     for e in rd.filter_map(Result::ok) {
-        if !is_kind(&e, true) {
+        if !is_dir_entry(&e) {
             continue;
         }
         let path = e.path();

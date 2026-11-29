@@ -27,8 +27,6 @@ pub struct TrackReport {
     pub new_chapters: usize,
     /// Из них успешно докачано.
     pub downloaded: usize,
-    /// Тайтл сейчас качается вручную — автодокачка отложена до следующей проверки.
-    pub postponed: bool,
     pub errors: Vec<String>,
 }
 
@@ -106,7 +104,9 @@ pub async fn check_title(
             )
             .await;
             if dl.busy {
-                rep.postponed = true;
+                // Кабинет показывает errors — так видно, почему не докачалось.
+                rep.errors
+                    .push("докачка отложена: тайтл сейчас качается вручную".into());
                 return rep;
             }
             rep.downloaded = dl.chapters_done;

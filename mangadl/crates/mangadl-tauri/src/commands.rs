@@ -178,8 +178,8 @@ pub async fn download_chapters(
     )
     .await;
     if report.busy {
-        // Тайтл качает трекер — то же сообщение, что у DOWNLOAD_BUSY.
-        return Err("Скачка уже идёт — дождитесь её или отмените.".into());
+        // Тайтл докачивает трекер: «Отмена» его не останавливает.
+        return Err("Этот тайтл сейчас докачивает трекер — повторите позже.".into());
     }
     Ok(report)
 }
@@ -273,7 +273,10 @@ pub async fn library_list(app: tauri::AppHandle, output_root: String) -> Vec<rea
     // spawn_blocking: скан большой библиотеки — секунды блокирующего I/O.
     tauri::async_runtime::spawn_blocking(move || reader::scan(&lib))
         .await
-        .unwrap_or_default()
+        .unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "library_list: скан упал");
+            Vec::new()
+        })
 }
 
 #[tauri::command]
@@ -400,7 +403,7 @@ pub async fn tracker_check_now(
             TRACKER.lock().unwrap_or_else(|e| e.into_inner()).running = false;
         }
     }
-    let _running = Running;
+    let running = Running;
     let lib = Library::new(&output_root);
     let storage = FsStorage::new(&output_root);
     let toks = tokens::load_tokens();
@@ -408,10 +411,12 @@ pub async fn tracker_check_now(
     let reports = tracker::check_all(&make, &lib, &storage).await;
     {
         let mut st = TRACKER.lock().unwrap_or_else(|e| e.into_inner());
-        st.running = false;
         st.last_run = Some(unix_now());
         st.reports = reports.clone();
     }
+    // Флаг снимает только guard (иначе его Drop мог бы сбросить флаг уже
+    // следующей проверки) — и до события, чтобы Кабинет не увидел «идёт».
+    drop(running);
     // Кабинет обновляет бейджи по событию (проверка могла идти из таймера).
     let _ = app.emit("tracker://done", &reports);
     Ok(reports)
