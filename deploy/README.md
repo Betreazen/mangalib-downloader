@@ -18,6 +18,7 @@ Caddyfile вставляется блок между маркерами `# manga
 | `Caddyfile.mangadl` | Caddy | шаблон блока, `__MANGADL_DOMAIN__` подставляет `install.sh` |
 | `server.env.example` | сервер | шаблон env, секретов в нём нет |
 | `mdl-admin` | сервер | `sudo mdl-admin admin users` — CLI с окружением сервиса |
+| `status.sh` | ПК | мониторинг (только чтение): health, сервис, `admin tracker`, `admin health`, ошибки журнала за сутки, диск, бэкапы |
 
 ## Порядок
 
