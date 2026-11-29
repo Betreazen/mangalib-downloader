@@ -1,6 +1,8 @@
-//! Адаптер remanga.org — порт `mangalib_dl/sources/remanga.py` (публичный JSON
-//! API api.remanga.org). Поток: search -> titles/{dir} (ветки по издателю) ->
-//! titles/chapters?branch_id (страницами по 100) -> titles/chapters/{id}.
+//! Адаптер remanga.org (публичный JSON API api.remanga.org/api/v2). Поток:
+//! search -> titles/{dir} (ветки по издателю) -> titles/chapters?branch_id
+//! (страницами, пока есть `next`) -> titles/chapters/{id}.
+//! v2 (с 2026-11): список — в `results`, объекты тайтла/главы — без обёртки
+//! `content`, `count` молча режется до 50, `avg_rating` бывает строкой.
 //! Чистые `parse_*` принимают сырой текст ответа — тестируются на фикстурах.
 
 use async_trait::async_trait;
@@ -13,36 +15,44 @@ use crate::source::{CatalogEntry, ChapterInfo, MangaSource, PageInfo, SearchResu
 
 use super::{base_client, py_str, str_or_empty};
 
-const API: &str = "https://api.remanga.org/api";
+const API: &str = "https://api.remanga.org/api/v2";
 const IMG_CDN: &str = "https://remanga.org";
 
 pub const ID: &str = "remanga";
 pub const NAME: &str = "ReManga";
 pub const BASE_URL: &str = "https://remanga.org";
 
-/// Размер страницы списка глав (count=100 в Python).
-pub const CHAPTERS_PAGE_SIZE: usize = 100;
-/// Страховка от бесконечной пагинации, если сервер игнорирует `page`
-/// (см. webtoons::MAX_LIST_PAGES). 300×100 = 30к глав на ветку — с запасом.
-const MAX_CHAPTER_PAGES: u32 = 300;
+/// Размер страницы списка глав (больше 50 API v2 не отдаёт).
+pub const CHAPTERS_PAGE_SIZE: usize = 50;
+/// Страховка от бесконечной пагинации, если сервер зациклит `next`
+/// (см. webtoons::MAX_LIST_PAGES). 600×50 = 30к глав на ветку — с запасом.
+const MAX_CHAPTER_PAGES: u32 = 600;
 
-/// Размер страницы каталога (count>30 API отклоняет).
+/// Размер страницы каталога.
 pub const CATALOG_PAGE_SIZE: usize = 30;
 
 fn parse_json(raw: &str) -> Result<Value, SourceError> {
     serde_json::from_str(raw).map_err(|e| SourceError::Parse(NAME.into(), e.to_string()))
 }
 
+/// Элементы списочного ответа v2 (`results`).
+fn results(v: &Value) -> &[Value] {
+    v.get("results")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+/// Есть ли следующая страница: v2 кладёт в `next` номер или URL, в конце — null.
+fn has_next(v: &Value) -> bool {
+    !matches!(v.get("next"), None | Some(Value::Null))
+}
+
 /// Разбор ответа /search/ -> SearchResult'ы.
 pub fn parse_search(raw: &str, limit: usize) -> Result<Vec<SearchResult>, SourceError> {
     let v = parse_json(raw)?;
-    let items = v
-        .get("content")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
     let mut out = Vec::new();
-    for it in items.iter().take(limit) {
+    for it in results(&v).iter().take(limit) {
         // Обложка: dict с high/mid/low, путь относительный к сайту.
         let cover = match it.get("cover") {
             Some(Value::Object(c)) => {
@@ -83,17 +93,14 @@ pub fn parse_search(raw: &str, limit: usize) -> Result<Vec<SearchResult>, Source
     Ok(out)
 }
 
-/// Разбор страницы каталога search/catalog/?ordering=-rating (их взвешенный
-/// топ) -> записи для сводного топа. avg_rating — шкала 10, total_votes.
-pub fn parse_catalog(raw: &str) -> Result<Vec<CatalogEntry>, SourceError> {
+/// Разбор страницы каталога search/catalog/?ordering=-score (их взвешенный
+/// топ; `-rating` в v2 — сырое среднее, наверху малоголосые «десятки»)
+/// -> (записи для сводного топа, есть ли следующая страница).
+/// avg_rating — шкала 10 (число или строка), total_votes.
+pub fn parse_catalog(raw: &str) -> Result<(Vec<CatalogEntry>, bool), SourceError> {
     let v = parse_json(raw)?;
-    let items = v
-        .get("content")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
     let mut out = Vec::new();
-    for it in &items {
+    for it in results(&v) {
         let dir = str_or_empty(it.get("dir"));
         if dir.is_empty() {
             continue;
@@ -129,20 +136,22 @@ pub fn parse_catalog(raw: &str) -> Result<Vec<CatalogEntry>, SourceError> {
             alt_titles,
             cover,
             url: format!("{BASE_URL}/manga/{dir}"),
-            rating: it.get("avg_rating").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+            rating: it
+                .get("avg_rating")
+                .and_then(|r| r.as_f64().or_else(|| r.as_str()?.parse().ok()))
+                .unwrap_or(0.0) as f32,
             rating_scale: 10.0,
             votes: it.get("total_votes").and_then(Value::as_u64).unwrap_or(0) as u32,
         });
     }
-    Ok(out)
+    Ok((out, has_next(&v)))
 }
 
 /// Ветки тайтла из titles/{dir}: (branch_id, команда через запятую).
 pub fn parse_branches(raw: &str) -> Result<Vec<(i64, String)>, SourceError> {
     let v = parse_json(raw)?;
-    let content = v.get("content").cloned().unwrap_or_default();
     let mut out = Vec::new();
-    for br in content
+    for br in v
         .get("branches")
         .and_then(Value::as_array)
         .into_iter()
@@ -165,19 +174,15 @@ pub fn parse_branches(raw: &str) -> Result<Vec<(i64, String)>, SourceError> {
     Ok(out)
 }
 
-/// Одна страница списка глав ветки (titles/chapters?branch_id&page).
+/// Одна страница списка глав ветки (titles/chapters?branch_id&page)
+/// -> (главы, есть ли следующая страница).
 pub fn parse_chapters_page(
     raw: &str,
     team: &str,
     branch_id: i64,
-) -> Result<Vec<ChapterInfo>, SourceError> {
+) -> Result<(Vec<ChapterInfo>, bool), SourceError> {
     let v = parse_json(raw)?;
-    let items = v
-        .get("content")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    Ok(items
+    let chapters = results(&v)
         .iter()
         .filter_map(Value::as_object)
         .map(|ch| ChapterInfo {
@@ -188,15 +193,15 @@ pub fn parse_chapters_page(
             team: team.into(),
             branch_id: Some(branch_id.to_string()),
         })
-        .collect())
+        .collect();
+    Ok((chapters, has_next(&v)))
 }
 
 /// Страницы главы; pages бывает плоским списком или списком списков
 /// (развороты) — разворачиваем. Нумерация с 1, страницы без link
 /// пропускаются, но индекс продолжает расти (как enumerate в Python).
 pub fn parse_pages(raw: &str) -> Result<Vec<PageInfo>, SourceError> {
-    let v = parse_json(raw)?;
-    let content = v.get("content").cloned().unwrap_or_default();
+    let content = parse_json(raw)?;
     let raw_pages = content
         .get("pages")
         .and_then(Value::as_array)
@@ -310,10 +315,9 @@ impl MangaSource for ReMangaSource {
                 let raw = self
                     .get_text(&format!("{API}/titles/chapters/"), &q)
                     .await?;
-                let chunk = parse_chapters_page(&raw, &team, bid)?;
-                let n = chunk.len();
+                let (chunk, more) = parse_chapters_page(&raw, &team, bid)?;
                 out.extend(chunk);
-                if n < CHAPTERS_PAGE_SIZE {
+                if !more {
                     break;
                 }
                 page += 1;
@@ -344,15 +348,14 @@ impl MangaSource for ReMangaSource {
         let mut page: u32 = 1;
         while out.len() < limit {
             let q = vec![
-                ("ordering".to_string(), "-rating".to_string()),
+                ("ordering".to_string(), "-score".to_string()),
                 ("count".to_string(), CATALOG_PAGE_SIZE.to_string()),
                 ("page".to_string(), page.to_string()),
             ];
             let raw = self.get_text(&format!("{API}/search/catalog/"), &q).await?;
-            let chunk = parse_catalog(&raw)?;
-            let n = chunk.len();
+            let (chunk, more) = parse_catalog(&raw)?;
             out.extend(chunk);
-            if n < CATALOG_PAGE_SIZE {
+            if !more {
                 break;
             }
             page += 1;
@@ -369,11 +372,11 @@ mod tests {
     #[test]
     fn pages_flatten_spreads() {
         // Порт test_remanga_pages_flattens_spreads: список списков + dict.
-        let raw = r#"{"content":{"pages":[
+        let raw = r#"{"pages":[
             [{"link":"a.jpg"},{"link":"b.jpg"}],
             {"link":"c.jpg"},
             "мусор"
-        ]}}"#;
+        ]}"#;
         let pages = parse_pages(raw).expect("разобрано");
         let urls: Vec<&str> = pages.iter().map(|p| p.url.as_str()).collect();
         assert_eq!(urls, vec!["a.jpg", "b.jpg", "c.jpg"]);
@@ -382,7 +385,7 @@ mod tests {
 
     #[test]
     fn page_without_link_keeps_numbering() {
-        let raw = r#"{"content":{"pages":[{"link":"a.jpg"},{"nope":1},{"link":"c.jpg"}]}}"#;
+        let raw = r#"{"pages":[{"link":"a.jpg"},{"nope":1},{"link":"c.jpg"}]}"#;
         let pages = parse_pages(raw).expect("разобрано");
         assert_eq!(pages.len(), 2);
         assert_eq!((pages[0].index, pages[1].index), (1, 3));
@@ -391,20 +394,31 @@ mod tests {
     #[test]
     fn paid_unbought_chapter_is_locked() {
         // Ранний доступ: страниц нет, is_paid=true, не куплена.
-        let raw =
-            r#"{"content":{"pages":[],"is_paid":true,"is_bought":false,"is_published":true}}"#;
+        let raw = r#"{"pages":[],"is_paid":true,"is_bought":false,"is_published":true}"#;
         assert!(matches!(parse_pages(raw), Err(SourceError::Locked(_))));
     }
 
     #[test]
     fn paid_but_bought_returns_pages_not_locked() {
-        let raw = r#"{"content":{"pages":[{"link":"a.jpg"}],"is_paid":true,"is_bought":true}}"#;
+        let raw = r#"{"pages":[{"link":"a.jpg"}],"is_paid":true,"is_bought":true}"#;
         assert_eq!(parse_pages(raw).expect("куплена").len(), 1);
     }
 
     #[test]
     fn unpublished_chapter_is_unreleased() {
-        let raw = r#"{"content":{"pages":[],"is_paid":false,"is_published":false}}"#;
+        let raw = r#"{"pages":[],"is_paid":false,"is_published":false}"#;
         assert!(matches!(parse_pages(raw), Err(SourceError::Unreleased(_))));
+    }
+
+    #[test]
+    fn last_page_has_no_next_and_string_rating_parses() {
+        // v2: последняя страница — next=null; avg_rating приходит строкой.
+        let raw = r#"{"next":null,"results":[{"dir":"x","main_name":"X","avg_rating":"8.1","total_votes":5}]}"#;
+        let (entries, more) = parse_catalog(raw).expect("разобрано");
+        assert!(!more);
+        assert!((entries[0].rating - 8.1).abs() < 1e-4);
+        let (chapters, more) =
+            parse_chapters_page(r#"{"next":null,"results":[]}"#, "", 1).expect("разобрано");
+        assert!(chapters.is_empty() && !more);
     }
 }

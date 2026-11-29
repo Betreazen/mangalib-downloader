@@ -14,12 +14,12 @@ fn remanga_parses_search_fixture() {
     assert!(!out.is_empty());
     let first = &out[0];
     assert_eq!(first.source_id, "remanga");
-    assert_eq!(first.manga_id, "ripple-berserkr");
-    assert_eq!(first.title, "Reapl: Берсерк"); // main_name приоритетнее
-    assert_eq!(first.alt_titles, vec!["Ripple: Berserkеr"]);
-    assert_eq!(first.url, "https://remanga.org/manga/ripple-berserkr");
+    assert_eq!(first.manga_id, "berserk_of_gluttony_");
+    assert_eq!(first.title, "Ненасытный Берсерк"); // main_name приоритетнее
+    assert_eq!(first.alt_titles, vec!["Berserk of Gluttony"]);
+    assert_eq!(first.url, "https://remanga.org/manga/berserk_of_gluttony_");
     assert!(first.cover.starts_with("https://remanga.org/media/"));
-    assert_eq!(first.chapters_count, Some(50));
+    assert_eq!(first.chapters_count, Some(91));
     // limit срезает хвост.
     assert_eq!(remanga::parse_search(raw, 3).expect("разобран").len(), 3);
 }
@@ -35,8 +35,11 @@ fn remanga_parses_branches_fixture() {
 #[test]
 fn remanga_parses_chapters_page_fixture() {
     let raw = include_str!("../fixtures/remanga/chapters.json");
-    let chapters = remanga::parse_chapters_page(raw, "ReBots", 84).expect("главы разобраны");
-    assert_eq!(chapters.len(), 91);
+    let (chapters, more) =
+        remanga::parse_chapters_page(raw, "ReBots", 84).expect("главы разобраны");
+    // v2 режет count до 50 — признак продолжения только `next`, не длина страницы.
+    assert_eq!(chapters.len(), 50);
+    assert!(more, "next=2 -> есть следующая страница");
     let first = &chapters[0];
     assert_eq!(first.chapter_id, "1021124");
     assert_eq!((first.volume.as_str(), first.number.as_str()), ("10", "66"));
@@ -49,11 +52,11 @@ fn remanga_parses_pages_fixture() {
     // pages в фикстуре — список списков (развороты) -> плоский список.
     let raw = include_str!("../fixtures/remanga/chapter_pages.json");
     let pages = remanga::parse_pages(raw).expect("страницы разобраны");
-    assert_eq!(pages.len(), 13);
+    assert_eq!(pages.len(), 24);
     assert_eq!(pages[0].index, 1);
     assert_eq!(
         pages[0].url,
-        "https://img3.reimg2.org/images/136/5006/1_re.jpg"
+        "https://img3.reimg2.org/images/136/7d69015b62ba71452866b6476753ee30/bc7ed8dc89f3c4908a3567a88a302f94.webp"
     );
     assert_eq!(pages[0].headers["Referer"], "https://remanga.org/");
 }
@@ -192,10 +195,11 @@ fn mangadex_geo_stub_html_is_parse_error() {
 
 #[test]
 fn remanga_parses_catalog_fixture() {
-    // Каталог для топ-100 (Ф4), записан 2026-07-21.
+    // Каталог для топ-100 (Ф4), API v2 ordering=-score, записан 2026-11-29.
     let raw = include_str!("../fixtures/remanga/catalog_top.json");
-    let entries = remanga::parse_catalog(raw).expect("каталог разобран");
+    let (entries, more) = remanga::parse_catalog(raw).expect("каталог разобран");
     assert_eq!(entries.len(), 30);
+    assert!(more);
     let e = &entries[0];
     assert_eq!(e.source_id, "remanga");
     assert_eq!(e.title, "Поднятие уровня в одиночку");
