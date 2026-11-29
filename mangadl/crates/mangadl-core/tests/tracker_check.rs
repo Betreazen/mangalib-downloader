@@ -6,7 +6,7 @@ use mangadl_core::error::SourceError;
 use mangadl_core::library::{Library, TitleState, Tracked};
 use mangadl_core::source::{ChapterInfo, MangaSource, PageInfo, SearchResult};
 use mangadl_core::storage::FsStorage;
-use mangadl_core::tracker;
+use mangadl_core::tracker::{self, TrackAction, TrackOpts};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -126,7 +126,7 @@ async fn downloads_new_chapters_from_best_source_despite_failing_one() {
         }
     };
 
-    let reports = tracker::check_all(&make, &lib, &storage).await;
+    let reports = tracker::check_all(&make, &lib, &storage, &TrackOpts::default()).await;
     assert_eq!(reports.len(), 1);
     let r = &reports[0];
     assert_eq!(r.title, "Тайтл");
@@ -161,7 +161,7 @@ async fn untracked_titles_are_skipped() {
         }))
     };
 
-    let reports = tracker::check_all(&make, &lib, &storage).await;
+    let reports = tracker::check_all(&make, &lib, &storage, &TrackOpts::default()).await;
     assert_eq!(reports.len(), 1, "проверяются только tracked-тайтлы");
     assert_eq!(reports[0].title, "Слежу");
 }
@@ -195,13 +195,97 @@ async fn failing_title_does_not_stop_others() {
         }
     };
 
-    let reports = tracker::check_all(&make, &lib, &storage).await;
+    let reports = tracker::check_all(&make, &lib, &storage, &TrackOpts::default()).await;
     assert_eq!(reports.len(), 2, "сбойный тайтл не прерывает обход");
     let a = reports.iter().find(|r| r.title == "А-тайтл").unwrap();
     assert!(!a.errors.is_empty());
     assert_eq!(a.downloaded, 0);
     let b = reports.iter().find(|r| r.title == "Б-тайтл").unwrap();
     assert_eq!(b.downloaded, 1, "{:?}", b.errors);
+}
+
+// ---- v3 (S3 §6.3): «только сообщить», фильтр источников, подсказка сервера ----
+
+/// Фабрика: «good» отдаёт главы 1–3, «bad» падает.
+fn good_bad(page_url: String) -> impl Fn(&str) -> Option<Box<dyn MangaSource>> + Send + Sync {
+    move |id: &str| -> Option<Box<dyn MangaSource>> {
+        match id {
+            "good" => Some(Box::new(FakeSource {
+                id: "good",
+                chapters: vec!["1", "2", "3"],
+                page_url: page_url.clone(),
+                fail: false,
+            })),
+            "bad" => Some(Box::new(FakeSource {
+                id: "bad",
+                chapters: vec![],
+                page_url: String::new(),
+                fail: true,
+            })),
+            _ => None,
+        }
+    }
+}
+
+#[tokio::test]
+async fn notify_counts_new_chapters_but_does_not_download() {
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = Library::new(tmp.path());
+    let storage = FsStorage::new(tmp.path());
+    setup_title(&lib, "Тайтл", &[("good", "m1")], true);
+    let make = good_bad(format!("{}/page.png", server.uri()));
+
+    let opts = TrackOpts {
+        action: TrackAction::Notify,
+        ..Default::default()
+    };
+    let r = tracker::check_title(&make, &lib, &storage, "Тайтл", &opts).await;
+    assert_eq!(r.new_chapters, 2, "{:?}", r.errors);
+    assert_eq!(r.downloaded, 0);
+    assert!(!lib.title_dir("Тайтл").join("Том 1 Глава 2").exists());
+}
+
+#[tokio::test]
+async fn only_filter_skips_other_sources() {
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = Library::new(tmp.path());
+    let storage = FsStorage::new(tmp.path());
+    setup_title(&lib, "Тайтл", &[("good", "m1"), ("bad", "m2")], true);
+    let make = good_bad(format!("{}/page.png", server.uri()));
+
+    let only = |sid: &str| sid == "good";
+    let opts = TrackOpts {
+        only: Some(&only),
+        ..Default::default()
+    };
+    let reports = tracker::check_all(&make, &lib, &storage, &opts).await;
+    assert_eq!(reports[0].downloaded, 2, "{:?}", reports[0].errors);
+    assert!(reports[0].errors.is_empty(), "«bad» не опрашивался: {:?}", reports[0].errors);
+
+    // Все источники тайтла отфильтрованы — сайты не трогаются, новых нет.
+    let none = |_: &str| false;
+    let opts = TrackOpts {
+        only: Some(&none),
+        ..Default::default()
+    };
+    let r = tracker::check_title(&make, &lib, &storage, "Тайтл", &opts).await;
+    assert_eq!((r.new_chapters, r.downloaded), (0, 0));
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+}
+
+#[test]
+fn pending_from_hint_returns_keys_missing_on_disk() {
+    let tmp = tempfile::tempdir().unwrap();
+    let lib = Library::new(tmp.path());
+    setup_title(&lib, "Тайтл", &[("good", "m1")], true);
+    // Глава 1-1 на диске; легаси-форма «1-2.0» канонизируется; дубль не повторяется.
+    let keys: Vec<String> = ["1-1", "1-2.0", "1-2", "1-3"].map(String::from).into();
+    assert_eq!(
+        tracker::pending_from_hint(&lib, "Тайтл", &keys),
+        vec!["1-2".to_string(), "1-3".to_string()]
+    );
 }
 
 // ---- plan_restore (Ф5): докачка по chapter_sources ----

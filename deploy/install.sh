@@ -1,0 +1,122 @@
+#!/bin/sh
+# Установка/обновление MangaDL на сервере (всё, что требует sudo). Запуск из
+# каталога с артефактами (его заполняет deploy.sh):
+#   sudo MANGADL_DOMAIN=<домен> sh install.sh          # пользователь, бинарь, юниты, Caddy
+#   sudo MANGADL_DOMAIN=<домен> sh install.sh caddy    # только блок Caddy
+# Каждое действие пишется в /var/log/mangadl-deploy.log — по нему видно, что
+# откатывать (rollback.sh).
+set -eu
+: "${MANGADL_DOMAIN:?нужен MANGADL_DOMAIN}"
+CADDYFILE=${CADDYFILE:-/etc/rustcraft-web/Caddyfile}
+CADDY_UNIT=${CADDY_UNIT:-rustcraft-web}
+CADDY_BIN=${CADDY_BIN:-/opt/rustcraft-web/caddy}
+CADDY_USER=${CADDY_USER:-rustcraft-web}
+CADDY_HOME=${CADDY_HOME:-/var/lib/rustcraft-web}
+# Сайт-сосед: после рестарта Caddy обязан отвечать, иначе откат.
+NEIGHBOR_URL=${NEIGHBOR_URL:-https://rustcraft-mc.games/}
+HERE=$(cd "$(dirname "$0")" && pwd)
+LOG=/var/log/mangadl-deploy.log
+
+log() { echo "$(date -u +%FT%TZ) $*" | tee -a "$LOG"; }
+
+caddy_validate() {
+    sudo -u "$CADDY_USER" env XDG_DATA_HOME="$CADDY_HOME" XDG_CONFIG_HOME="$CADDY_HOME" \
+        "$CADDY_BIN" validate --config "$1" --adapter caddyfile >/dev/null
+}
+
+neighbor_ok() { curl -fsS -o /dev/null -m 15 "$NEIGHBOR_URL"; }
+
+# Записать $1 в Caddyfile и перезапустить Caddy. В конфиге `admin off`, а у
+# юнита нет ExecReload — reload невозможен, только restart (~1 с простоя).
+# Сосед не ответил (а до правки отвечал) — вернуть бэкап $2.
+caddy_switch() {
+    was_ok=0
+    neighbor_ok && was_ok=1
+    cat "$1" >"$CADDYFILE" # cat >, а не mv: владелец и права файла остаются
+    systemctl restart "$CADDY_UNIT"
+    sleep 2
+    if [ "$was_ok" = 1 ] && ! neighbor_ok; then
+        log "caddy: $NEIGHBOR_URL не отвечает после restart — откат из $2"
+        cat "$2" >"$CADDYFILE"
+        systemctl restart "$CADDY_UNIT"
+        exit 1
+    fi
+    log "caddy: $CADDY_UNIT перезапущен, $NEIGHBOR_URL ok (до правки: $was_ok)"
+}
+
+# Блок MangaDL между маркерами; повторный запуск не дублирует и без изменений
+# Caddy не трогает.
+caddy_apply() {
+    new="$CADDYFILE.mangadl-new"
+    awk '/^# mangadl begin/{skip=1} !skip{print} /^# mangadl end/{skip=0}' "$CADDYFILE" >"$new"
+    {
+        echo '# mangadl begin'
+        sed "s/__MANGADL_DOMAIN__/$MANGADL_DOMAIN/" "$HERE/Caddyfile.mangadl"
+        echo '# mangadl end'
+    } >>"$new"
+    if cmp -s "$new" "$CADDYFILE"; then
+        rm -f "$new"
+        log "caddy: без изменений"
+        return
+    fi
+    if ! caddy_validate "$new"; then
+        rm -f "$new"
+        log "caddy: validate НЕ прошёл, Caddyfile не тронут"
+        exit 1
+    fi
+    bak="$CADDYFILE.bak-mangadl-$(date +%Y%m%d-%H%M%S)"
+    cp -p "$CADDYFILE" "$bak"
+    log "caddy: бэкап $bak; вставляю блок $MANGADL_DOMAIN"
+    caddy_switch "$new" "$bak"
+    rm -f "$new"
+}
+
+install_app() {
+    [ -f "$HERE/mangadl-server" ] || { log "нет $HERE/mangadl-server"; exit 1; }
+    if ! id mangadl >/dev/null 2>&1; then
+        useradd --system --home-dir /var/lib/mangadl --no-create-home \
+            --shell /usr/sbin/nologin mangadl
+        log "useradd mangadl"
+    fi
+    install -d -m 0755 /opt/mangadl
+    [ -f /opt/mangadl/mangadl-server ] &&
+        cp -p /opt/mangadl/mangadl-server /opt/mangadl/mangadl-server.prev
+    install -m 0755 "$HERE/mangadl-server" /opt/mangadl/mangadl-server.new
+    mv -f /opt/mangadl/mangadl-server.new /opt/mangadl/mangadl-server
+    install -m 0755 "$HERE/mdl-admin" /usr/local/bin/mdl-admin
+    log "бинарь → /opt/mangadl/mangadl-server (прежний → .prev), /usr/local/bin/mdl-admin"
+    install -d -m 0750 -g mangadl /etc/mangadl
+    if [ ! -f /etc/mangadl/server.env ]; then
+        install -m 0640 -g mangadl "$HERE/server.env.example" /etc/mangadl/server.env
+        log "создан /etc/mangadl/server.env из шаблона — впиши секреты"
+    fi
+    for u in mangadl-server.service mangadl-backup.service mangadl-backup.timer; do
+        install -m 0644 "$HERE/$u" "/etc/systemd/system/$u"
+    done
+    systemctl daemon-reload
+    systemctl enable --now mangadl-backup.timer >/dev/null 2>&1
+    systemctl enable mangadl-server >/dev/null 2>&1
+    systemctl restart mangadl-server
+    log "юниты установлены, mangadl-server перезапущен"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+        if curl -fsS -o /dev/null -m 3 http://127.0.0.1:8788/v1/health; then
+            log "health ok"
+            return
+        fi
+        sleep 1
+    done
+    log "health НЕ отвечает: journalctl -u mangadl-server -n 50"
+    exit 1
+}
+
+case "${1:-all}" in
+caddy) caddy_apply ;;
+all)
+    install_app
+    caddy_apply
+    ;;
+*)
+    echo "использование: install.sh [all|caddy]" >&2
+    exit 2
+    ;;
+esac

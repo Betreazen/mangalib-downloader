@@ -1,0 +1,28 @@
+# MangaDL v3 — сервер (axum + SQLite). Слушает только localhost, наружу его
+# выпускает Caddy (deploy/Caddyfile.mangadl). Секреты — в /etc/mangadl/server.env.
+[Unit]
+Description=MangaDL server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=mangadl
+Group=mangadl
+EnvironmentFile=/etc/mangadl/server.env
+ExecStart=/opt/mangadl/mangadl-server serve
+Restart=always
+RestartSec=3
+StateDirectory=mangadl
+WorkingDirectory=/var/lib/mangadl
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LimitNOFILE=8192
+
+[Install]
+WantedBy=multi-user.target
