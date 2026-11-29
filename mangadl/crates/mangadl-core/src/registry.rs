@@ -6,7 +6,7 @@ use serde::Serialize;
 
 use crate::source::{MangaSource, SourceStatus};
 use crate::sources::{
-    comx, inkstory, liblib, mangabuff, mangadex, mangahub, mangapoisk, newmanga, readmanga,
+    comx, inkstory, liblib, mangabuff, mangadex, mangahub, mangapoisk, mock, newmanga, readmanga,
     remanga, senkuro, webtoons,
 };
 
@@ -45,9 +45,29 @@ fn lib_entry(site: &'static liblib::LibSite) -> Entry {
 }
 
 /// Все источники в порядке приоритета — реестр статичен, собирается один раз.
+/// E2E-стенд (env `MANGADL_E2E_MOCK`) подменяет его одним mock-источником —
+/// приложение не видит и не трогает настоящие сайты.
 fn entries() -> &'static [Entry] {
     static REGISTRY: std::sync::OnceLock<Vec<Entry>> = std::sync::OnceLock::new();
-    REGISTRY.get_or_init(build_entries)
+    REGISTRY.get_or_init(|| match mock::base_from_env() {
+        Some(base) => vec![mock_entry(base)],
+        None => build_entries(),
+    })
+}
+
+fn mock_entry(base: &'static str) -> Entry {
+    Entry {
+        meta: SourceMeta {
+            id: mock::ID,
+            name: mock::NAME,
+            base_url: base,
+            lang: "ru",
+            can_download: true,
+            status: SourceStatus::Verified,
+            notes: "E2E-стенд, tools/e2e",
+        },
+        make: Box::new(move |_| Box::new(mock::MockSource::new(base))),
+    }
 }
 
 /// Порядок как в registry.py.

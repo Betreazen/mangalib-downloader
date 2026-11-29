@@ -269,6 +269,12 @@ app external files dir), `app_bootstrap`; библиотека и v2-модул�
    «Здоровье источников». Шаг `catalog` — живой регресс топ-100: у трёх
    каталожных сайтов обязан быть зелёным, остальные отвечают «каталога нет»
    без сети.
+6. **E2E по `.exe`** (`mangadl/tools/e2e`, v3-S5): настоящий exe с вшитым
+   фронтом, WebView2 по CDP + Playwright, сценарии-журналы со скриншотами.
+   Изоляция через env: `MANGADL_HOME` (tokens/app-data/вывод/лог,
+   `tokens::home_override()`), `WEBVIEW2_USER_DATA_FOLDER`. Оффлайн-режим:
+   `MANGADL_E2E_MOCK=<url>` сводит реестр к одному `sources/mock.rs`
+   (JSON-протокол DTO ядра). Подробности — README стенда.
 
 CI: `ci.yml` — офлайн-гейт (fmt, clippy -D warnings, build, test, avif-тест на
 dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — живые
