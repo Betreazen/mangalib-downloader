@@ -121,6 +121,8 @@ pub async fn download_chapters(
     chapters: Vec<ChapterInfo>,
     output_root: String,
     opts: service::JobOpts,
+    // Необязательный (D14): старый фронт его не шлёт → None.
+    adult: Option<bool>,
 ) -> Result<service::DownloadReport, String> {
     tracing::debug!(
         ipc = "download_chapters",
@@ -165,6 +167,7 @@ pub async fn download_chapters(
         title: &manga_title,
         manga_id: &manga_id,
         cover_url: cover.as_deref().unwrap_or(""),
+        adult,
     };
     let report = service::download_chapters(
         src.as_ref(),

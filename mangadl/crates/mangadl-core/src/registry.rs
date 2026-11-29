@@ -20,6 +20,8 @@ pub struct SourceMeta {
     pub can_download: bool,
     pub status: SourceStatus,
     pub notes: &'static str,
+    /// Сайт целиком 18+ (D14): при выключенном 18+ не опрашивается.
+    pub adult: bool,
 }
 
 type MakeFn = Box<dyn Fn(Option<String>) -> Box<dyn MangaSource> + Send + Sync>;
@@ -39,6 +41,7 @@ fn lib_entry(site: &'static liblib::LibSite) -> Entry {
             can_download: site.can_download,
             status: SourceStatus::Verified,
             notes: site.notes,
+            adult: site.adult,
         },
         make: Box::new(move |t| Box::new(liblib::LibSource::new(site, t))),
     }
@@ -65,6 +68,7 @@ fn mock_entry(base: &'static str) -> Entry {
             can_download: true,
             status: SourceStatus::Verified,
             notes: "E2E-стенд, tools/e2e",
+            adult: false,
         },
         make: Box::new(move |_| Box::new(mock::MockSource::new(base))),
     }
@@ -81,6 +85,7 @@ fn build_entries() -> Vec<Entry> {
             can_download,
             status,
             notes,
+            adult: false,
         },
         make,
     };

@@ -134,6 +134,7 @@ pub async fn check_title(
                 title: &meta.title,
                 manga_id: &manga_id,
                 cover_url: &meta.cover_url,
+                adult: meta.adult,
             };
             // ponytail: автодокачка без CBZ и без прогресса — отчёт целиком в TrackReport.
             let dl = service::download_chapters(

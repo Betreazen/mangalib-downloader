@@ -36,6 +36,9 @@ pub struct TopEntry {
     /// Сумма голосов по сайтам.
     pub votes: u32,
     pub sites: BTreeMap<String, SiteScore>,
+    /// 18+, если так сказал хоть один сайт (D14).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adult: Option<bool>,
 }
 
 /// Параллельный сбор каталогов; сбой сайта — в warn-список, топ строится
@@ -151,6 +154,7 @@ pub fn build_top(entries: &[CatalogEntry], m: f32, limit: usize) -> Vec<TopEntry
                     .unwrap_or_default(),
                 score,
                 votes: v,
+                adult: g.iter().map(|e| e.adult).max().flatten(),
                 sites: g
                     .iter()
                     .map(|e| {
@@ -190,6 +194,21 @@ mod tests {
             url: format!("https://{source}/{title}"),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn adult_if_any_site_says_so() {
+        let mut e1 = entry("a", "Т", 9.0, 10.0, 1000);
+        e1.adult = Some(false);
+        let mut e2 = entry("b", "Т", 9.0, 10.0, 1000);
+        e2.adult = Some(true);
+        assert_eq!(
+            build_top(&[e1.clone(), e2], DEFAULT_M, 100)[0].adult,
+            Some(true)
+        );
+        assert_eq!(build_top(&[e1], DEFAULT_M, 100)[0].adult, Some(false));
+        let none = entry("a", "Т", 9.0, 10.0, 1000);
+        assert_eq!(build_top(&[none], DEFAULT_M, 100)[0].adult, None);
     }
 
     #[test]
