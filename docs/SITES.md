@@ -12,7 +12,7 @@
 | HentaiLib | `hentailib` | тот же API, site_id=4 | verified | токен обязателен (18+) | — |
 | ReManga | `remanga` | JSON `api.remanga.org/api/v2` | verified | токен для платных | ветки = издатели; пагинация по `next`; развороты флаттенятся; Referer |
 | Senkuro | `senkuro` | GraphQL `api.senkuro.com` | verified | — | Tachiyomi-срез; главы одним списком |
-| InkStory / manga.ovh | `inkstory` | JSON `api.inkstory.net` v2 | unverified | — | **недоступен с 2026-11** (см. ниже); вне «поиска по всем» |
+| InkStory / manga.ovh | `inkstory` | JSON `api.inkstory.net` v2 | unverified | — | **DNS + Anubis, 2026-11-29** (см. ниже); вне «поиска по всем» и doctor (D55), адресно и в QA — да |
 | MangaHub.ru | `mangahub` | HTML-скрапинг | verified | — | главы рендерит JS → **headless-мост (GUI)** |
 | MangaDex | `mangadex` | REST v5 `api.mangadex.org` | unverified | — | нужен НЕ-браузерный UA; ветка = команда; офиц. главы недоступны (лицензия); гео-блок из части сетей |
 | ReadManga / MintManga | `readmanga` | GroupLE HTML | unverified | **Cookie обязателен** (DDoS-Guard) | домен ротируется, актуален `.ru` |
@@ -65,7 +65,8 @@ mangahub/newmanga — через мост в GUI. Пометка `unverified` у
 - **inkstory** (с 2026-11): `api.inkstory.net` снят с DNS, сам сайт закрыт
   DDoS-Guard + Anubis (proof-of-work; 403 на любой User-Agent). Обычным
   HTTP-клиентом не чинится — нужен headless-мост, как у newmanga. Адаптер
-  оставлен (unverified), из «поиска по всем» исключён: мёртвый хост держал
+  оставлен (unverified), из «поиска по всем» и doctor исключён (D55, проверено
+  2026-11-29 с ПК, tvd и tidewill): мёртвый хост держал
   бы каждый поиск до таймаута.
 - **hentailib**: без токена `/manga/{slug}/chapter` отдаёт 404 на любой
   главе (поиск и список глав — анонимно). В nightly не участвует.
