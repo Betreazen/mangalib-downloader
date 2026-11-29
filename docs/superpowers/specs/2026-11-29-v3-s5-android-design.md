@@ -1,6 +1,6 @@
 # S5 — Android
 
-Статус: **черновик на одобрение** (2026-11-29). Источник решений —
+Статус: **одобрено 2026-11-29 (D48)**, все Q-S5-1…8 — по рекомендациям. Источник решений —
 [DISCUSSION.md](../../v3/DISCUSSION.md) (D1–D45), опора — спеки
 [S1](2026-11-29-v3-s1-server-auth-sync-design.md), S2 (`v3-s2`),
 S4 (`v3-s4`), as-built Android v2 — [ANDROID-BUILD.md](../../ANDROID-BUILD.md).
