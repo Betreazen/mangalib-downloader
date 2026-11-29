@@ -109,7 +109,16 @@ fail2ban нас не банил — проверено; HTTPS в это врем
 
 ## 6. Гейт
 
-ГЕЙТ_ЗДЕСЬ
+После слияния свежего v3 (bd7a0e8), CARGO_BUILD_JOBS=4:
+
+```text
+cargo fmt --all --check                                   — ok
+cargo clippy --workspace --all-targets -- -D warnings     — ok
+cargo test --workspace                                    — ok: 351 passed, 0 failed (39 бинарей)
+cargo check -p mangadl-tauri --no-default-features        — ok
+```
+
+Новое: mangadl-account +8 (events 3 юнит + 3 интеграционных, tracker_hints 2).
 
 ## Дальше
 
