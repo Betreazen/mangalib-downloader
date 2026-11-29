@@ -11,9 +11,12 @@ pub mod devices; // S4
 pub mod error;
 pub mod limits;
 pub mod modules;
+pub mod reports;
 pub mod state;
+pub mod sync;
 #[cfg(feature = "testkit")]
 pub mod testkit;
+pub mod tokens;
 pub mod update; // S4
 
 pub use auth::AuthUser;

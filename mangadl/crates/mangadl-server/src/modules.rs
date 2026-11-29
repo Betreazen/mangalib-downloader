@@ -37,7 +37,9 @@ pub fn modules() -> Vec<Module> {
     vec![
         crate::core::MODULE,
         crate::auth::routes::MODULE,
-        // S1 (задачи 6–9): sync, tokens, reports.
+        crate::sync::MODULE,
+        crate::tokens::MODULE,
+        crate::reports::MODULE,
         // S3: crate::tracker::MODULE, crate::events::MODULE
         crate::devices::MODULE, // S4
         crate::update::MODULE,  // S4
