@@ -210,6 +210,7 @@ pub fn parse_catalog(raw: &str) -> Result<(Vec<CatalogEntry>, Option<String>), S
             rating: node.get("score").and_then(Value::as_f64).unwrap_or(0.0) as f32,
             rating_scale: 10.0,
             votes: 0,
+            adult: None, // senkuro метку в каталоге не отдаёт
         });
     }
     let next = (conn["pageInfo"]["hasNextPage"].as_bool() == Some(true))
