@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "mangadl-mobile",
+  "description": "Мобильный плагин MangaDL (S5): системные отступы и открытие ссылки в браузере. На ПК команды — заглушки.",
+  "windows": ["main"],
+  "permissions": ["mangadl-mobile:default"]
+}

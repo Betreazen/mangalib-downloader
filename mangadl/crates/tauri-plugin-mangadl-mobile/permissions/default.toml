@@ -1,0 +1,3 @@
+[default]
+description = "Всё, что нужно фронту MangaDL: системные отступы и открытие ссылки."
+permissions = ["allow-insets", "allow-open-url"]

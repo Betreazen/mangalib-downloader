@@ -187,7 +187,9 @@ fn init_tracing() {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     init_tracing();
-    let builder = tauri::Builder::default().plugin(tauri_plugin_dialog::init());
+    let builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_mangadl_mobile::init());
     #[cfg(feature = "devtools")]
     let builder = builder.invoke_handler(tauri::generate_handler![
         app_bootstrap,
