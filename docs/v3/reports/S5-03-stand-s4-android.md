@@ -107,6 +107,13 @@ JSON.stringify(settings)))` срабатывает при монтировани
 
 ## Прочее
 
+- **Локальный mangadl-server для сценариев** (`lib/server.mjs`, сценарий
+  `server-smoke`): временная БД, порт 8790, тестовый client_id,
+  `srv.devSession(email, device)` = `admin allow` + `admin dev-session`.
+  Клиенту — `launch({ env: { MANGADL_SERVER: srv.url } })`. Когда в клиенте
+  появятся вход и синк (задачи S1 11+), сюда лягут сценарии «два ПК через
+  сервер» (S1 просил).
+
 - Mock-каталог: второй тайтл «Взрослый тайтл E2E» с `adult: true`, для
   сценариев фильтра 18+ у S2.
 - Общие шаги сценариев (`go`, `downloadAll`, `openReader`) вынесены в
@@ -118,7 +125,20 @@ JSON.stringify(settings)))` срабатывает при монтировани
 
 ## Гейты
 
-<!--ГЕЙТЫ-->
+```text
+cargo fmt --all --check                                   — exit 0
+cargo clippy --workspace --all-targets -- -D warnings     — exit 0
+cargo test --workspace                                    — exit 0, 26 × test result: ok, 0 FAILED
+cargo check -p mangadl-tauri --no-default-features        — exit 0
+npm --prefix tools/e2e test                               — 2/2 (device-sim, тосты)
+node tools/e2e/run.mjs smoke                              — 5/5 ✔ (ПК)
+node tools/e2e/run.mjs smoke --android                    — 5/5 ✔ (AVD mangadl)
+node tools/e2e/run.mjs v2-regression                      — 6/6 ✔ (после фикса ca136cf)
+node tools/e2e/run.mjs install                            — 3/3 ✔
+node tools/e2e/run.mjs server-smoke                       — 3/3 ✔ (mangadl-server S1)
+```
+
+Гейты — после `git merge v3` (S1-03 в составе), `CARGO_BUILD_JOBS=4`.
 
 ## Дальше
 

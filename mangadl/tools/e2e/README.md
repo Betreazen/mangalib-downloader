@@ -114,6 +114,34 @@ export default async function ({ launch, install, deviceSim, journal, mock, live
 Проверки самого стенда: `npm --prefix tools/e2e test` (контракт
 device-sim на заглушке, читалка базы уведомлений).
 
+## Готовые сценарии
+
+| Сценарий | Что проверяет | Где |
+| --- | --- | --- |
+| `smoke` | поиск → тайтл → скачка → библиотека → читалка | ПК и `--android` |
+| `v2-regression` | повторная скачка (skip-existing), закладка и прогресс в state.json, настройки после перезапуска, «Продолжить» | ПК |
+| `install` | тихая установка E2E-сборки → запуск → удаление без следов | ПК (нужен `build.mjs --installer`) |
+| `server-smoke` | локальный mangadl-server: health, dev-сессия, `/v1/me`, 401 | без GUI (нужен `cargo build -p mangadl-server`) |
+
+## Локальный mangadl-server (для S1/S3/S4)
+
+```js
+export default async function ({ server, launch, journal }) {
+  const srv = await server();                         // порт 8790, БД во %TEMP%, MANGADL_DEV=1
+  const token = await srv.devSession("me@example.com", "pc-1");   // allow + admin dev-session
+  const pc = await launch({ env: { MANGADL_SERVER: srv.url } });
+  const pc2 = await launch({ device: 2, env: { MANGADL_SERVER: srv.url } });
+}
+```
+
+`lib/server.mjs`: `startServer({ port, bin, dir, env })` поднимает
+`mangadl-server serve` с временной БД, тестовым client_id, случайным
+`MANGADL_TOKEN_KEY` и большим лимитом запросов и ждёт `/v1/health`.
+`srv.admin(...args)` вызывает любую admin-команду, `srv.devSession`
+выдаёт сессию без Google. Бинарь берётся из `target/debug/mangadl-server.exe`
+(env `MANGADL_E2E_SERVER`). Порт по умолчанию — 8790 (S5), у каждой
+сессии свой (ORCHESTRATION.md).
+
 ## Установщик и уведомления (для S4)
 
 ```bash
@@ -184,9 +212,6 @@ APK собирается `scripts/android-apk.sh` с `EXTRA_FEATURES=devtools,ta
 
 ## Задел
 
-- **Локальный mangadl-server (S1/S3).** Поднимайте сервер в сценарии
-  (порт сессии из ORCHESTRATION.md, БД во временной папке), адрес
-  передавайте через `launch({ env: { MANGADL_SERVER: … } })`.
 - **Два устройства.** `launch()` и `launch({ device: 2 })` с одним
   сервером дают синк, вход и удалённую скачку между «ПК»; третьим может
   быть `deviceSim` или телефон на эмуляторе.
