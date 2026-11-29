@@ -79,11 +79,14 @@ pub fn auth_login(app: tauri::AppHandle) -> Result<(), String> {
                 error: None,
                 needs_nick,
             },
-            Err(e) => AuthDone {
-                ok: false,
-                error: Some(e),
-                needs_nick: false,
-            },
+            Err(e) => {
+                tracing::warn!(error = %e, "вход через Google не удался");
+                AuthDone {
+                    ok: false,
+                    error: Some(e),
+                    needs_nick: false,
+                }
+            }
         };
         let _ = app.emit("auth://done", done);
     });
@@ -331,9 +334,15 @@ pub async fn nick_check(nick: String) -> Result<NickCheck, String> {
 
 /// «×» у недавнего запроса / «недавно смотрел» (D18).
 #[tauri::command]
-pub fn history_remove(kind: HistoryKind, key: String) -> Result<(), String> {
+pub fn history_remove(kind: HistoryKind, key: Option<String>) -> Result<(), String> {
     let a = hub().require()?;
-    a.account.history_remove(kind, &key).map_err(err)?;
+    // Без key — «Очистить» (так зовёт фронт S2); то же, что history_clear.
+    match key {
+        Some(k) => a.account.history_remove(kind, &k).map_err(err)?,
+        None => {
+            a.account.history_clear(kind).map_err(err)?;
+        }
+    }
     hub().kick();
     Ok(())
 }
