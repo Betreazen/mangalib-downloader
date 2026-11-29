@@ -1,0 +1,10 @@
+[Unit]
+Description=MangaDL nightly DB backup
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+RandomizedDelaySec=20m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

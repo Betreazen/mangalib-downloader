@@ -1,0 +1,15 @@
+# Ночной бэкап БД: VACUUM INTO в /var/lib/mangadl/backups, 14 последних копий.
+[Unit]
+Description=MangaDL nightly DB backup
+
+[Service]
+Type=oneshot
+User=mangadl
+Group=mangadl
+EnvironmentFile=/etc/mangadl/server.env
+ExecStart=/opt/mangadl/mangadl-server backup /var/lib/mangadl/backups --keep 14
+StateDirectory=mangadl
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes

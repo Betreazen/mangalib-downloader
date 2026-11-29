@@ -40,7 +40,9 @@ pub fn modules() -> Vec<Module> {
         crate::sync::MODULE,
         crate::tokens::MODULE,
         crate::reports::MODULE,
-        // S3: crate::tracker::MODULE, crate::events::MODULE
+        // S3: трекер (нужна таблица records синка — модуль после sync) и SSE.
+        crate::tracker::MODULE,
+        crate::events::MODULE,
         // S4: crate::devices::MODULE, crate::update::MODULE
     ]
 }
