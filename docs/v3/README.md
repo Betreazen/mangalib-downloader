@@ -19,7 +19,7 @@ Android.
 | [DISCUSSION.md](DISCUSSION.md) | журнал интервью: все решения D1–D43, раунды, открытые вопросы |
 | [../superpowers/specs/2026-11-29-v3-overview-design.md](../superpowers/specs/2026-11-29-v3-overview-design.md) | обзорная спека: целевая картина, кто чем владеет, подпроекты S1–S5 |
 | [../superpowers/specs/2026-11-29-v3-s1-server-auth-sync-design.md](../superpowers/specs/2026-11-29-v3-s1-server-auth-sync-design.md) | S1: сервер, вход через Google, синхронизация (одобрена) |
-| [../superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md](../superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md) | S4: устройства, инвентарь, удалённая скачка, трей, уведомления, обновления (черновик, ждёт одобрения) |
+| [../superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md](../superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md) | S4: устройства, инвентарь, удалённая скачка, трей, уведомления, обновления (одобрена, D46) |
 | [UI-SPEC.md](UI-SPEC.md) | интерфейс: направление, токены, компоненты, все экраны, движение, инструменты |
 | [mockups/](mockups/) | исходники макетов с холста |
 | [ORCHESTRATION.md](ORCHESTRATION.md) · [STATUS.md](STATUS.md) | параллельная работа S1–S5: ветки, зоны, отчёты, правила; доска статуса |
