@@ -232,6 +232,15 @@
 - **D47. Стенд E2E** — `mangadl/tools/e2e/` (WebView2 CDP + Playwright,
   mock-сайт); изоляция данных через env `MANGADL_HOME`
   (`tokens::home_override()`): все новые папки данных берутся из него.
+- **D48 (2026-11-29). Спека S5 одобрена** (`2026-11-29-v3-s5-android-design.md`):
+  вход — Credential Manager, запасной — device flow (Q-S5-1); манга в
+  общей папке через «Доступ ко всем файлам», «внутри приложения» — опция
+  (Q-S5-2); фон — foreground-service `dataSync` (Q-S5-3); сессия —
+  Keystore + AES-GCM, бэкап выключен (Q-S5-4); новых глав при закрытом
+  приложении в первой версии нет, без FCM (Q-S5-5); обновление APK —
+  уведомление + ссылка (Q-S5-6); мобильная вёрстка — S5 после этапа E S2
+  (Q-S5-7); arm64 + x86_64, minSdk 24 (Q-S5-8). Следствие для S1: `aud`
+  списком (Desktop + Web client ID) и `nonce` в `/v1/auth/google`.
 
 ## Открытые вопросы
 
