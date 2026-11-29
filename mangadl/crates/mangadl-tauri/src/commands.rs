@@ -60,6 +60,12 @@ static CANCEL: AtomicBool = AtomicBool::new(false);
 /// в те же папки глав (тот же принцип, что busy-флаг TRACKER).
 static DOWNLOAD_BUSY: AtomicBool = AtomicBool::new(false);
 
+/// Идёт ли ручная скачка — трей спрашивает перед выходом (S4).
+#[cfg_attr(not(desktop), allow(dead_code))]
+pub(crate) fn download_busy() -> bool {
+    DOWNLOAD_BUSY.load(Ordering::SeqCst)
+}
+
 pub async fn search_all_data(query: &str, source_ids: Option<Vec<String>>) -> SearchResponse {
     let agg = Aggregator::new(None);
     let (mut titles, errors) = agg.search_all(query, source_ids.as_deref(), 5).await;

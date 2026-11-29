@@ -20,6 +20,7 @@ Android.
 | [../superpowers/specs/2026-11-29-v3-overview-design.md](../superpowers/specs/2026-11-29-v3-overview-design.md) | обзорная спека: целевая картина, кто чем владеет, подпроекты S1–S5 |
 | [../superpowers/specs/2026-11-29-v3-s1-server-auth-sync-design.md](../superpowers/specs/2026-11-29-v3-s1-server-auth-sync-design.md) | S1: сервер, вход через Google, синхронизация (одобрена) |
 | [../superpowers/specs/2026-11-29-v3-s2-react-frontend-design.md](../superpowers/specs/2026-11-29-v3-s2-react-frontend-design.md) | S2: React-архитектура, IPC с фейком, паритет v2, тестирование (ждёт одобрения) |
+| [../superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md](../superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md) | S4: устройства, инвентарь, удалённая скачка, трей, уведомления, обновления (одобрена, D46) |
 | [UI-SPEC.md](UI-SPEC.md) | интерфейс: направление, токены, компоненты, все экраны, движение, инструменты |
 | [mockups/](mockups/) | исходники макетов с холста |
 | [GOOGLE-OAUTH.md](GOOGLE-OAUTH.md) | как создать OAuth client в Google Cloud |
