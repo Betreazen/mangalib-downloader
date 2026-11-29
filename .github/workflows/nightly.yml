@@ -37,11 +37,13 @@ jobs:
       - name: build cli
         run: cargo build -p mangadl-cli
 
-      # Только источники, чей полный pipeline проходит из headless-CLI в
-      # сети GitHub. Вне списка (их поиск всё равно гоняет doctor):
-      # mangahub/newmanga — нужен headless-мост GUI; comx/readmanga — логин;
-      # hentailib — главы только с токеном; remanga/mangabuff/mangadex — 403
-      # или гео-блок для IP дата-центров; inkstory — API за DDoS-Guard+Anubis.
+      # Источники, чей полный pipeline проходит из headless-CLI. Вне списка
+      # (их поиск всё равно гоняет doctor): mangahub/newmanga — нужен
+      # headless-мост GUI; comx/readmanga — логин; hentailib — главы только с
+      # токеном; mangadex — гео-блок; inkstory — API за DDoS-Guard+Anubis.
+      # HTTP 403 из сети GitHub = блок IP дата-центра (remanga, mangabuff,
+      # временами senkuro; с домашнего IP работают) — ⛔, не регресс: иначе
+      # моргающий блок слал бы комментарий в issue через ночь.
       # timeout на сайт: зависший сайт (ретраи по 30 с) не съест весь job.
       - name: live checks
         id: live
@@ -52,21 +54,23 @@ jobs:
             echo "| сайт | итог |"
             echo "|---|---|"
           } > summary.md
-          for pair in mangalib:берсерк senkuro:берсерк yaoilib:наруто \
-                      mangapoisk:берсерк webtoons:unordinary; do
+          for pair in mangalib:берсерк remanga:берсерк senkuro:берсерк yaoilib:наруто \
+                      mangabuff:берсерк mangapoisk:берсерк webtoons:unordinary; do
             id=${pair%%:*}
             if timeout 300 "$cli" test-source "$id" "${pair#*:}" > "$id.json"; then
               echo "| $id | ✅ |" >> summary.md
-            else
-              failed="$failed $id"
-              err=$(jq -r '(.error // "не ок")[:160] | gsub("[|\n]"; " ")' "$id.json" 2>/dev/null || true)
-              echo "| $id | ❌ ${err:-таймаут или нет отчёта} |" >> summary.md
+              continue
             fi
+            err=$(jq -r '(.error // "не ок")[:160] | gsub("[|\n]"; " ")' "$id.json" 2>/dev/null || true)
+            case "$err" in
+              *"HTTP 403"*) echo "| $id | ⛔ блок IP: $err |" >> summary.md ;;
+              *) failed="$failed $id"
+                 echo "| $id | ❌ ${err:-таймаут или нет отчёта} |" >> summary.md ;;
+            esac
           done
-          # doctor: код 1 — упал verified-источник. remanga verified, но режет
-          # IP дата-центров (403 из GitHub) — его FAIL здесь не регресс.
+          # doctor: код 1 — упал verified-источник; FAIL с 403 — тот же блок IP.
           timeout 600 "$cli" doctor > doctor.txt 2>&1 && rc=0 || rc=$?
-          if [ "$rc" -gt 1 ] || grep ' FAIL: ' doctor.txt | grep -qv '^remanga '; then
+          if [ "$rc" -gt 1 ] || grep ' FAIL: ' doctor.txt | grep -qv 'HTTP 403'; then
             failed="$failed doctor"
           fi
           { echo; echo '```'; cat doctor.txt; echo '```'; } >> summary.md
