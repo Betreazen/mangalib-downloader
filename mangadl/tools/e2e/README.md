@@ -122,6 +122,22 @@ device-sim на заглушке, читалка базы уведомлений
 | `v2-regression` | повторная скачка (skip-existing), закладка и прогресс в state.json, настройки после перезапуска, «Продолжить» | ПК |
 | `install` | тихая установка E2E-сборки → запуск → удаление без следов | ПК (нужен `build.mjs --installer`) |
 | `server-smoke` | локальный mangadl-server: health, dev-сессия, `/v1/me`, 401 | без GUI (нужен `cargo build -p mangadl-server`) |
+| `plugin` | мобильный плагин: insets, open_url, сессия в Keystore, проба входа Google | `--android` (на ПК — заглушки) |
+| `tray` (S4) | трей, подсказка, крестик → трей, «Открыть», второй запуск, автозапуск, трей выкл. → выход | ПК, `--port 9224` |
+| `notify` (S4) | тост доходит до Windows (по базе уведомлений) | только установленная сборка, через `installed-e2e.ps1` |
+| `updater`, `updater-badsig` (S4) | 0.0.1 ставит 0.0.2; битая подпись — отказ | через `installed-e2e.ps1` |
+
+`installed-e2e.ps1` (S4, общий стенд): собирает две E2E-версии с временным
+ключом подписи (`scripts/release.ps1`), тихо ставит 0.0.1 во временную папку,
+гоняет `notify`, `updater-badsig`, `updater` против `lib/serve-releases.mjs` на
+8789, проверяет версию и удаляет установку. Долго (две release-сборки):
+`pwsh -NoProfile -File tools/e2e/installed-e2e.ps1`.
+
+**Трей и закрытие.** Крестик уводит в трей (S4), поэтому `App.close()` на ПК
+сначала выключает трей (`tray_set`), потом мягко закрывает окно, через 5 с —
+жёстко. Single-instance под `MANGADL_HOME` выключен (несколько «устройств»),
+`tray` включает его через `MANGADL_SINGLE_INSTANCE=1`. `app.proc` — процесс exe
+(`exitCode`, `spawnfile`) для таких сценариев.
 | `tracker` | серверный трекер S3 против mock-сайта: tracked через `/v1/sync` → базовая запись → новая глава → SSE `records` → пулл `new` → статус и `admin tracker` | без GUI, порт 8788 (нужен `cargo build -p mangadl-server`) |
 
 ## Локальный mangadl-server (для S1/S3/S4)
