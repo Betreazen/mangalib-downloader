@@ -9,6 +9,9 @@ pub mod account_hub;
 pub mod auth;
 pub mod commands;
 pub mod commands_s1;
+// Android: foreground-service на время скачки (S5 § 7).
+#[cfg(target_os = "android")]
+mod mobile_service;
 pub mod session_store;
 
 /// Команды IPC S1 (таблица «Формы IPC S1» в плане S1). Сверяется с
@@ -38,6 +41,9 @@ pub const S1_COMMANDS: [&str; 18] = [
 /// у WebView2 несёт `Edg/…` и webview-маркер — Google блокирует OAuth в таких
 /// вебвью (`disallowed_useragent`), а анти-бот страницы им же режут мост.
 /// Живёт в корне: модули-потребители закрыты разными cfg (desktop / devtools).
+/// Оба потребителя — только desktop: на Android константа была мёртвой и
+/// валила clippy `-D warnings` под Android-целью.
+#[cfg(desktop)]
 pub(crate) const LOGIN_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
      AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
 
