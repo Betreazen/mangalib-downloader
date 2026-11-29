@@ -7,6 +7,7 @@ pub mod mangabuff;
 pub mod mangadex;
 pub mod mangahub;
 pub mod mangapoisk;
+pub mod mock;
 pub mod newmanga;
 pub mod readmanga;
 pub mod remanga;

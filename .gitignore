@@ -32,3 +32,8 @@ graphify-out/
 
 # Воркттри параллельных сессий v3 (docs/v3/ORCHESTRATION.md)
 .worktrees/
+
+# OAuth и прочие секреты Google (лежат в ~/.mangadl-secrets/, не здесь)
+client_secret_*.json
+*secret*.txt
+*.env
