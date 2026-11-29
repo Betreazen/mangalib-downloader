@@ -1,5 +1,9 @@
-# Nightly-прогон живой сети: test-source матрицей по сайтам +
-# doctor. Падение сайта — сигнал/issue, НЕ блок PR (для этого офлайн-гейт в ci.yml).
+# Nightly-прогон живой сети: test-source по сайтам + doctor.
+# Падение сайта — НЕ красный run (иначе GitHub шлёт письмо каждую ночь, а
+# флап чужого сайта — не наш регресс). Вместо этого одно issue с меткой
+# `nightly-live`: создаётся при первой поломке, комментарий — только когда
+# меняется набор сломанных сайтов, закрывается само, когда всё зелёное.
+# Красный run = сломалась сборка нашего кода. Офлайн-гейт PR — ci.yml.
 name: Nightly live
 
 on:
@@ -7,49 +11,78 @@ on:
     - cron: "0 3 * * *" # каждую ночь 03:00 UTC
   workflow_dispatch: {}
 
-jobs:
-  # Один сайт = один job: зелёный/красный виден по каждому отдельно.
-  # В матрице только источники, чей полный pipeline проходит из headless-CLI.
-  # Вне матрицы: mangahub/newmanga (нужен headless-мост GUI), comx/readmanga
-  # (нужен логин/Cookie), mangadex (гео-блок из CI-сетей) — их поиск
-  # покрывает job `doctor`.
-  test-source:
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { id: mangalib, query: "берсерк" }
-          - { id: remanga, query: "берсерк" }
-          - { id: senkuro, query: "берсерк" }
-          - { id: inkstory, query: "берсерк" }
-          - { id: yaoilib, query: "наруто" }
-          - { id: hentailib, query: "наруто" }
-          - { id: mangabuff, query: "берсерк" }
-          - { id: mangapoisk, query: "берсерк" }
-          - { id: webtoons, query: "unordinary" }
-    defaults:
-      run:
-        working-directory: mangadl
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: mangadl
-      - name: test-source ${{ matrix.id }}
-        run: cargo run -p mangadl-cli -- test-source "${{ matrix.id }}" "${{ matrix.query }}"
+permissions:
+  contents: read
+  issues: write
 
-  doctor:
+jobs:
+  live:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: mangadl
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: mangadl
-      - name: doctor
-        run: cargo run -p mangadl-cli -- doctor
+      # Одна сборка на все сайты (была матрица: 10 job × 3 мин компиляции).
+      - name: build cli
+        run: cargo build -p mangadl-cli
+
+      # Только источники, чей полный pipeline проходит из headless-CLI в
+      # сети GitHub. Вне списка (их поиск всё равно гоняет doctor):
+      # mangahub/newmanga — нужен headless-мост GUI; comx/readmanga — логин;
+      # hentailib — главы только с токеном; mangabuff/mangadex — блок IP
+      # дата-центров; inkstory — API за DDoS-Guard+Anubis (с 2026-11).
+      - name: live checks
+        id: live
+        run: |
+          cli=target/debug/mangadl-cli
+          failed=""
+          {
+            echo "| сайт | итог |"
+            echo "|---|---|"
+          } > summary.md
+          for pair in mangalib:берсерк remanga:берсерк senkuro:берсерк \
+                      yaoilib:наруто mangapoisk:берсерк webtoons:unordinary; do
+            id=${pair%%:*}
+            if "$cli" test-source "$id" "${pair#*:}" > "$id.json"; then
+              echo "| $id | ✅ |" >> summary.md
+            else
+              failed="$failed $id"
+              echo "| $id | ❌ $(jq -r '.error // "не ок"' "$id.json" | cut -c1-160) |" >> summary.md
+            fi
+          done
+          "$cli" doctor > doctor.txt 2>&1 || failed="$failed doctor"
+          { echo; echo '```'; cat doctor.txt; echo '```'; } >> summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+
+      - name: nightly-live issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILED: ${{ steps.live.outputs.failed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          echo "[Прогон]($RUN_URL)" >> summary.md
+          open=$(gh issue list --label nightly-live --state open --limit 1 \
+                   --json number,title --jq '.[] | "\(.number) \(.title)"')
+          num=${open%% *}
+          if [ -z "$FAILED" ]; then
+            [ -n "$num" ] && gh issue close "$num" --comment "Все сайты снова зелёные: $RUN_URL"
+            exit 0
+          fi
+          title="Nightly live: не проходят —$FAILED"
+          gh label create nightly-live --color B60205 --force \
+            --description "Живые проверки сайтов (nightly.yml)"
+          if [ -z "$num" ]; then
+            gh issue create --title "$title" --label nightly-live --body-file summary.md
+          elif [ "${open#* }" != "$title" ]; then
+            gh issue edit "$num" --title "$title" --body-file summary.md
+            gh issue comment "$num" --body "Набор сломанных сайтов изменился:$FAILED — $RUN_URL"
+          else
+            gh issue edit "$num" --body-file summary.md
+          fi

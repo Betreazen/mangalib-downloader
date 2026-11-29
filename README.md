@@ -111,8 +111,8 @@ MANGADL_LIVE=1 cargo test -p mangadl-core --test live_smoke   # живой см�
 ```
 
 CI: офлайн-гейт на PR (fmt + clippy + build + test + aarch64-check), живая
-сеть — в nightly (`test-source`-матрица + `doctor`), падение сайта — сигнал,
-не блок PR.
+сеть — в nightly (`test-source` по сайтам + `doctor`): падение сайта не
+красит run, а ведёт одно issue `nightly-live` (закрывается само), не блок PR.
 
 ## Статус и бэклог
 

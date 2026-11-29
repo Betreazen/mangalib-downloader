@@ -271,8 +271,10 @@ app external files dir), `app_bootstrap`; библиотека и v2-модул�
    без сети.
 
 CI: `ci.yml` — офлайн-гейт (fmt, clippy -D warnings, build, test, avif-тест на
-dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — живая
-матрица `test-source` + `doctor`; падение сайта — сигнал, не блок PR.
+dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — живые
+`test-source` (одна сборка, сайты по очереди) + `doctor`; падение сайта не
+красит run, а ведёт одно issue `nightly-live` (комментарий — только при смене
+набора сломанных сайтов, закрытие — когда всё зелёное). Не блок PR.
 
 ## Как добавить источник
 
