@@ -759,11 +759,20 @@ pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {
     .flatten()
 }
 
-/// На Android выбор произвольной папки недоступен — отдаём app-каталог, чтобы
-/// фронт показал реальный путь записи (кнопка «выбрать» = вернуть app-dir).
+/// Android (S5 § 8): с «Доступом ко всем файлам» — общая папка MangaDL
+/// (переживает удаление приложения, видна файловым менеджерам). Без него —
+/// открываем системный экран разрешения и пока отдаём app-каталог; после
+/// разрешения повторное «выбрать» вернёт общую папку.
 #[cfg(not(desktop))]
 #[tauri::command]
 pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {
     tracing::debug!(ipc = "pick_output_dir", "IPC-команда");
-    Some(app_output_dir(&app))
+    use tauri_plugin_mangadl_mobile as mobile;
+    match mobile::storage_status(&app) {
+        Ok(st) if st.all_files => Some(st.shared_dir),
+        _ => {
+            let _ = mobile::storage_request_all_files(&app);
+            Some(app_output_dir(&app))
+        }
+    }
 }
