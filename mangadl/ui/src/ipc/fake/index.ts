@@ -92,7 +92,15 @@ let cancel = false;
 function chaptersOf(t: FakeTitle): T.ReaderChapter[] {
   const out: T.ReaderChapter[] = [];
   for (let n = t.seed.chapters[0]; n <= t.seed.chapters[1]; n++)
-    out.push({ dir: D.chapterDir(t.seed, n), key: D.chapterKey(t.seed, n), volume: t.seed.volume?.(n) ?? "", number: String(n), pages: D.pagesOf(n) });
+    out.push({ dir: D.chapterDir(t.seed, n), key: D.chapterKey(t.seed, n), volume: t.seed.volume?.(n) ?? "", number: String(n), pages: D.pagesOf(n), bytes: D.pagesOf(n) * 260_000 });
+  return out;
+}
+
+function lostSources(t: FakeTitle): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (let n = t.seed.chapters[0]; n <= t.seed.chapters[1]; n++) out[D.chapterKey(t.seed, n)] = t.seed.source;
+  const lost = D.LOST[t.seed.title];
+  if (lost) for (let n = lost[0]; n <= lost[1]; n++) out[D.chapterKey(t.seed, n)] = t.seed.source;
   return out;
 }
 
@@ -139,7 +147,7 @@ const handlers: Handlers = {
     await delay(40);
     const t = mustTitle(dir);
     return {
-      meta: { version: 1, title: t.seed.title, norm_title: t.seed.title.toLowerCase(), sources: { [t.seed.source]: t.seed.title }, cover_url: "", chapter_sources: {} },
+      meta: { version: 1, title: t.seed.title, norm_title: t.seed.title.toLowerCase(), sources: { [t.seed.source]: t.seed.title }, cover_url: "", chapter_sources: lostSources(t) },
       state: t.state,
       chapters: chaptersOf(t),
     };
@@ -205,7 +213,15 @@ const handlers: Handlers = {
     if (!d) throw "описания нет";
     return d;
   },
-  plan_restore: ({ dir }) => {
+  plan_restore: async ({ dir }) => {
+    await delay(200);
+    const lost = D.LOST[dir];
+    const t = library.get(dir);
+    if (lost || (t && t.seed.chapters[1] < t.seed.chapters[0])) {
+      const [a, b] = lost ?? [1, 142];
+      const chapters = Array.from({ length: b - a + 1 }, (_, i) => ({ chapter_id: String(a + i), volume: "", number: String(a + i), name: "", team: "", branch_id: null }));
+      return { jobs: [{ source_id: t?.seed.source ?? "mangalib", manga_id: dir, title: dir, cover_url: "", chapters }], errors: [] };
+    }
     const f = D.feed().find((x) => x.dir === dir);
     const n = Number(f?.chapters_label.match(/\d+/)?.[0] ?? 1);
     return {
@@ -289,7 +305,8 @@ const handlers: Handlers = {
     history[kind] = [{ key, value: value as Record<string, unknown>, updated_at: now() }, ...history[kind].filter((h) => h.key !== key)].slice(0, 50);
     return null;
   },
-  import_v2_scan: () => ({ titles: 42, read: 1830, bookmarks: 17, logins: 4, settings: 5 }),
+  import_v2_scan: () =>
+    scenario === "new-user-clean" ? { titles: 0, read: 0, bookmarks: 0, logins: 0, settings: 0 } : { titles: 42, read: 1318, bookmarks: 27, logins: 4, settings: 5 },
   import_v2_apply: async () => {
     await delay(900);
     return { titles: 42, read: 1830, bookmarks: 17, logins: 4, settings: 5 };

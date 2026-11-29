@@ -38,6 +38,8 @@ test("Точнее: ветки, платная недоступна, выбор 
   await expect(page.getByRole("radio", { name: /ReManga/ })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("radio", { name: /Шайтан-перевод/ })).toBeVisible();
   await expect(page.getByText("2 гл. выбрано", { exact: false })).toBeVisible();
+  // Оценка размера по средним скачанным главам (Q-S2-6): 2 гл. × ~4–5 МБ.
+  await expect(page.getByText(/выбрано · ~\d+ МБ/)).toBeVisible();
   await page.getByLabel("Диапазон глав").fill("363");
   await expect(page.getByRole("checkbox", { name: "Глава 363" })).toBeDisabled();
   await expect(page.getByText("платная")).toBeVisible();

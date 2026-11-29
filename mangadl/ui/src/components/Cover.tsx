@@ -11,7 +11,8 @@ const FILLS = [
   "[background-image:radial-gradient(var(--dot)_1.2px,transparent_1.5px),linear-gradient(135deg,var(--accent)_50%,var(--accent-2)_50%)] ![background-size:7px_7px,100%_100%]",
 ];
 
-const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+// FNV-1a: равномернее раскладывает названия по вариантам заливки.
+const hash = (s: string) => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
 
 interface CoverProps {
   title: string;

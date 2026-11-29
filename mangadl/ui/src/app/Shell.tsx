@@ -8,9 +8,12 @@ import { useAuth, useBootstrap, useSettings } from "../ipc/queries";
 import { device } from "../state/device";
 import { useUi } from "../state/ui";
 import { Main } from "../screens/Main";
+import { Mine } from "../screens/Mine";
 import { Stub } from "../screens/Stub";
 import { Title } from "../screens/title/Title";
 import { Reader } from "../screens/reader/Reader";
+import { Onboarding } from "../screens/onboarding/Onboarding";
+import { Tour } from "./Tour";
 import { Button } from "../components/Button";
 import { DownloadsSheet } from "./DownloadsSheet";
 import { Palette } from "./Palette";
@@ -74,10 +77,13 @@ export function Shell() {
             <Route path="/search">{() => <Stub name="Поиск" stage="D" />}</Route>
             <Route path="/title" component={Title} />
             <Route path="/read" component={Reader} />
-            <Route path="/mine">{() => <Stub name="Моё" stage="D" />}</Route>
+            <Route path="/mine" component={Mine} />
             <Route path="/top">{() => <Stub name="Топ-100" stage="D" />}</Route>
             <Route path="/settings/*?">{() => <Stub name="Настройки" stage="E" />}</Route>
-            <Route path="/welcome/*?">{() => <Stub name="Онбординг" stage="C" />}</Route>
+            <Route path="/welcome/:step" component={Onboarding} />
+            <Route path="/welcome">
+              <Redirect to="/welcome/login" />
+            </Route>
             <Route path="/qa">{() => <Stub name="QA-панель" stage="E" />}</Route>
             <Route>
               <Redirect to="/" />
@@ -87,6 +93,7 @@ export function Shell() {
       </div>
       <Palette />
       <DownloadsSheet />
+      {!bare && <Tour />}
       <Toaster
         position="bottom-left"
         toastOptions={{

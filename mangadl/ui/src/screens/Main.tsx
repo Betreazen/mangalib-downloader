@@ -181,7 +181,7 @@ function FeedStatus({ item }: { item: FeedItem }) {
 }
 
 function recentCaption(v: RecentValue, lib: Item | undefined, inv: InventoryEntry | undefined): string {
-  if (lib) {
+  if (lib && lib.title.chapters > 0) {
     const total = v.chapters ?? lib.title.chapters;
     const readAll = lib.title.chapters > 0 && Object.keys(lib.detail.state.read).length >= total;
     return readAll ? "прочитано" : `на ПК ${lib.title.chapters} / ${total}`;

@@ -4,7 +4,7 @@ import { Switch as R } from "radix-ui";
 
 export function Switch({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
-    <label className="inline-flex cursor-pointer items-center gap-2.5 text-[14px]">
+    <label className="inline-flex cursor-pointer items-center gap-2.5 text-[14px] font-semibold">
       <R.Root
         checked={checked}
         onCheckedChange={onChange}

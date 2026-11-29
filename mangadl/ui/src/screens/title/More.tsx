@@ -30,6 +30,10 @@ export function More({ m }: { m: TitleModel }) {
   const set = (next: Set<string>) => setPicked({ key: scope, ids: next });
   const chosen = list.filter((c) => ids.has(c.chapter_id));
   const brs = branches(chapters.data ?? []);
+  // «~M МБ» (Q-S2-6): средний размер уже скачанных глав тайтла × выбранные.
+  const sized = (m.local?.chapters ?? []).filter((c) => c.bytes > 0);
+  const avg = sized.length ? sized.reduce((a, c) => a + c.bytes, 0) / sized.length : 0;
+  const mb = Math.round((avg * chosen.length) / 1_048_576);
   const branchLabel = branch === "auto" ? "авто-ветка" : (brs.find((b) => b.id === branch)?.label ?? branch);
 
   const pickSource = (id: string) => {
@@ -98,7 +102,7 @@ export function More({ m }: { m: TitleModel }) {
 
       <footer className="sticky bottom-0 z-10 -mx-9 flex flex-wrap items-center justify-between gap-4 border-t-2 border-rule bg-bg-deep px-9 py-3.5">
         <span className="num text-[13px] text-fg-2">
-          <b className="text-[18px] text-fg">{chosen.length}</b> гл. выбрано{src && ` · ${sourceName(src.result.source_id)}, ${branchLabel}`}
+          <b className="text-[18px] text-fg">{chosen.length}</b> гл. выбрано{avg > 0 && chosen.length > 0 && ` · ~${mb} МБ`}{src && ` · ${sourceName(src.result.source_id)}, ${branchLabel}`}
         </span>
         <span className="flex items-center gap-2.5">
           {has("inventory") && <DevicePicker />}

@@ -63,7 +63,13 @@ export const LIBRARY: LibSeed[] = [
   { title: "Ван-Пис", source: "mangalib", chapters: [1, 1166], read: 1100, tracked: true },
   { title: "Ванпанчмен", source: "remanga", chapters: [1, 40], read: 12 },
   { title: "Монстр", source: "mangalib", chapters: [1, 162], read: 162 },
+  // Из импорта v2: состояние есть, глав на этом ПК нет («Не на этом ПК»).
+  { title: "Провожающая в последний путь Фрирен", source: "mangalib", chapters: [1, 0], read: 0, tracked: true },
 ];
+
+/** Скачанные раньше главы, которых сейчас нет на диске (chapter_sources v2):
+ * «Докачать недостающее». У Ванпанчмена — 41–54, как «14 гл.» в макете. */
+export const LOST: Record<string, [number, number]> = { Ванпанчмен: [41, 54] };
 
 /** Страниц в главе: детерминированно от номера. */
 export const pagesOf = (n: number) => 16 + (n % 7);

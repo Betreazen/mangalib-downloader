@@ -151,6 +151,8 @@ export interface ReaderChapter {
   volume: string;
   number: string;
   pages: number;
+  /** Сумма размеров страниц, байты (0 — не считали). */
+  bytes: number;
 }
 
 export interface LibraryTitleDetail {
