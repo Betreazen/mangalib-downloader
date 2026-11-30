@@ -437,6 +437,10 @@
   SHA-256 `960a4999e58f08c744ecc80d6186915796d82e4c95433731407b7bc232ac7d18`.
   APK arm64 0.3.5 (versionCode 3005, релизный ключ D62, Web Client ID вшит)
   выложен в latest.json как `android-aarch64` (`MangaDL-0.3.5.apk`).
+  **Сбой:** у записи APK не было `signature` — updater ПК (tauri разбирает все
+  платформы) падал «missing field `signature`». Исправлено на сервере
+  (`signature: ""`, бэкап latest.json.bak-*) и в release.ps1 (поле + проверка
+  после выкладки). rc-tidewill этого не поймал: шёл до добавления APK.
 
 ## Открытые вопросы
 
