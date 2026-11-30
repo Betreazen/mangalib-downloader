@@ -552,7 +552,7 @@ const handlers: Handlers = {
 
 // Входы (D65): как mangadl_core::login — вход нужен только части сайтов;
 // ReManga у фейка «протух», остальные с токеном действуют.
-const LOGIN_SITES = ["mangalib", "yaoilib", "hentailib", "remanga", "readmanga", "comx"];
+const LOGIN_SITES = ["mangalib", "yaoilib", "hentailib", "remanga", "comx"];
 const logins = new Map<string, T.LoginRow>();
 function fakeLogin(id: string): T.LoginRow {
   const checked_at = now();

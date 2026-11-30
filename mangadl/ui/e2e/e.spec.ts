@@ -99,9 +99,9 @@ test.describe("Настройки", () => {
     await expect(page.getByText("HentaiLib", { exact: true })).toHaveCount(0);
     await page.getByRole("switch", { name: "Показывать 18+" }).click();
     await expect(page.getByText("HentaiLib", { exact: true }).first()).toBeVisible();
-    const row = page.locator("div", { has: page.getByText("ReadManga", { exact: true }) }).last();
+    const row = page.locator("div", { has: page.getByText("Com-X", { exact: true }) }).last();
     await row.getByRole("button", { name: "Войти", exact: true }).click();
-    await expect(page.getByText("ReadManga: вход сохранён")).toBeVisible();
+    await expect(page.getByText("Com-X: вход сохранён")).toBeVisible();
     expect(await axe(page)).toEqual([]);
   });
 

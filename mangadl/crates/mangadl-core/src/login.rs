@@ -33,14 +33,9 @@ pub enum LoginState {
 
 /// Сайты, которым вход нужен (18+, платные главы, анти-бот за сессией).
 /// Остальным токен не нужен — UI показывает их строкой «вход не нужен».
-pub const LOGIN_SITES: &[&str] = &[
-    "mangalib",
-    "yaoilib",
-    "hentailib",
-    "remanga",
-    "readmanga",
-    "comx",
-];
+/// ReadManga — без входа (D75): поиск, тайтлы и главы отдаются гостю, а сессию
+/// окна входа сайт от приложения не принимает (cookie верные, ответ гостевой).
+pub const LOGIN_SITES: &[&str] = &["mangalib", "yaoilib", "hentailib", "remanga", "comx"];
 
 pub fn needs_login(source_id: &str) -> bool {
     LOGIN_SITES.contains(&source_id)
