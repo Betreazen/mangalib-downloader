@@ -64,8 +64,6 @@ export function Mine() {
   const auto = useAutoOutcomes();
   const adult = useSettings().data?.adult ?? false;
 
-  // ponytail: тайтлы только с других устройств не показываем — у inventory_all
-  // нет названий (просьба к S4: title/cover_url в InvEntry).
   const local: Item[] = lib.items.map((x) => {
     const uid = x.detail.meta?.uid;
     const e = x.detail.chapters.length === 0 && uid ? inv.data?.[uid]?.find((v) => !v.this_device && v.count > 0) : undefined;
@@ -78,7 +76,13 @@ export function Mine() {
       remote: e && { entry: e, device: devices.data?.find((d) => d.id === e.device_id) },
     };
   });
-  const all = visible(local, adult);
+  // Тайтлы только с других устройств (нет папки на ПК): имя и обложка — из инвентаря S4.
+  const localUids = new Set(lib.items.map((x) => x.detail.meta?.uid).filter(Boolean));
+  const remote: Item[] = Object.entries(inv.data ?? {}).flatMap(([uid, list]) => {
+    const e = localUids.has(uid) ? undefined : list.find((v) => !v.this_device && v.count > 0 && v.title);
+    return e ? [{ key: `remote:${uid}`, title: e.title!, cover: e.cover_url ?? "", remote: { entry: e, device: devices.data?.find((d) => d.id === e.device_id) } }] : [];
+  });
+  const all = visible([...local, ...remote], adult);
   // +N новых глав из итогов автоскачки (tracker://auto).
   const badge = (i: Item) => (auto.data ?? []).find((o) => o.uid === i.lib?.detail.meta?.uid && o.action === "download")?.count ?? 0;
 

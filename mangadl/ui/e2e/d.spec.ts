@@ -14,7 +14,9 @@ test.describe("Моё", () => {
     await expect(page.getByText("Берсерк", { exact: true }).first()).toBeVisible();
     await page.getByRole("tab", { name: /Не на этом ПК/ }).click();
     await expect(page).toHaveURL(/#\/mine\?f=away$/);
-    await expect(page.getByText("на телефоне гл. 1–60")).toBeVisible();
+    await expect(page.getByText("на телефоне гл. 1–60")).toHaveCount(2);
+    // Только на телефоне (папки на ПК нет): имя из инвентаря S4.
+    await expect(page.getByRole("link", { name: /Бродяга/ })).toBeVisible();
     await page.getByRole("tab", { name: /Все/ }).click();
     await page.getByLabel("Искать в моём").fill("монст");
     await expect(page.getByRole("link", { name: /Монстр/ })).toBeVisible();

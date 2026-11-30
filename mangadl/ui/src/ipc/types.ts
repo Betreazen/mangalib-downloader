@@ -348,6 +348,9 @@ export interface InvEntry {
   this_device: boolean;
   count: number;
   label: string;
+  /** Из записи title того же uid (S4); пусто, если записи нет. */
+  title?: string;
+  cover_url?: string;
 }
 
 export interface InvDetail extends InvEntry {
