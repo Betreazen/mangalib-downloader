@@ -44,7 +44,7 @@ test("назад через начало главы открывает пред�
 test("панели прячутся через 2 с; синтетический mousemove после тапа их не будит", async ({ browser }) => {
   const ctx = await browser.newContext({ hasTouch: true, viewport: { width: 1280, height: 820 } });
   const page = await ctx.newPage();
-  await page.goto("http://localhost:5173" + BERSERK);
+  await page.goto(BERSERK);
   await expect(page.locator("header")).toBeVisible();
   await expect(page.locator("header")).toBeHidden({ timeout: 4000 });
   // Тап по центру: панели появляются и не гаснут сразу (грабли v2: mousemove перед click).
