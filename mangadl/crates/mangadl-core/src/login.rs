@@ -196,7 +196,7 @@ pub async fn check_comx(base: &str, token: &str) -> LoginState {
 }
 
 /// ReadManga (GroupLE): у гостя в шапке ссылка «Вход» `href='/internal/auth'`.
-/// Домен ротируется (`readmanga.ru` → `1.readmanga.club`), а reqwest снимает
+/// Домен ротируется (сейчас `a.zazaza.me`, см. `readmanga::BASE_URL`), а reqwest снимает
 /// Cookie при переходе на чужой хост — поэтому сначала узнаём зеркало без
 /// куки и только потом идём на него с сессией.
 pub async fn check_readmanga(base: &str, token: &str) -> LoginState {
