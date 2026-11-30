@@ -1,63 +1,135 @@
-// Общие шаги сценариев на текущем Svelte-UI (ПК и узкий экран телефона).
-// При переходе на React (S2) правится этот файл, а не каждый сценарий.
+// Общие шаги сценариев на React-UI (S2). Селекторы — роли и подписи
+// (getByRole/getByLabel), а не классы: вёрстка меняется, доступность — нет.
+// Мобильная раскладка (нижние вкладки) появится в S5 — тогда `go` расширится.
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 export const MOCK_TITLE = "Тестовая манга E2E";
-/** «Библиотека» на ПК = «Книги» в нижних вкладках телефона. */
-export const LIBRARY = /Библиотека|Книги/;
+/** Раздел «Моё» (библиотека + кабинет v2). */
+export const LIBRARY = /Моё/;
 
-/** Приложение загрузилось (app_bootstrap отработал): корень .app на экране. */
+/** Приложение загрузилось: каркас с разделами ИЛИ онбординг (без входа —
+ * экран «Войди, чтобы начать»). Для install/plugin: им вход не нужен. */
 export async function waitReady(app, timeout = 30_000) {
-  await app.page.locator(".app").waitFor({ timeout });
+  const shell = app.page.getByRole("navigation", { name: "Разделы" });
+  const onboarding = app.page.getByRole("heading", { name: /Войди, чтобы начать|Как тебя подписывать/ });
+  await shell.or(onboarding).first().waitFor({ timeout });
 }
 
-/** Раздел: верхнее меню на ПК; на узком экране — нижние вкладки или лист «Ещё». */
+/** Каркас после входа: сайдбар с разделами. */
+export async function waitShell(app, timeout = 30_000) {
+  await app.page.getByRole("navigation", { name: "Разделы" }).waitFor({ timeout });
+}
+
+/** Раздел из сайдбара; «Настройки» — через аватар. */
 export async function go(app, name) {
-  const top = app.page.locator("nav.top");
-  if (await top.isVisible()) return top.getByRole("button", { name }).click();
-  const tab = app.page.locator("nav.tabs").getByRole("button", { name });
-  if (await tab.count()) return tab.click();
-  await app.page.locator("nav.tabs").getByRole("button", { name: /Ещё/ }).click();
-  await app.page.locator(".sheet").getByRole("button", { name }).click();
+  if (String(name).includes("Настройки")) {
+    return app.page.getByRole("complementary").getByRole("link", { name: /ПК ·/ }).click();
+  }
+  await app.page.getByRole("navigation", { name: "Разделы" }).getByRole("link", { name }).click();
+}
+
+/** Числа чипов итога: «готово 2», «пропущено 2», «платных 1» (нули скрыты). */
+async function chips(item) {
+  const text = await item.innerText();
+  const num = (label) => Number(new RegExp(`${label} (\\d+)`).exec(text)?.[1] ?? 0);
+  return { done: num("готово"), skipped: num("пропущено"), locked: num("платных"), text };
 }
 
 /**
- * Поиск → тайтл → «Все» → скачать → ждать отчёт. `nth` — какой это по счёту
- * завершённый джоб в сессии (история в Загрузках растёт сверху).
- * → числа свежего отчёта.
+ * Поиск → тайтл → «Скачать всё» → ждать итог в панели загрузок. `nth` — какой
+ * это по счёту завершённый джоб в сессии (свежий сверху). → числа отчёта.
  */
-export async function downloadAll(app, { query = "тестовая", title = MOCK_TITLE, chapters = 3, nth = 1, timeout } = {}) {
+export async function downloadAll(app, { query = "тестовая", title = MOCK_TITLE, nth = 1, timeout } = {}) {
   // Эмулятор: туннель adb reverse изредка «глотает» запрос — ядро рвёт его по
-  // read/connect-таймауту (30 с) и повторяет. Ждём с запасом на один ретрай.
+  // read/connect-таймауту (30 с) и повторяет. Ждём с запасом на один ретрай (S5).
   timeout ??= app.platform === "android" ? 180_000 : 60_000;
   await go(app, /Поиск/);
-  // «Поиск» при открытом тайтле возвращает в тайтл — выходим к строке поиска.
-  const back = app.page.getByRole("button", { name: "← Назад" });
-  if (await back.isVisible()) await back.click();
-  await app.fill("section.search input", query);
-  await app.click("Найти");
-  await app.waitText(title);
-  await app.click("Открыть →");
-  await app.waitText(`глав ${chapters}`);
-  await app.click("Все");
-  await app.page.getByRole("button", { name: new RegExp(`Скачать ${chapters} глав`) }).click();
-  await go(app, /Загрузки/);
-  const items = app.page.locator(".done-item");
-  await items.nth(nth - 1).waitFor({ timeout });
-  const report = items.first(); // свежий — сверху
-  if (!(await report.locator(".chip.ok").count())) throw new Error(`джоб не «готово»: ${await report.innerText()}`);
-  const num = async (label) => {
-    const row = report.locator("tr", { hasText: label });
-    return (await row.count()) ? Number((await row.first().locator("td.num").innerText()).trim()) : 0;
-  };
-  return { done: await num("Скачано глав"), skipped: await num("Пропущено"), locked: await num("Платных") };
+  const field = app.page.getByLabel("Найти мангу");
+  await field.fill(query);
+  await field.press("Enter");
+  await app.page.getByRole("link", { name: new RegExp(title) }).first().click();
+  await app.page.getByRole("heading", { level: 1, name: title }).waitFor();
+  const all = app.page.getByRole("button", { name: /Скачать всё · \d+ гл\./ });
+  await all.waitFor({ timeout: 30_000 });
+  await all.click();
+  const sheet = app.page.getByRole("dialog", { name: "Загрузки" });
+  const done = sheet.getByRole("region", { name: "Готово за сессию" }).locator(":scope > ul > li");
+  await done.nth(nth - 1).waitFor({ timeout });
+  const r = await chips(done.first());
+  if (/ошибка/.test(r.text)) throw new Error(`джоб с ошибкой: ${r.text}`);
+  await sheet.getByRole("button", { name: "Закрыть" }).click();
+  return r;
 }
 
-/** Библиотека → тайтл → «Читать»/«Продолжить» → первая картинка загрузилась. */
+/** Моё → тайтл → «Читать»/«Продолжить» → первая картинка загрузилась. */
 export async function openReader(app, title = MOCK_TITLE) {
   await go(app, LIBRARY);
-  await app.page.locator("button.card", { hasText: title }).click();
-  await app.page.getByRole("button", { name: /▶ (Читать|Продолжить)/ }).click();
-  const img = app.page.locator("img[alt^='стр.']").first();
+  await app.page.getByRole("link", { name: new RegExp(title) }).first().click();
+  await app.page.getByRole("link", { name: /▶ (Читать с начала|Продолжить)/ }).click();
+  const img = app.page.getByRole("img", { name: /^стр\. \d+$/ }).first();
   await img.waitFor();
   await app.page.waitForFunction((el) => el.complete && el.naturalWidth > 0, await img.elementHandle());
+}
+
+// ---- Вход без Google (S1 dev-session) ----
+
+
+/** Дом экземпляра с уже выполненным входом (раскладка S1: accounts/last.json + session). */
+function seedHome({ userId, deviceId, token, server }) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "mangadl-e2e-s2-"));
+  const dir = path.join(home, "app-data", "accounts", userId);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(home, "app-data", "accounts", "last.json"), JSON.stringify({ user_id: userId, server }));
+  fs.writeFileSync(path.join(dir, "device_id"), deviceId);
+  fs.writeFileSync(path.join(dir, "session"), token);
+  return home;
+}
+
+/**
+ * Локальный mangadl-server стенда + dev-session + ник → вошедший экземпляр
+ * на Главной (без онбординга). → { app, srv, email, home, env } — `home` и `env`
+ * нужны для перезапуска того же «устройства».
+ */
+export async function launchSignedIn({ launch, server }, { name = "e2e-pc", nick = "e2e", srv: given, email: givenEmail, port = 8791, ...opts } = {}) {
+  // srv/email — второе «устройство» того же пользователя на том же сервере.
+  // port: локальный сервер своей сессии (ORCHESTRATION.md; 8791 — S2).
+  const srv = given ?? (await server({ port }));
+  const email = givenEmail ?? `${name}@example.com`;
+  const token = await srv.devSession(email, name);
+  const r = await fetch(`${srv.url}/v1/me`, { headers: { authorization: `Bearer ${token}`, "x-mangadl-version": "99.0.0" } });
+  if (!r.ok) throw new Error(`/v1/me → ${r.status}`);
+  const me = await r.json();
+  const home = seedHome({ userId: me.id, deviceId: name, token, server: srv.url });
+  const env = { MANGADL_SERVER: srv.url };
+  const app = await launch({ home, env, ...opts });
+  // nick: null — оставить без ника (сценарий онбординга).
+  if (!me.nick && nick) {
+    await app.invoke("set_nick", { nick });
+    await app.page.reload();
+  } else if (me.nick) {
+    // Засеянный дом не знает ник: его приносит первый синк (S1-05, auth://nick).
+    await app.invoke("sync_now");
+    const deadline = Date.now() + 20_000;
+    while (!(await app.invoke("auth_status")).nick) {
+      if (Date.now() > deadline) throw new Error("ник не пришёл синком за 20 с");
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    // Окно стартовало без ника и стоит на онбординге — открыть заново с ником.
+    await app.page.reload();
+  }
+  if (me.nick || nick) {
+    try {
+      await waitShell(app);
+    } catch (e) {
+      // Диагностика для отчёта: где застряли и что думает бэкенд о входе.
+      const st = await app.invoke("auth_status").catch((x) => String(x));
+      const shot = path.join(home, "launch-fail.png");
+      await app.page.screenshot({ path: shot }).catch(() => {});
+      throw new Error(`каркас не появился: url=${app.page.url()} auth=${JSON.stringify(st)} (снимок: ${shot})\n${e.message}`);
+    }
+  }
+  return { app, srv, email, home, env };
 }
