@@ -37,7 +37,7 @@ function seedHome({ server, userId, deviceId, token }) {
   fs.writeFileSync(path.join(dir, "Глава 1", "001.jpg"), "x");
   fs.writeFileSync(
     path.join(dir, "manga.json"),
-    JSON.stringify({ version: 1, uid: "u-ber", title: "Берсерк", norm_title: "берсерк", sources: { mock: "1" }, cover_url: "" }),
+    JSON.stringify({ version: 1, uid: "u-ber", title: "Берсерк", norm_title: "берсерк", sources: { mock: "e2e-1" }, cover_url: "" }),
   );
   return home;
 }
@@ -86,30 +86,52 @@ export default async function s4Remote({ launch, journal }) {
     });
 
     const { id } = await journal.step("Телефон → команда ПК", () =>
-      phone.run("send", pcId, "u-ber", "keys:-2", "--title", "Берсерк"),
+      phone.run("send", pcId, "u-ber", "keys:1-2", "--title", "Берсерк", "--source", "mock", "--manga", "e2e-1"),
     );
 
-    await journal.step("Приложение приняло команду", async () =>
+    // React-фронт (S2) сам ловит remote://command и ставит задание в очередь,
+    // тогда в pending его уже нет, а у телефона появляется статус от ПК.
+    const statusAtPhone = async () => (await phone.run("status")).sent.find((x) => x.id === id)?.status ?? null;
+    const taken = await journal.step("Приложение приняло команду", async () =>
       until(async () => {
         await app.invoke("sync_now");
         const p = await app.invoke("remote_commands_pending");
-        return p.find((c) => c.id === id && c.command.select.kind === "keys");
-      }, "remote_commands_pending"),
+        const mine = p.find((c) => c.id === id && c.command.select.kind === "keys");
+        if (mine) return { via: "pending" };
+        const st = await statusAtPhone();
+        return st && { via: "фронт", state: st.state };
+      }, "команда у приложения"),
     );
 
-    await journal.step("Итог от фронта → у телефона done", async () => {
-      await app.invoke("remote_command_report", { id, report: { state: "done", done: 1 } });
+    await journal.step("Итог → у телефона финальный статус", async () => {
+      if (taken.via === "pending") {
+        await app.invoke("remote_command_report", { id, report: { state: "done", done: 1 } });
+      }
       return until(async () => {
         await app.invoke("sync_now");
-        const s = (await phone.run("status")).sent.find((x) => x.id === id);
-        return s?.status?.state === "done" && s;
-      }, "статус done у отправителя");
+        const st = await statusAtPhone();
+        return ["done", "failed"].includes(st?.state) && st;
+      }, "done/failed у отправителя").then((st) => {
+        if (st.state !== "done") throw new Error(`ждали done: ${JSON.stringify(st)}`);
+        return st;
+      });
     });
+
+    if (taken.via === "фронт") {
+      await journal.step("Фронт реально докачал главу 2 (том 1)", async () => {
+        const lib = path.join(outputRoot, "Library", "Берсерк");
+        const dirs = await until(async () => {
+          const d = fs.readdirSync(lib).filter((x) => x !== "manga.json");
+          return d.length >= 2 && d;
+        }, "папка главы 2");
+        return { dirs };
+      });
+    }
 
     await journal.step("Формы IPC: устройства и автоскачка", async () => {
       const devs = await app.invoke("devices_list");
       const pc = devs.find((d) => d.this_device);
-      if (pc?.id !== pcId || pc.chapters !== 1 || !devs.some((d) => d.id === phId)) throw new Error(JSON.stringify(devs));
+      if (pc?.id !== pcId || pc.chapters < 1 || !devs.some((d) => d.id === phId)) throw new Error(JSON.stringify(devs));
       if ((await app.invoke("autodl_rule_get")) !== "all") throw new Error("правило по умолчанию не all");
       await app.invoke("autodl_rule_set", { mode: "selected" });
       await app.invoke("autodl_title_set", { uid: "u-ber", on: false });

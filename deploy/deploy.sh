@@ -27,17 +27,17 @@ if [ -f "$secrets/google-oauth-desktop.json" ]; then
     cid=$(node -e "process.stdout.write(require(process.argv[1]).installed.client_id)" \
         "$(win "$secrets/google-oauth-desktop.json")")
 fi
-ssh "$host" 'mkdir -p ~/mangadl-deploy'
+# Три подключения на выкатку: у sshd на tidewill fail2ban (лимит попыток).
+# 1) папка, снять health-заглушку TLS (S3-03; [.] — не убить свой же шелл),
+#    allowlist по stdin в файл 0600 — install.sh внесёт его и удалит.
+al=/dev/null
+[ "$mode" = all ] && [ -f "$secrets/allowlist.txt" ] && al=$secrets/allowlist.txt
+ssh "$host" 'mkdir -p ~/mangadl-deploy && { pkill -f "http[.]server 8788"; umask 077;
+    cat >~/mangadl-deploy/allowlist.txt; }' <"$al"
 scp -q "${files[@]/#/$here/}" "$host:mangadl-deploy/"
-# Health-заглушка проверки TLS (S3-03) занимает порт сервиса.
-ssh "$host" 'pkill -f "http[.]server 8788" || true' # [.] — не убить свой же шелл
-ssh "$host" "sudo MANGADL_DOMAIN=$domain MANGADL_GOOGLE_CLIENT_IDS=$cid sh ~/mangadl-deploy/install.sh $mode"
+# 3) -t: после отката временного sudo (STATUS) sudo один раз спросит пароль.
+ssh -t "$host" "sudo MANGADL_DOMAIN=$domain MANGADL_GOOGLE_CLIENT_IDS=$cid sh ~/mangadl-deploy/install.sh $mode"
 if [ "$mode" = all ]; then
-    if [ -f "$secrets/allowlist.txt" ]; then
-        ssh "$host" 'n=0; while read -r e; do e=$(printf %s "$e" | tr -d "\r "); [ -n "$e" ] || continue;
-            sudo mdl-admin admin allow "$e" >/dev/null && n=$((n+1)); done; echo "allowlist: $n адрес(ов)"' \
-            <"$secrets/allowlist.txt"
-    fi
     curl -fsS "https://$domain/v1/health"
     echo
 fi

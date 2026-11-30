@@ -98,7 +98,7 @@ function seedHome(who) {
 
 /**
  * Локальный mangadl-server стенда + dev-session + ник → вошедший экземпляр
- * на Главной (без онбординга). → { app, srv, email, home, env } — `home` и `env`
+ * на Главной (без онбординга). → { app, srv, email, home, env, deviceId } — `home` и `env`
  * нужны для перезапуска того же «устройства».
  */
 export async function launchSignedIn({ launch, server, android }, { name = "e2e-pc", nick = "e2e", srv: given, email: givenEmail, port = 8791, ...opts } = {}) {
@@ -110,15 +110,21 @@ export async function launchSignedIn({ launch, server, android }, { name = "e2e-
   const r = await fetch(`${srv.url}/v1/me`, { headers: { authorization: `Bearer ${token}`, "x-mangadl-version": "99.0.0" } });
   if (!r.ok) throw new Error(`/v1/me → ${r.status}`);
   const me = await r.json();
+  // id устройства — серверный (dev-session заводит uuid), как при настоящем входе;
+  // иначе инвентарь подписан id, которого нет в /v1/devices.
+  const dr = await fetch(`${srv.url}/v1/devices`, { headers: { authorization: `Bearer ${token}`, "x-mangadl-version": "99.0.0" } });
+  if (!dr.ok) throw new Error(`/v1/devices → ${dr.status}`);
+  const deviceId = (await dr.json()).find((d) => d.current)?.id;
+  if (!deviceId) throw new Error("dev-session: нет текущего устройства в /v1/devices");
   const env = { MANGADL_SERVER: srv.url };
   let home = null;
   let app;
   if (android) {
     // Эмулятор (S5): тот же засеянный дом, но в песочнице приложения (run-as);
     // MANGADL_SERVER на 127.0.0.1 стенд пробрасывает adb reverse.
-    app = await launch({ seed: seedFiles({ userId: me.id, deviceId: name, token, server: srv.url }), env, ...opts });
+    app = await launch({ seed: seedFiles({ userId: me.id, deviceId, token, server: srv.url }), env, ...opts });
   } else {
-    home = seedHome({ userId: me.id, deviceId: name, token, server: srv.url });
+    home = seedHome({ userId: me.id, deviceId, token, server: srv.url });
     app = await launch({ home, env, ...opts });
   }
   // nick: null — оставить без ника (сценарий онбординга).
@@ -147,5 +153,5 @@ export async function launchSignedIn({ launch, server, android }, { name = "e2e-
       throw new Error(`каркас не появился: url=${app.page.url()} auth=${JSON.stringify(st)} (снимок: ${shot})\n${e.message}`);
     }
   }
-  return { app, srv, email, home, env };
+  return { app, srv, email, home, env, deviceId };
 }
