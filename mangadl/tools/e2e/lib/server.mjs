@@ -4,6 +4,7 @@
 import { execFile, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { MANGADL_ROOT } from "./app.mjs";
@@ -11,6 +12,17 @@ import { MANGADL_ROOT } from "./app.mjs";
 export const DEFAULT_SERVER_BIN = path.join(MANGADL_ROOT, "target/debug/mangadl-server.exe");
 /** Тестовый client_id: id_token настоящего Google сюда не подойдёт, вход — dev-сессиями. */
 export const E2E_CLIENT_ID = "mangadl-e2e-client";
+
+/** Порт свободен на 127.0.0.1? Иначе понятная ошибка, а не чужой сервер. */
+function assertPortFree(port) {
+  return new Promise((ok, fail) => {
+    const probe = net.createServer();
+    probe.once("error", (e) =>
+      fail(e.code === "EADDRINUSE" ? new Error(`порт ${port} занят — другой mangadl-server? (свой порт сессии — ORCHESTRATION.md)`) : e),
+    );
+    probe.listen(port, "127.0.0.1", () => probe.close(ok));
+  });
+}
 
 /**
  * @param {object} o
@@ -27,6 +39,12 @@ export async function startServer({
   env = {},
 } = {}) {
   if (!fs.existsSync(bin)) throw new Error(`нет ${bin}: cargo build -p mangadl-server`);
+  // Порт занят чужим сервером — иначе свой падает на bind, а /v1/health
+  // отвечает чужой, и сценарий молча работает с чужой БД (S3).
+  await assertPortFree(port).catch((e) => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    throw e;
+  });
   const srvEnv = {
     ...process.env,
     MANGADL_DB: path.join(dir, "server.db"),
@@ -47,7 +65,8 @@ export async function startServer({
   for (;;) {
     if (proc.exitCode !== null) throw new Error(`сервер вышел с кодом ${proc.exitCode}, лог: ${path.join(dir, "server.log")}`);
     try {
-      if ((await fetch(`${url}/v1/health`)).ok) break;
+      // Ответ засчитываем, только если наш процесс жив (не упал на bind).
+      if ((await fetch(`${url}/v1/health`)).ok && proc.exitCode === null) break;
     } catch {
       /* ещё не слушает */
     }
