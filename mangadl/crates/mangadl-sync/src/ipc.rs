@@ -17,6 +17,10 @@ pub struct AuthStatus {
     pub pending: usize,
     /// Email аккаунта (маску «к***@gmail.com» строит фронт); `null` до первого синка.
     pub email: Option<String>,
+    /// Откуда адрес сервера: `env` (процесс) | `built` (вшит) | `default` (127.0.0.1).
+    pub server_source: String,
+    /// В сборке есть Google client ID (ПК) / Web client ID (телефон) — вход возможен.
+    pub google_configured: bool,
 }
 
 /// Откуда берётся токен сайта (D43): личный вход, общий мастер или нужен вход.

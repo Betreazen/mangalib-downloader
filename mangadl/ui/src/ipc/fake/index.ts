@@ -77,6 +77,8 @@ let auth: T.AuthStatus = {
   server: "https://mangadl.local",
   last_sync: signedIn ? now() - 60_000 : null,
   pending: scenario === "offline" ? 3 : 0,
+  server_source: "built",
+  google_configured: true,
 };
 // Настройки аккаунта переживают перезагрузку (как БД S1): тест «перезапуск
 // сохраняет тему». `?theme=` в адресе — для скриншотов.

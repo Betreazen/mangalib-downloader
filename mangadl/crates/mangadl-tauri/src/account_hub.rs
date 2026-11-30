@@ -55,11 +55,21 @@ pub fn hub() -> &'static AccountHub {
 
 /// Адрес сервера (спека §16): env процесса → вшитое при сборке → локальный S1.
 pub fn server_url() -> String {
-    std::env::var("MANGADL_SERVER")
+    server_with_source().0
+}
+
+/// Адрес сервера и откуда он: `env` | `built` | `default` (диагностика релиза).
+pub fn server_with_source() -> (String, &'static str) {
+    if let Some(s) = std::env::var("MANGADL_SERVER")
         .ok()
         .filter(|s| !s.is_empty())
-        .or_else(|| option_env!("MANGADL_SERVER").map(String::from))
-        .unwrap_or_else(|| "http://127.0.0.1:8787".into())
+    {
+        return (s, "env");
+    }
+    match option_env!("MANGADL_SERVER").filter(|s| !s.is_empty()) {
+        Some(s) => (s.into(), "built"),
+        None => ("http://127.0.0.1:8787".into(), "default"),
+    }
 }
 
 /// Постоянный id установки (Q-S4-2): создаётся один раз, вне папки аккаунта.

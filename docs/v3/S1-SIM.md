@@ -106,7 +106,7 @@ allowlist. Нужен только `.exe` и браузер, вход за ва�
 
 | Видно | Что значит |
 | --- | --- |
-| `auth_login` → ошибка «сборка без MANGADL_GOOGLE_CLIENT_ID» | приложение запущено не скриптом (нет env) |
+| `auth_login` → ошибка «сборка без MANGADL_GOOGLE_CLIENT_ID» | ID нет ни в env, ни в сборке: `auth_status.google_configured=false`; релиз собирать `scripts/release.ps1` (вшивает ID и сервер), иначе запускать скриптом |
 | в браузере ошибка Google `redirect_uri_mismatch` / `invalid_client` | OAuth-клиент не типа «Desktop app» |
 | в логе «аккаунт не допущен — напишите администратору» | email не в allowlist сервера |
 | в логе «не удалось проверить вход через Google» | на сервере в `MANGADL_GOOGLE_CLIENT_IDS` нет Client ID этого клиента |

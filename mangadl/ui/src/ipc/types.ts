@@ -268,6 +268,10 @@ export interface AuthStatus {
   /** мс */
   last_sync: number | null;
   pending: number;
+  /** откуда адрес сервера — диагностика релиза */
+  server_source: "env" | "built" | "default";
+  /** в сборке есть Google client ID */
+  google_configured: boolean;
 }
 
 export interface AuthDone {

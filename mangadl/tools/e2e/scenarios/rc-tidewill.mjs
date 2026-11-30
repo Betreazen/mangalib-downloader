@@ -5,7 +5,11 @@
 //
 //   pwsh tools/e2e/release-rc.ps1          # соберёт, поставит и прогонит
 //   node tools/e2e/run.mjs rc-tidewill --bin <установленный exe> --port 9221
-const SERVER = process.env.MANGADL_RC_SERVER ?? "https://193-181-219-218.sslip.io";
+const TIDEWILL = "https://193-181-219-218.sslip.io";
+const SERVER = process.env.MANGADL_RC_SERVER ?? TIDEWILL;
+// Пустые значения перекрывают унаследованные env: сервер и Google client ID
+// должны быть ВШИТЫ в релиз (0.3.0 вышел без них — стенд передавал env).
+const NO_ENV = { MANGADL_SERVER: "", MANGADL_GOOGLE_CLIENT_ID: "", MANGADL_GOOGLE_CLIENT_SECRET: "" };
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -29,7 +33,7 @@ export default async function ({ launch, journal }) {
     return h;
   });
 
-  const app = await launch({ env: { MANGADL_SERVER: SERVER } });
+  const app = await launch({ env: NO_ENV });
 
   await journal.step("Релизная сборка: без devtools, реестр источников на месте", async () => {
     const b = await app.invoke("app_bootstrap");
@@ -37,9 +41,13 @@ export default async function ({ launch, journal }) {
     assert(b.desktop === true && b.sources.length > 0, "bootstrap: " + JSON.stringify(b).slice(0, 200));
   });
 
-  await journal.step("auth_status: не вошёл, сервер — tidewill", async () => {
+  await journal.step("Без env: сервер и Google client ID вшиты в сборку", async () => {
     const st = await app.invoke("auth_status");
-    assert(st.signed_in === false && st.server === SERVER, JSON.stringify(st));
+    assert(st.signed_in === false, JSON.stringify(st));
+    assert(st.server === TIDEWILL && st.server_source === "built",
+      `сервер не вшит (release.ps1 без MANGADL_SERVER?): ${st.server} [${st.server_source}]`);
+    assert(st.google_configured === true, "Google client ID не вшит (release.ps1 без MANGADL_GOOGLE_CLIENT_ID?)");
+    return { server: st.server, source: st.server_source, google: st.google_configured };
   });
 
   await journal.step("Команды аккаунта без входа → not_signed_in", async () => {
