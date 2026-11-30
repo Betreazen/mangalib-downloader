@@ -286,6 +286,11 @@
   build` отказывается: «mismatched Tauri packages»); обновление крейта
   tauri — после ПК-фазы. Скрипты сборки задают `TAURI_FRONTEND_PATH=ui`:
   tauri-cli иначе находит `tools/e2e/package.json`.
+- **D58 (2026-11-30). Ключ подписи updater** сгенерирован оркестратором у
+  пользователя на ПК: `C:\Users\ampro\.mangadl-secrets\updater.key`
+  (+ `.password`, `.pub`), доступ только у пользователя. В репозитории
+  только открытый ключ (`tauri.conf.json`). Стенд подписывает своими
+  временными ключами.
 
 ## Открытые вопросы
 
