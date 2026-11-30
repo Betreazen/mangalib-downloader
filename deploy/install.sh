@@ -167,12 +167,27 @@ install_status() {
     log "status: /usr/local/sbin/mangadl-status (0755) и /etc/sudoers.d/91-mangadl-status (0440)"
 }
 
+# Allowlist: deploy.sh кладёт его рядом (umask 077) — внести и сразу удалить.
+allow_list() {
+    f="$HERE/allowlist.txt"
+    [ -s "$f" ] || { rm -f "$f"; return 0; }
+    n=0
+    while read -r e || [ -n "$e" ]; do
+        e=$(printf %s "$e" | tr -d '\r ')
+        [ -n "$e" ] || continue
+        /usr/local/bin/mdl-admin admin allow "$e" >/dev/null && n=$((n + 1))
+    done <"$f"
+    rm -f "$f"
+    echo "allowlist: $n адрес(ов)"
+}
+
 case "${1:-all}" in
 caddy) caddy_apply ;;
 status) install_status ;;
 all)
     install_app
     caddy_apply
+    allow_list
     ;;
 *)
     echo "использование: install.sh [all|caddy|status]" >&2
