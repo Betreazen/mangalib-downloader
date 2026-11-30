@@ -55,20 +55,55 @@ test("панели прячутся через 2 с; синтетический 
   await ctx.close();
 });
 
-test("конец главы: карточка «Дальше», автопереход через 3 с, Esc — остаться", async ({ page }) => {
+/** Долистать гл. 370 до конца: карточка «Конец главы» открыта. Возвращает число страниц. */
+async function toEndCard(page: Page) {
   await page.goto(read("Берсерк", "Том 42 Глава 370", 99)); // за краем → клэмп на 0
   await expect(counter(page)).toHaveText(/^1 \/ (\d+)$/);
   const total = Number((await counter(page).innerText()).split("/")[1]);
   for (let i = 1; i < total; i++) await page.keyboard.press("ArrowRight");
   await page.keyboard.press("ArrowRight");
-  const card = page.getByRole("dialog", { name: "Конец главы" });
-  await expect(card.getByText("Дальше: гл. 371")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(card).toBeHidden();
-  await page.keyboard.press("ArrowRight");
-  await expect(card).toBeVisible();
-  await expect(card).toBeHidden({ timeout: 5000 }); // автопереход
+  await expect(page.getByRole("dialog", { name: "Конец главы" }).getByText("Дальше: гл. 371")).toBeVisible();
+  return total;
+}
+const endCard = (page: Page) => page.getByRole("dialog", { name: "Конец главы" });
+
+test("конец главы: автопереход через 3 с, даже когда читалка перерисовывается", async ({ page }) => {
+  await toEndCard(page);
+  // Панели гаснут через 2 с и просыпаются от мыши: каждый такой рендер раньше
+  // перезапускал таймер, и автопереход не наступал никогда.
+  for (let i = 0; i < 3 && (await endCard(page).isVisible()); i++) {
+    await page.mouse.move(300 + i * 9, 300);
+    await page.waitForTimeout(2200);
+  }
+  await expect(endCard(page)).toBeHidden({ timeout: 500 });
   await expect((await header(page)).getByText("том 42 · гл. 371")).toBeVisible();
+});
+
+test("конец главы: Esc — остаться, второй раз карточка не всплывает, «вперёд» ведёт дальше", async ({ page }) => {
+  await toEndCard(page);
+  await page.keyboard.press("Escape");
+  await expect(endCard(page)).toBeHidden();
+  await page.waitForTimeout(3500); // автоперехода нет
+  await expect((await header(page)).getByText("том 42 · гл. 370")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect((await header(page)).getByText("том 42 · гл. 371")).toBeVisible();
+  await expect(endCard(page)).toBeHidden();
+});
+
+test("конец главы: ручной переход `]` закрывает карточку", async ({ page }) => {
+  await toEndCard(page);
+  await page.keyboard.press("]");
+  await expect(endCard(page)).toBeHidden();
+  await expect((await header(page)).getByText("том 42 · гл. 371")).toBeVisible();
+  await page.waitForTimeout(3500); // и не уводит дальше в гл. 372
+  await expect((await header(page)).getByText("том 42 · гл. 371")).toBeVisible();
+});
+
+test("конец главы: листание назад закрывает карточку", async ({ page }) => {
+  const total = await toEndCard(page);
+  await page.keyboard.press("ArrowLeft");
+  await expect(endCard(page)).toBeHidden();
+  await expect(counter(page)).toHaveText(`${total - 1} / ${total}`);
 });
 
 test("лупа на Shift, закладка ставится и снимается", async ({ page }) => {

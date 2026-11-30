@@ -14,7 +14,7 @@ test("Тайтл: лучший источник, недостающее, опи�
   await expect(page.getByRole("button", { name: "Недостающее · 2 гл." })).toBeEnabled();
   await expect(page.getByText("Кэнтаро Миура")).toBeVisible();
   await expect(page.getByText("Berserk · ベルセルク")).toBeVisible();
-  await expect(page.getByRole("img", { name: /Этот ПК: главы 1–372/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: /Этот ПК · скачано гл. 1–372/ })).toBeVisible();
 });
 
 test("«Недостающее» ставит 2 главы в очередь и открывает загрузки", async ({ page }) => {
@@ -28,7 +28,7 @@ test("«Недостающее» ставит 2 главы в очередь и 
 test("«С главы…» качает с выбранной главы", async ({ page }) => {
   await page.goto(BERSERK);
   await page.getByRole("button", { name: "С главы…" }).click();
-  await page.getByLabel("гл.").fill("370");
+  await page.getByLabel("гл.", { exact: true }).fill("370");
   await page.getByRole("button", { name: "Скачать", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Загрузки" }).getByText("гл. 370–374").first()).toBeVisible();
 });
@@ -76,7 +76,7 @@ for (const theme of ["dark", "light"]) {
 
 test("«на телефоне ▾» → «Скачать всё» шлёт команду; статус в «Где лежит»", async ({ page }) => {
   await page.goto(BERSERK);
-  await expect(page.getByRole("img", { name: "Телефон: главы 360–374" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "Телефон · скачано гл. 360–374" })).toBeVisible();
   await page.getByLabel("Куда скачать").selectOption({ label: "на телефоне" });
   // «Недостающее» — относительно телефона: у него только 360–374.
   await expect(page.getByRole("button", { name: /Недостающее · 359 гл\./ })).toBeVisible();

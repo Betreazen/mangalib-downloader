@@ -1,7 +1,7 @@
 // Читалка (UI-SPEC § 5, D27; макеты Reader/ReaderClean). Всегда тёмная.
 import clsx from "clsx";
 import { ArrowLeft, Bookmark, Maximize, Search } from "lucide-react";
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { toast } from "sonner";
 import { useLocation, useSearch } from "wouter";
 import { byVolume, chapterName } from "../../lib/chapters";
@@ -19,7 +19,21 @@ export function Reader() {
   const [, navigate] = useLocation();
   const close = () => navigate(`/title?dir=${encodeURIComponent(dir)}`);
   const chrome = useChrome();
-  const [end, setEnd] = useState(false);
+  // Карточка «Конец главы»: для какой главы открыта и на какой странице.
+  // Видна, только пока это та же глава и страница не ушла назад, — любая
+  // смена главы (кнопка, `]`, список) и листание/скролл назад её закрывают.
+  const [end, setEnd] = useState<{ dir: string; page: number } | null>(null);
+  // Глава, где карточку закрыли Esc: второй раз для неё не показываем.
+  const stayed = useRef<string | null>(null);
+  const dirKey = r.chapter?.dir ?? "";
+  const showEnd = !!end && end.dir === dirKey && r.page >= end.page;
+  const openEnd = () => {
+    if (stayed.current !== dirKey) setEnd({ dir: dirKey, page: r.page });
+  };
+  const stay = () => {
+    stayed.current = dirKey;
+    setEnd(null);
+  };
   const [help, setHelp] = useState(false);
   const [scale, setScale] = useState(1);
   const zoom: Zoom = r.prefs.zoom ?? "height";
@@ -33,7 +47,9 @@ export function Reader() {
     if (!r.list.length) return;
     if (r.page < r.list.length - 1) return r.setPage(r.page + 1);
     r.markRead();
-    setEnd(true);
+    // После Esc «вперёд» на последней странице сразу ведёт в следующую главу.
+    if (stayed.current === dirKey) r.goChapter(r.idx + 1);
+    else openEnd();
   };
   const prev = () => {
     if (!r.list.length) return;
@@ -41,7 +57,7 @@ export function Reader() {
     r.goChapter(r.idx - 1, true);
   };
   const toNext = () => {
-    setEnd(false);
+    setEnd(null);
     if (!r.goChapter(r.idx + 1)) close();
   };
 
@@ -52,7 +68,7 @@ export function Reader() {
       const fwd = rtl ? "ArrowLeft" : "ArrowRight";
       const back = rtl ? "ArrowRight" : "ArrowLeft";
       if (e.key === "Escape") {
-        if (end) setEnd(false);
+        if (showEnd) stay();
         else if (help) setHelp(false);
         else if (!document.fullscreenElement) close();
       } else if (!r.scroll && (e.key === fwd || e.key === " ")) {
@@ -68,12 +84,22 @@ export function Reader() {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  // Автопереход к следующей главе через 3 с (Esc — остаться).
+  // Карточку скрыла смена главы или листание назад — забываем её, чтобы при
+  // возврате в ту главу она не всплыла снова.
   useEffect(() => {
-    if (!end || !r.chapters[r.idx + 1]) return;
-    const t = setTimeout(toNext, NEXT_MS);
+    if (end && !showEnd) setEnd(null);
+  }, [end, showEnd]);
+
+  // Автопереход к следующей главе через 3 с (Esc — остаться). Таймер зависит
+  // только от видимости карточки: раньше эффект без зависимостей перезапускал
+  // его на каждом рендере (синк, мышь, скрытие панелей), и 3 с не истекали.
+  const autoNext = useEffectEvent(() => toNext());
+  const hasNext = !!r.chapters[r.idx + 1];
+  useEffect(() => {
+    if (!showEnd || !hasNext) return;
+    const t = setTimeout(autoNext, NEXT_MS);
     return () => clearTimeout(t);
-  });
+  }, [showEnd, hasNext]);
 
   // Ctrl + колесо — масштаб.
   const onWheel = (e: React.WheelEvent) => {
@@ -90,7 +116,7 @@ export function Reader() {
       </div>
 
       {r.scroll ? (
-        <ScrollView r={r} scale={scale} onToggle={chrome.toggle} onEnd={toNext} onBottom={() => setEnd(true)} />
+        <ScrollView r={r} scale={scale} onToggle={chrome.toggle} onEnd={toNext} onBottom={openEnd} />
       ) : (
         <PageView r={r} zoom={zoom} scale={scale} rtl={rtl} chrome={chrome.shown} onNext={next} onPrev={prev} onToggle={chrome.toggle} />
       )}
@@ -112,7 +138,7 @@ export function Reader() {
       {r.pages.isPending && <p className="absolute inset-0 m-auto h-fit w-fit text-[#9096a8]">Загружаю…</p>}
       {r.pages.isError && <Fail text={String(r.pages.error)} onClose={close} />}
       {r.pages.data && r.list.length === 0 && <p className="absolute inset-0 m-auto h-fit w-fit text-[#9096a8]">В главе нет страниц.</p>}
-      {end && <EndCard r={r} onRead={toNext} onTitle={close} onStay={() => setEnd(false)} />}
+      {showEnd && <EndCard r={r} onRead={toNext} onTitle={close} onStay={stay} onBack={() => setEnd(null)} />}
       {help && <Help onClose={() => setHelp(false)} />}
     </div>
   );
@@ -426,10 +452,11 @@ function Chapters({ r, onHover }: { r: ReaderModel; onHover: (o: boolean) => voi
 }
 
 
-function EndCard({ r, onRead, onTitle, onStay }: { r: ReaderModel; onRead: () => void; onTitle: () => void; onStay: () => void }) {
+function EndCard({ r, onRead, onTitle, onStay, onBack }: { r: ReaderModel; onRead: () => void; onTitle: () => void; onStay: () => void; onBack: () => void }) {
   const next = r.chapters[r.idx + 1];
   return (
-    <div role="dialog" aria-label="Конец главы" className="absolute inset-0 z-40 flex items-center justify-center bg-black/60" onClick={onStay}>
+    // Колесо вверх над карточкой — «скролл назад»: закрыть (ленту она перекрывает).
+    <div role="dialog" aria-label="Конец главы" className="absolute inset-0 z-40 flex items-center justify-center bg-black/60" onClick={onStay} onWheel={(e) => e.deltaY < 0 && onBack()}>
       <div className="flex w-[420px] flex-col gap-4 border-2 border-[#e9eaf0] bg-[#171922] p-6 shadow-[6px_6px_0_var(--accent-2)]" onClick={(e) => e.stopPropagation()}>
         <span className="eyebrow">Конец главы</span>
         {next ? (
