@@ -777,6 +777,9 @@ fn login_row_shape_matches_frontend() {
         assert_eq!(back.checked_at, 5);
     }
     // Строка на каждый сайт реестра; сайтам без входа — not_needed сразу.
+    // Конфиг — во временной папке, чтобы не читать login_state.json пользователя.
+    let tmp = tempfile::tempdir().unwrap().keep();
+    mangadl_core::tokens::set_config_dir(tmp);
     let all = login_states();
     assert_eq!(all.len(), mangadl_core::registry::source_meta().len());
     for r in all
