@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "../../components/Button";
 import { Chip } from "../../components/Chip";
+import { Cover } from "../../components/Cover";
 import { useDevices, useInventoryTitle } from "../../ipc/queries";
 import type { ChapterInfo, SourceMatch } from "../../ipc/types";
 import { branches, byVolume, inRange, keyOf, missing, parseRange, visibleChapters } from "../../lib/chapters";
@@ -32,6 +33,8 @@ export function More({ m }: { m: TitleModel }) {
   const ids = picked?.key === scope ? picked.ids : new Set(missing(list, m.localKeys).filter((c) => !c.paid).map((c) => c.chapter_id));
   const set = (next: Set<string>) => setPicked({ key: scope, ids: next });
   const chosen = list.filter((c) => ids.has(c.chapter_id));
+  // Выбранные, что уже лежат на этом ПК (возможно, с другого источника).
+  const replace = chosen.filter((c) => m.localKeys.has(keyOf(c)));
   const brs = branches(chapters.data ?? []);
   // «~M МБ» (Q-S2-6): средний размер уже скачанных глав тайтла × выбранные.
   const sized = (m.local?.chapters ?? []).filter((c) => c.bytes > 0);
@@ -109,6 +112,15 @@ export function More({ m }: { m: TitleModel }) {
         </span>
         <span className="flex items-center gap-2.5">
           <DevicePicker m={m} value={target} onChange={setTarget} />
+          {/* D65 п.7: те же (том, номер) уже лежат с другого источника — заменить. */}
+          {target === HERE && src && replace.length > 0 && (
+            <Button
+              title={`Заменит ${replace.length} гл. на этом ПК версией с этого источника`}
+              onClick={() => enqueue(src.result.source_id, src.result.manga_id, chosen, true)}
+            >
+              Перекачать с {sourceName(src.result.source_id)} · {chosen.length} гл.
+            </Button>
+          )}
           <Button
             variant="primary"
             disabled={!src || chosen.length === 0}
@@ -131,6 +143,9 @@ function SourceCard({ s, best, on, error, onPick }: { s: SourceMatch; best?: Sou
   const n = s.chapters_count;
   const off = n === 0;
   const diff = best?.chapters_count != null && n != null ? n - best.chapters_count : null;
+  // D65 п.7: склейка поиска идёт по названию — название с сайта и обложка
+  // показывают, тот ли это тайтл (у тёзки другие оригинал и обложка).
+  const names = [...new Set([s.result.title, ...s.result.alt_titles])].filter(Boolean).slice(0, 3).join(" · ");
   return (
     <button
       type="button"
@@ -139,16 +154,22 @@ function SourceCard({ s, best, on, error, onPick }: { s: SourceMatch; best?: Sou
       disabled={off}
       onClick={() => onPick(s.result.source_id)}
       className={clsx(
-        "grid w-full cursor-pointer grid-cols-[18px_minmax(0,1fr)_auto] items-center gap-2.5 border-2 px-3 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-55",
+        "grid w-full cursor-pointer grid-cols-[18px_30px_minmax(0,1fr)_auto] items-center gap-2.5 border-2 px-3 py-2.5 text-left disabled:cursor-not-allowed disabled:opacity-55",
         on ? "border-rule bg-panel shadow-[3px_3px_0_var(--accent)]" : "border-rule-soft [@media(hover:hover)]:enabled:hover:border-dim",
       )}
     >
       <span aria-hidden="true" className={clsx("h-3 w-3 border-2 border-rule", on && "bg-accent")} />
+      <Cover title={s.result.title} src={s.result.cover} label={0} thin className="w-[30px]" />
       <span className="min-w-0">
         <b className="block truncate">{sourceName(s.result.source_id)}</b>
         <span className="num text-[11px] text-dim">
           {n == null ? "уточняю…" : off ? `0 гл.${error ? ` · ${error.toLowerCase()}` : ""}` : `${n} ${s === best ? "уник. гл." : "гл."}`}
         </span>
+        {names && (
+          <span className="block truncate text-[11px] text-fg-2" title={names}>
+            {names}
+          </span>
+        )}
       </span>
       {s === best ? <Chip tone="ok">лучший</Chip> : error && AUTH.test(error) ? <Chip tone="lock">нужен вход</Chip> : off ? <Chip>—</Chip> : diff != null && diff < 0 ? <Chip>{diff}</Chip> : null}
     </button>
@@ -191,32 +212,37 @@ function ChapterList({ m, chapters, ids, onToggle }: { m: TitleModel; chapters: 
     return null;
   };
 
+  // Список тянется на всю высоту колонки (её задаёт столбец источников), но
+  // не меньше 430px; absolute-прокрутка не влияет на высоту строки сетки —
+  // скроллится список, а не страница.
   return (
-    <div ref={parent} className="max-h-[430px] overflow-y-auto">
-      <div className="relative" style={{ height: v.getTotalSize() }}>
-        {v.getVirtualItems().map((it) => {
-          const r = rows[it.index]!;
-          const style = { transform: `translateY(${it.start}px)` };
-          if (r.kind === "vol")
+    <div className="relative min-h-[430px] flex-1">
+      <div ref={parent} className="absolute inset-0 overflow-y-auto">
+        <div className="relative" style={{ height: v.getTotalSize() }}>
+          {v.getVirtualItems().map((it) => {
+            const r = rows[it.index]!;
+            const style = { transform: `translateY(${it.start}px)` };
+            if (r.kind === "vol")
+              return (
+                <div key={it.key} style={style} className="eyebrow absolute inset-x-0 top-0 border-b border-rule-soft bg-bg-deep px-3 pt-2.5 pb-1.5">
+                  {r.volume ? `Том ${r.volume}` : "Без тома"}
+                </div>
+              );
+            const c = r.c;
             return (
-              <div key={it.key} style={style} className="eyebrow absolute inset-x-0 top-0 border-b border-rule-soft bg-bg-deep px-3 pt-2.5 pb-1.5">
-                {r.volume ? `Том ${r.volume}` : "Без тома"}
-              </div>
+              <label
+                key={it.key}
+                style={style}
+                className={clsx("absolute inset-x-0 top-0 grid grid-cols-[20px_70px_minmax(0,1fr)_auto] items-center gap-3 border-b border-rule-soft px-3 py-2 text-[13px]", c.paid ? "cursor-not-allowed opacity-70" : "cursor-pointer")}
+              >
+                <input type="checkbox" checked={ids.has(c.chapter_id)} disabled={c.paid} onChange={() => onToggle(c)} aria-label={`Глава ${c.number}`} className="h-4 w-4 accent-[var(--accent)]" />
+                <span className="num">гл. {c.number}</span>
+                <span className="truncate text-fg-2">{c.name || "Без имени"}</span>
+                {status(c)}
+              </label>
             );
-          const c = r.c;
-          return (
-            <label
-              key={it.key}
-              style={style}
-              className={clsx("absolute inset-x-0 top-0 grid grid-cols-[20px_70px_minmax(0,1fr)_auto] items-center gap-3 border-b border-rule-soft px-3 py-2 text-[13px]", c.paid ? "cursor-not-allowed opacity-70" : "cursor-pointer")}
-            >
-              <input type="checkbox" checked={ids.has(c.chapter_id)} disabled={c.paid} onChange={() => onToggle(c)} aria-label={`Глава ${c.number}`} className="h-4 w-4 accent-[var(--accent)]" />
-              <span className="num">гл. {c.number}</span>
-              <span className="truncate text-fg-2">{c.name || "Без имени"}</span>
-              {status(c)}
-            </label>
-          );
-        })}
+          })}
+        </div>
       </div>
     </div>
   );

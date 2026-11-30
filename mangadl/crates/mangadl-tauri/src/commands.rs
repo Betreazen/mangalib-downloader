@@ -364,6 +364,22 @@ pub async fn library_title(
     .map_err(|e| e.to_string())?
 }
 
+/// «Удалить с этого ПК» (D65 п.3): папка тайтла целиком, строго внутри
+/// `Library/` и не во время его скачки (service::delete_title). Состояние
+/// аккаунта (прогресс, закладки) не трогаем — тайтл останется в «Не на этом
+/// ПК»; инвентарь пересчитывается полным сканом, пропавший тайтл — tombstone.
+#[tauri::command]
+pub async fn library_delete_title(output_root: String, dir: String) -> Result<(), String> {
+    tracing::debug!(ipc = "library_delete_title", dir, "IPC-команда");
+    let lib = Library::new(&output_root);
+    tauri::async_runtime::spawn_blocking(move || service::delete_title(&lib, &dir))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
+    crate::devices::publish_soon(&output_root, None);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn reader_pages(
     output_root: String,

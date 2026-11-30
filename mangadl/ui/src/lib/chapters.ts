@@ -81,3 +81,17 @@ export function byVolume(chapters: ChapterInfo[]): { volume: string; chapters: C
 
 /** Имя главы из имени папки: «Том 42 Глава 374 Пламя у ног» → «Пламя у ног». */
 export const chapterName = (dir: string) => dir.replace(/^(Том\s+\S+\s+)?Глава\s+\S+\s*[-–—:.]?\s*/i, "") || "Без имени";
+
+/**
+ * Сколько глав этого ПК с какого источника (D65 п.7): по `chapter_sources`
+ * manga.json, только главы, что лежат на диске; "" — источник не записан (v2).
+ * Самый частый — первым.
+ */
+export function chapterSources(chapters: { key: string }[], sources: Record<string, string>): [string, number][] {
+  const n = new Map<string, number>();
+  for (const c of chapters) {
+    const s = sources[c.key] ?? "";
+    n.set(s, (n.get(s) ?? 0) + 1);
+  }
+  return [...n].sort((a, b) => b[1] - a[1]);
+}

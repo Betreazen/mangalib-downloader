@@ -71,6 +71,19 @@ describe("очередь загрузок", () => {
     expect(m.seenOpts).toEqual([false, true]);
   });
 
+  it("перекачка (overwrite) выключает skip-existing только своей задаче", async () => {
+    const seen: boolean[] = [];
+    const d = createDownloads({
+      download: async (t, opts) => (seen.push(opts.skip_existing), report(t.title)),
+      cancel: async () => null,
+      opts: () => ({ make_cbz_files: false, skip_existing: true }),
+    });
+    d.enqueue([{ ...task("A"), overwrite: true }, task("B")]);
+    await tick();
+    await tick();
+    expect(seen).toEqual([false, true]);
+  });
+
   it("пауза не прерывает текущую, но держит следующую", async () => {
     const m = manualRunner();
     const d = createDownloads(m.runner);

@@ -1,10 +1,10 @@
 // Тайтл (UI-SPEC § 5, D29; макеты Title/TitleMore): главная кнопка «Скачать
 // всё» с лучшего источника, тонкая настройка спрятана в «Точнее».
 import { ChevronDown } from "lucide-react";
-import { Popover } from "radix-ui";
+import { Dialog, Popover } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { downloads } from "../../app/runtime";
 import { Button } from "../../components/Button";
 import { Chip } from "../../components/Chip";
@@ -12,11 +12,11 @@ import { Cover } from "../../components/Cover";
 import { InventoryStrip, toRanges } from "../../components/InventoryStrip";
 import { Switch } from "../../components/Switch";
 import { call } from "../../ipc/api";
-import { useDevices, useInventoryTitle, useOutputRoot } from "../../ipc/queries";
+import { useAuth, useDevices, useInventoryTitle, useOutputRoot } from "../../ipc/queries";
 import { queryClient } from "../../app/runtime";
 import type { ChapterInfo, Select, TitleState } from "../../ipc/types";
 import { canonKey } from "../../lib/remote";
-import { missing, visibleChapters } from "../../lib/chapters";
+import { chapterSources, missing, visibleChapters } from "../../lib/chapters";
 import { plural } from "../../lib/format";
 import { useUi } from "../../state/ui";
 import { More } from "./More";
@@ -29,11 +29,11 @@ const byNumber = (a: ChapterInfo, b: ChapterInfo) => Number(a.number) - Number(b
 export function useEnqueue(m: TitleModel) {
   const root = useOutputRoot();
   const setUi = useUi((s) => s.set);
-  return (sourceId: string, mangaId: string, chapters: ChapterInfo[]) => {
+  return (sourceId: string, mangaId: string, chapters: ChapterInfo[], overwrite = false) => {
     const ok = chapters.filter((c) => !c.paid).sort(byNumber);
     if (ok.length === 0) return toast("Нечего скачивать");
     downloads.enqueue([
-      { outputRoot: root, title: m.name, sourceId, mangaId, cover: m.cover || null, chapters: ok, adult: m.adultTitle || null },
+      { outputRoot: root, title: m.name, sourceId, mangaId, cover: m.cover || null, chapters: ok, adult: m.adultTitle || null, overwrite },
     ]);
     setUi({ downloads: true });
   };
@@ -97,6 +97,7 @@ function Compact({ m, onClose }: { m: TitleModel; onClose: () => void }) {
         <span className="num text-[12px] text-dim">
           {m.sources.length} источников{here > 0 && ` · на этом ПК ${here}${total ? ` из ${total}` : ""}`}
         </span>
+        <LocalSources m={m} />
       </div>
       <Button aria-expanded onClick={onClose}>
         Точнее <ChevronDown size={14} aria-hidden="true" className="rotate-180" />
@@ -239,7 +240,76 @@ function Reading({ m }: { m: TitleModel }) {
       )}
       <Switch checked={tracked} onChange={(v) => void setTracked(v)} label="Отслеживать новые главы" />
       {tracked && <AutodlSwitch m={m} />}
+      <DeleteTitle m={m} />
     </div>
+  );
+}
+
+/**
+ * «Удалить с этого ПК…» (D65 п.3): папка тайтла с диска. После входа прогресс
+ * и закладки живут в аккаунте и остаются; без входа они в state.json папки.
+ */
+function DeleteTitle({ m }: { m: TitleModel }) {
+  const root = useOutputRoot();
+  const signedIn = useAuth().data?.signed_in ?? false;
+  const [, navigate] = useLocation();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const chapters = m.local?.chapters ?? [];
+  const mb = Math.round(chapters.reduce((s, c) => s + c.bytes, 0) / 1_048_576);
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await call("library_delete_title", { outputRoot: root, dir: m.dir! });
+      setOpen(false);
+      toast(`«${m.name}» удалён с этого ПК`);
+      for (const k of ["library", "s4"]) void queryClient.invalidateQueries({ queryKey: [k] });
+      navigate("/mine");
+    } catch (e) {
+      toast.error(String(e)); // в т.ч. «Тайтл сейчас скачивается…»
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger asChild>
+        <Button variant="danger" size="sm" className="ml-auto mob:ml-0">
+          Удалить с этого ПК…
+        </Button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55" />
+        <Dialog.Content className="fixed top-1/3 left-1/2 z-50 flex w-[440px] -translate-x-1/2 flex-col gap-4 border-2 border-rule bg-panel p-6 shadow-[6px_6px_0_var(--crit)] mob:w-[calc(100%-32px)]">
+          <Dialog.Title className="font-display m-0 text-[22px] font-normal">
+            Удалить {plural(chapters.length, ["главу", "главы", "глав"])}{mb > 0 && ` (~${mb} МБ)`} с диска?
+          </Dialog.Title>
+          <Dialog.Description className="m-0 text-fg-2">
+            «{m.name}» пропадёт с этого ПК.{" "}
+            {signedIn ? "Прогресс и закладки останутся в аккаунте." : "Без входа прогресс и закладки хранятся в папке тайтла — они удалятся вместе с ней."}
+          </Dialog.Description>
+          <div className="flex justify-end gap-2.5">
+            <Dialog.Close asChild>
+              <Button>Отмена</Button>
+            </Dialog.Close>
+            <Button variant="danger" disabled={busy} onClick={() => void remove()}>
+              {busy ? "Удаляю…" : "Удалить"}
+            </Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+/** «MangaLib: 113 · Senkuro: 11» — с каких источников главы на этом ПК (D65 п.7). */
+function LocalSources({ m }: { m: TitleModel }) {
+  const by = chapterSources(m.local?.chapters ?? [], m.local?.meta?.chapter_sources ?? {});
+  if (by.length < 2) return null;
+  return (
+    <span className="num text-[12px] text-fg-2" aria-label="Источники глав на этом ПК">
+      {by.map(([id, n]) => `${id ? sourceName(id) : "неизвестно"}: ${n}`).join(" · ")}
+    </span>
   );
 }
 
@@ -321,6 +391,7 @@ function Where({ m }: { m: TitleModel }) {
         <span className="num text-[12px] text-dim">шкала: главы 1 → {total}</span>
       </div>
       {here.length > 0 && <InventoryStrip device="Этот ПК" ranges={here} total={total} thisDevice />}
+      <LocalSources m={m} />
       {others.map((e) => (
         <InventoryStrip key={e.device_id} device={devices.data?.find((d) => d.id === e.device_id)?.name ?? "Устройство"} ranges={e.segments} total={total} thisDevice={false} />
       ))}

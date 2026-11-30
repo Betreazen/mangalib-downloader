@@ -94,3 +94,50 @@ test("правило «Только выбранные» показывает г
   const sw = page.getByRole("switch", { name: "Качать новые на этом устройстве" });
   await expect(sw).toBeVisible();
 });
+
+test("D65: «Удалить с этого ПК…» → подтверждение → удалено, возврат в «Моё»", async ({ page }) => {
+  await page.goto(BERSERK);
+  await page.getByRole("button", { name: "Удалить с этого ПК…" }).click();
+  const dlg = page.getByRole("dialog", { name: /Удалить 372 главы \(~\d+ МБ\) с диска\?/ });
+  await expect(dlg.getByText("Прогресс и закладки останутся в аккаунте.")).toBeVisible();
+  await dlg.getByRole("button", { name: "Удалить", exact: true }).click();
+  await expect(page.getByText("«Берсерк» удалён с этого ПК")).toBeVisible();
+  await expect(page).toHaveURL(/#\/mine$/);
+  // Тайтл остался в аккаунте: плитка «Не на этом ПК» ведёт по uid.
+  await page.getByRole("tab", { name: /Не на этом ПК/ }).click();
+  await expect(page.locator('a[href*="/title?uid="]', { hasText: "Берсерк" }).first()).toBeVisible();
+});
+
+test("D65: «Отмена» в диалоге удаления ничего не удаляет", async ({ page }) => {
+  await page.goto(BERSERK);
+  await page.getByRole("button", { name: "Удалить с этого ПК…" }).click();
+  await page.getByRole("button", { name: "Отмена" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("img", { name: /Этот ПК: главы 1–372/ })).toBeVisible();
+});
+
+test("D65: карточка источника показывает название с сайта; «Перекачать» ставит в очередь", async ({ page }) => {
+  await page.goto(BERSERK + "&more=1");
+  await expect(page.getByRole("radio", { name: /MangaLib.*Berserk · ベルセルク/ })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Глава 374" })).toBeVisible();
+  // По умолчанию выбраны нескачанные — заменять нечего, кнопки нет.
+  await expect(page.getByRole("button", { name: /Перекачать/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Все", exact: true }).click();
+  await page.getByRole("button", { name: /Перекачать с ReManga · \d+ гл\./ }).click();
+  await expect(page.getByRole("dialog", { name: "Загрузки" }).getByText("Берсерк").first()).toBeVisible();
+});
+
+for (const width of [1280, 900]) {
+  test(`Точнее: список глав тянется на всю колонку, прокрутка внутри (${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 820 });
+    await page.goto(BERSERK + "&more=1");
+    await expect(page.getByRole("checkbox", { name: "Глава 374" })).toBeVisible();
+    const col = page.getByRole("region", { name: "Главы" });
+    const list = col.locator(".overflow-y-auto");
+    const c = (await col.boundingBox())!;
+    const l = (await list.boundingBox())!;
+    expect(c.y + c.height - (l.y + l.height)).toBeLessThanOrEqual(4); // без пустоты внизу
+    expect(l.height).toBeGreaterThanOrEqual(430);
+    expect(await list.evaluate((e) => e.scrollHeight > e.clientHeight)).toBe(true);
+  });
+}

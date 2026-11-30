@@ -379,6 +379,82 @@ async fn force_redownload_clears_stale_pages() {
 }
 
 #[tokio::test]
+async fn overwrite_keeps_old_chapter_until_new_one_is_complete() {
+    // D65 п.7 «Перекачать с этого источника»: провал перекачки не трогает
+    // старую главу; удачная — заменяет её и запоминает новый источник.
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
+    let force = JobOpts {
+        skip_existing: false,
+        ..Default::default()
+    };
+    let r1 = download_chapters(
+        &src(&server, "senkuro"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r1.chapters_done, 1, "{:?}", r1.errors);
+    let dir = tmp.path().join("Library/T/Том 1 Глава 1");
+    std::fs::write(dir.join("099.jpg"), b"old").unwrap();
+
+    let bad = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&bad)
+        .await;
+    let r2 = download_chapters(
+        &src(&bad, "mangalib"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &force,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r2.chapters_failed, 1);
+    assert!(dir.join("099.jpg").exists(), "старая глава цела");
+    assert_eq!(
+        library.read_meta("T").unwrap().chapter_sources["1-1"],
+        "senkuro"
+    );
+
+    let r3 = download_chapters(
+        &src(&server, "mangalib"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &force,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r3.chapters_done, 1, "{:?}", r3.errors);
+    assert!(dir.join("001.jpg").exists() && !dir.join("099.jpg").exists());
+    assert_eq!(
+        library.read_meta("T").unwrap().chapter_sources["1-1"],
+        "mangalib"
+    );
+    let left: Vec<_> = std::fs::read_dir(tmp.path().join("Library/T"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains('~'))
+        .collect();
+    assert!(left.is_empty(), "временные папки убраны: {left:?}");
+}
+
+#[tokio::test]
 async fn number_format_drift_is_same_chapter() {
     // Один сайт отдаёт номер «10», другой — «10.0»: это одна глава
     // (канон-ключ), а не дубль-папка и не вечная «новая» в трекере.
