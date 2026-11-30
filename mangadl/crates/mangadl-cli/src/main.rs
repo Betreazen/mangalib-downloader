@@ -181,6 +181,25 @@ async fn cmd_record(source_id: &str, query: &str) -> i32 {
 /// Проверка входов: значения токенов не печатаем — только состояние.
 async fn cmd_login_check(path: Option<&std::path::Path>) {
     let toks = path.map_or_else(tokens::load_tokens, tokens::load_tokens_from);
+    // Сервер ротирует сессию (ReadManga: remember-me) — обновлённый jar пишем
+    // обратно в тот же файл, иначе проверка сожгла бы вход.
+    let file = path.map(std::path::Path::to_path_buf);
+    mangadl_core::session_jar::set_rotation_sink(move |id, prev, next| {
+        let stored = file
+            .as_deref()
+            .map_or_else(tokens::load_tokens, tokens::load_tokens_from);
+        if stored.get(id).map(|t| t.trim()) != Some(prev.trim()) {
+            return;
+        }
+        let saved = match &file {
+            Some(p) => tokens::save_token_to(p, id, next),
+            None => tokens::save_token(id, next),
+        };
+        match saved {
+            Ok(()) => eprintln!("{id}: сервер обновил куки сессии — сохранено"),
+            Err(e) => eprintln!("{id}: не сохранить обновлённые куки: {e}"),
+        }
+    });
     for m in registry::source_meta() {
         let st = mangadl_core::login::check_login(m.id, toks.get(m.id).map(String::as_str)).await;
         println!("{:<12} {st:?}", m.id);

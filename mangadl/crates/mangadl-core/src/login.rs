@@ -8,7 +8,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::config;
-use crate::sources::{base_client, base_client_accept, comx, liblib, readmanga, HTML_ACCEPT};
+use crate::sources::{
+    base_client, base_client_accept, comx, liblib, readmanga, session_client, HTML_ACCEPT,
+};
 
 /// Состояние входа на сайт.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -195,16 +197,49 @@ pub async fn check_comx(base: &str, token: &str) -> LoginState {
     }
 }
 
+/// Как [`check_login`], но ещё отдаёт токен, если сервер его обновил за время
+/// проверки (ротация сессии ReadManga через `Set-Cookie`). Кто сохраняет
+/// пойманный токен сам (окно входа), должен сохранить именно этот — старый уже
+/// сожжён.
+pub async fn check_login_fresh(
+    source_id: &str,
+    token: Option<&str>,
+) -> (LoginState, Option<String>) {
+    match token.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) if source_id == readmanga::ID => {
+            let (state, now) = check_readmanga_fresh(readmanga::BASE_URL, t).await;
+            (state, Some(now).filter(|n| n != t))
+        }
+        _ => (check_login(source_id, token).await, None),
+    }
+}
+
 /// ReadManga (GroupLE): у гостя в шапке ссылка «Вход» `href='/internal/auth'`.
 /// Домен ротируется (сейчас `a.zazaza.me`, см. `readmanga::BASE_URL`), а reqwest снимает
 /// Cookie при переходе на чужой хост — поэтому сначала узнаём зеркало без
 /// куки и только потом идём на него с сессией.
 pub async fn check_readmanga(base: &str, token: &str) -> LoginState {
+    check_readmanga_fresh(base, token).await.0
+}
+
+/// [`check_readmanga`] + токен после проверки. Куки идут через общий jar
+/// (`session_jar`): ответный `Set-Cookie` (ротация `remember_me`/`JSESSIONID`)
+/// попадает в jar и в приёмник ротации, повтор сожжённого значения исключён.
+pub async fn check_readmanga_fresh(base: &str, token: &str) -> (LoginState, String) {
     let origin = match mirror_origin(base).await {
         Ok(o) => o,
-        Err(e) => return net_err(e),
+        Err(e) => return (net_err(e), token.to_string()),
     };
-    let client = base_client_accept(config::USER_AGENT, Some(token), HTML_ACCEPT);
+    let jar = crate::session_jar::SessionJar::shared(readmanga::ID, token, &origin);
+    let client = match &jar {
+        // remember-me шлём всегда: обновлённый токен вернём вызывающему.
+        Some(j) => session_client(j.clone(), config::USER_AGENT, HTML_ACCEPT, true),
+        None => base_client_accept(config::USER_AGENT, Some(token), HTML_ACCEPT),
+    };
+    let now_token = || {
+        jar.as_ref()
+            .map_or_else(|| token.to_string(), |j| j.token())
+    };
     let resp = match client
         .get(format!("{origin}/"))
         .header("referer", format!("{origin}/"))
@@ -213,18 +248,28 @@ pub async fn check_readmanga(base: &str, token: &str) -> LoginState {
         .await
     {
         Ok(r) => r,
-        Err(e) => return net_err(e),
+        Err(e) => return (net_err(e), now_token()),
     };
     let status = resp.status().as_u16();
+    let final_url = resp.url().to_string();
     let html = resp.text().await.unwrap_or_default();
-    if status != 200 || !html.contains("</html>") || html.contains("ddos-guard") {
-        return unknown(format!("сайт ответил HTTP {status} без страницы"));
-    }
-    if html.contains("href='/internal/auth'") || html.contains("href=\"/internal/auth\"") {
+    let guest = html.contains("href='/internal/auth'") || html.contains("href=\"/internal/auth\"");
+    tracing::debug!(
+        status,
+        url = %final_url,
+        guest_marker = guest,
+        ddos_guard = html.contains("ddos-guard"),
+        bytes = html.len(),
+        "проверка входа readmanga"
+    );
+    let state = if status != 200 || !html.contains("</html>") || html.contains("ddos-guard") {
+        unknown(format!("сайт ответил HTTP {status} без страницы"))
+    } else if guest {
         LoginState::Expired
     } else {
         LoginState::Valid { account: None }
-    }
+    };
+    (state, now_token())
 }
 
 /// Origin, на который сайт уводит редиректом (или сам `base`).
@@ -442,6 +487,67 @@ mod tests {
         assert_eq!(
             check_readmanga(&base.uri(), "Cookie: JSESSIONID=old").await,
             LoginState::Expired
+        );
+    }
+
+    /// Зеркало с Spring persistent remember-me: каждый вход по `remember_me`
+    /// выдаёт новое значение (и новую `JSESSIONID`), повтор старого — гость.
+    struct RotatingMirror {
+        valid: std::sync::Mutex<String>,
+        n: std::sync::atomic::AtomicUsize,
+    }
+
+    impl wiremock::Respond for RotatingMirror {
+        fn respond(&self, req: &wiremock::Request) -> ResponseTemplate {
+            let cookie = req
+                .headers
+                .get("cookie")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default()
+                .to_string();
+            let mut valid = self.valid.lock().unwrap();
+            if !cookie
+                .split("; ")
+                .any(|kv| kv == format!("remember_me={valid}"))
+            {
+                return ResponseTemplate::new(200)
+                    .set_body_string("<html><a href='/internal/auth'>Вход</a></html>");
+            }
+            let n = self.n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 2;
+            *valid = format!("r{n}");
+            ResponseTemplate::new(200)
+                .append_header(
+                    "set-cookie",
+                    format!("remember_me=r{n}; Max-Age=2592000; Path=/; HttpOnly").as_str(),
+                )
+                .append_header("set-cookie", format!("JSESSIONID=s{n}; Path=/").as_str())
+                .set_body_string("<html><a href='/user/1'>профиль</a></html>")
+        }
+    }
+
+    #[tokio::test]
+    async fn readmanga_rotated_remember_me_survives_repeated_checks() {
+        let mirror = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/"))
+            .respond_with(RotatingMirror {
+                valid: std::sync::Mutex::new("r1".into()),
+                n: Default::default(),
+            })
+            .mount(&mirror)
+            .await;
+        let first = "Cookie: JSESSIONID=s1; remember_me=r1; __ddg1_=d";
+        let (st, t1) = check_readmanga_fresh(&mirror.uri(), first).await;
+        assert_eq!(st, LoginState::Valid { account: None });
+        assert_eq!(t1, "Cookie: JSESSIONID=s2; remember_me=r2; __ddg1_=d");
+        // Второй раз с обновлённым jar — снова вход (а не «гость» от повтора r1).
+        let (st, t2) = check_readmanga_fresh(&mirror.uri(), &t1).await;
+        assert_eq!(st, LoginState::Valid { account: None });
+        assert!(t2.contains("remember_me=r3"), "{t2}");
+        // Даже снимок токена до ротации не повторяет сожжённое r1.
+        assert_eq!(
+            check_readmanga(&mirror.uri(), first).await,
+            LoginState::Valid { account: None }
         );
     }
 
