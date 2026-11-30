@@ -1574,7 +1574,7 @@ dependencies = [
 
 [[package]]
 name = "device-sim"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "mangadl-account",
  "mangadl-core",
@@ -3687,7 +3687,7 @@ dependencies = [
 
 [[package]]
 name = "mangadl-account"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "async-trait",
  "chrono",
@@ -3706,7 +3706,7 @@ dependencies = [
 
 [[package]]
 name = "mangadl-cli"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "mangadl-account",
  "mangadl-core",
@@ -3717,7 +3717,7 @@ dependencies = [
 
 [[package]]
 name = "mangadl-core"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -3746,7 +3746,7 @@ dependencies = [
 
 [[package]]
 name = "mangadl-server"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "aes-gcm",
  "async-trait",
@@ -3777,7 +3777,7 @@ dependencies = [
 
 [[package]]
 name = "mangadl-sync"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "mangadl-core",
  "serde",
@@ -3786,7 +3786,7 @@ dependencies = [
 
 [[package]]
 name = "mangadl-tauri"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -6755,7 +6755,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-mangadl-mobile"
-version = "0.3.6"
+version = "0.3.7"
 dependencies = [
  "serde",
  "tauri",
