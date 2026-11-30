@@ -86,17 +86,14 @@ if ($Publish) {
   $version = $manifest.version
   $name = "MangaDL_${version}_x64-setup.exe"
   foreach ($f in "$OutDir/files/$name", "$OutDir/files/$name.sig") { if (-not (Test-Path $f)) { throw "нет $f — сначала сборка" } }
-  # Каталог релизов принадлежит mangadl: копия во временную папку, затем
-  # sudo install. Сначала установщик и подпись, потом манифест — чтобы
-  # latest.json не указывал на файл, которого ещё нет.
-  ssh $SshHost "mkdir -p ~/mangadl-release"
-  if ($LASTEXITCODE) { throw "ssh $SshHost не отвечает" }
-  scp "$OutDir/files/$name" "$OutDir/files/$name.sig" "$OutDir/latest.json" "${SshHost}:mangadl-release/"
+  # Каталог релизов принадлежит mangadl: копия в домашнюю папку, затем sudo
+  # install. Два подключения, не больше: на tidewill fail2ban режет серии ssh.
+  # Сначала установщик и подпись, потом манифест (через && в одной команде) —
+  # чтобы latest.json не указывал на файл, которого ещё нет.
+  scp "$OutDir/files/$name" "$OutDir/files/$name.sig" "$OutDir/latest.json" "${SshHost}:"
   if ($LASTEXITCODE) { throw "scp на $SshHost упал" }
-  ssh $SshHost "sudo install -D -o mangadl -g mangadl -m 644 -t $RemoteDir/files ~/mangadl-release/$name ~/mangadl-release/$name.sig"
-  if ($LASTEXITCODE) { throw "установщик не выложен в $RemoteDir/files" }
-  ssh $SshHost "sudo install -o mangadl -g mangadl -m 644 ~/mangadl-release/latest.json $RemoteDir/latest.json && rm -f ~/mangadl-release/$name ~/mangadl-release/$name.sig ~/mangadl-release/latest.json"
-  if ($LASTEXITCODE) { throw "latest.json не выложен" }
+  ssh $SshHost "sudo install -D -o mangadl -g mangadl -m 644 -t $RemoteDir/files ~/$name ~/$name.sig && sudo install -o mangadl -g mangadl -m 644 ~/latest.json $RemoteDir/latest.json && rm -f ~/$name ~/$name.sig ~/latest.json"
+  if ($LASTEXITCODE) { throw "выкладка в $RemoteDir не прошла (latest.json не обновлён, если упал установщик)" }
   # Проверка снаружи, как её увидят клиенты.
   $live = Invoke-RestMethod -Uri $Endpoint -Headers @{ "Cache-Control" = "no-cache" }
   if ($live.version -ne $version) { throw "сервер отдаёт latest.json = $($live.version), ждали $version" }
