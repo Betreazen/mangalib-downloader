@@ -358,23 +358,71 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
   `srv.set_now(ms)`. Пример — `crates/mangadl-server/tests/skeleton.rs`.
 - **CLI:** `mangadl-server serve | admin …`; `admin dev-session` — только при
   `MANGADL_DEV=1`, печатает токен сессии.
-- **SSE (`events.rs`, S3):** `GET /v1/events` — `hello {seq}`, `records
-  {seq, device}` (из `Event::RecordsChanged`, кроме своего устройства),
-  `resync` при отставании; heartbeat `: ping` 25 с; раз в 60 с проверка, что
-  у устройства есть живые сессии (иначе поток закрывается). В `testkit`
-  интервалы 300 мс.
-- **Трекер (`tracker/`, S3, D15/D33):** тик раз в 30 с. Цели `(source_id,
-  manga_id)` пересобираются из записей `tracked` + `title` (дедуп),
-  очередь на сайт с паузой ≥ 1 с, интервал 2 ч ± 20 %. Результат —
-  записи `kind=tracker` подписчикам через `sync::store::write_as_server`.
-  Здоровье сайтов: 3 × 403/429 → `down` 6 ч → проба → ×2 до 24 ч,
-  `NotImplemented` → `client`. `GET /v1/tracker/status`, `admin tracker`.
-  ENV `MANGADL_TRACKER=0`, `MANGADL_TRACKER_INTERVAL_MIN`, `_GAP_MS`,
-  `_BATCH`. Логика тика — `tracker::tick(&st, &make, &cfg)`, тесты и
-  симулятор (`tests/tracker_sim.rs`, 50 × 100 подписок, сутки виртуального
-  времени) зовут его с фейковыми сайтами.
-- **Деплой** — `deploy/` (README): musl в Docker, systemd на 127.0.0.1:8788,
-  блок в Caddy rustcraft-web на tidewill, домен `193-181-219-218.sslip.io`.
+- **Трекер и SSE (S3)** — отдельный раздел «Серверный трекер и SSE» ниже.
+
+### Серверный трекер и SSE — as-built (S3)
+
+Спека — `docs/superpowers/specs/2026-11-29-v3-s3-tracker-sse-design.md`
+(D15, D16, D33). Путь новой главы:
+
+```text
+records tracked+title ─► tracker::tick ─► get_chapters (1 опрос на цель)
+   ─► новые ключи ─► sync::store::write_as_server (kind=tracker, device "server")
+   ─► Event::RecordsChanged ─► GET /v1/events «records» ─► клиент: sync_soon
+   ─► синк ─► tracker_hints::take_hints ─► событие tracker://hints (S4/S2)
+```
+
+**Сервер** (`mangadl-server`):
+
+- **`tracker/`** — модуль после `sync` в `modules()`; фоновая задача
+  `start` → `tick` раз в 30 с. `targets.rs`: цели `(source_id, manga_id)`
+  и подписчики `(user, uid)` пересчитываются из записей на каждом тике
+  (дедуп без второй копии), отписка → tombstone, новый подписчик опрошенной
+  цели → базовая запись без опроса; токен — мастер (D32) → личный
+  подписчика → анонимно. `poll.rs`: очередь на сайт (пауза ≥ `gap` 1 с,
+  ≤ `batch` 30 за тик), сайты параллельно, следующий опрос через 2 ч ± 20 %,
+  первые опросы размазаны по интервалу. `schedule.rs` (чистые функции):
+  3 × 403/429 → `down` на 6 ч → проба → ×2 до 24 ч; `NotImplemented` →
+  `client`; сеть/404/AuthRequired — беда цели, сайт не трогают.
+- Запись `tracker`: scope = uid, key = source_id, value `{manga_id, count,
+  last, new[≤50], changed_at}`; пишется при первом опросе и при новых
+  главах, не на каждом опросе. Клиентский push этого kind сервер отбрасывает.
+- Таблицы: `tracker_targets` (ключи глав, next_at, fails), `tracker_sites`
+  (state, strikes, until, down_ms).
+- `GET /v1/tracker/status` → `{interval_ms, sites: {id: {state, until?,
+  last_ok_at?}}}`; `admin tracker` — таблица сайтов и целей.
+- **`events.rs`** — `GET /v1/events`: `hello {seq}`, `records {seq, device}`
+  (кроме своего устройства), `resync` при отставании broadcast; heartbeat
+  `: ping` 25 с; раз в 60 с проверка живых сессий устройства (отзыв
+  закрывает поток). В `testkit` интервалы 300 мс.
+- ENV: `MANGADL_TRACKER=0` (выкл.), `_INTERVAL_MIN`, `_GAP_MS`, `_BATCH`;
+  для E2E `_TICK_MS`, `_INTERVAL_MS`.
+
+**Клиент** (`mangadl-account`, `mangadl-tauri`):
+
+- `events::listen` — поток `/v1/events` со своим HTTP-клиентом
+  (`read_timeout` 60 с вместо общего таймаута), `Remote` на
+  `records`/`resync`/`hello` с seq впереди курсора, переподключение 1 → 30 с
+  ± 20 %, остановка на 401/426. `AccountHub::spawn_events` держит его для
+  активного аккаунта, `Remote` → `sync_soon()`.
+- `tracker_hints::take_hints` после каждого синка → `tracker://hints`
+  `[{uid, source_id, manga_id, new}]`; первая встреча записи только ставит
+  отметку `meta["tracker_seen:…"]`, подсказка выдаётся один раз.
+- `fetch_status` + `TrackerStatus::covered()` — сайты, которые проверяет
+  сервер (`ok`); клиентский таймер пропускает их через `TrackOpts.only`,
+  остальные (не опрошенные, `down`, `client`, нет связи) проверяет сам.
+- Ядро: `tracker::TrackOpts { action: Download | Notify, only }`,
+  `pending_from_hint` — новые главы по подсказке без похода на сайт.
+
+**Проверки:** `mangadl-server/tests/{tracker,events,tracker_sim}.rs`
+(симулятор: 50 × 100 подписок, сутки виртуального времени),
+`mangadl-account/tests/{events,tracker_covered}.rs`, E2E
+`tools/e2e/scenarios/tracker.mjs` (протокол) и `tracker-gui.mjs` (.exe).
+
+**Деплой** — `deploy/README.md`: musl в Docker из `git archive` проверенной
+ревизии v3, systemd на 127.0.0.1:8788, блок Caddy rustcraft-web на tidewill,
+бэкап БД прежним бинарём перед заменой, `.prev` для отката, мониторинг —
+`deploy/status.sh` (+ обёртка `mangadl-status` по узкому sudo-правилу).
 
 ### Аккаунт и синхронизация v3 — as-built (S1)
 
