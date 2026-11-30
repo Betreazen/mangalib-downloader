@@ -59,7 +59,7 @@ function SearchView({ q }: { q: string }) {
   const failed = res.data?.errors ?? [];
 
   return (
-    <div className="flex flex-col gap-5 px-9 pt-7 pb-9">
+    <div className="flex flex-col gap-5 px-9 pt-7 pb-9 mob:px-4 mob:pt-4">
       <form onSubmit={submit} role="search" className="flex items-center gap-3 border-2 border-rule bg-bg-deep px-4 shadow-[6px_6px_0_var(--accent)]">
         <SearchIcon size={22} aria-hidden="true" className="text-dim" />
         <input
@@ -68,7 +68,7 @@ function SearchView({ q }: { q: string }) {
           autoFocus={!isCoarse()}
           placeholder="Название на любом языке…"
           aria-label="Найти мангу"
-          className="font-display min-w-0 flex-1 bg-transparent py-3.5 text-[22px] text-fg outline-none placeholder:text-dim"
+          className="font-display min-w-0 flex-1 bg-transparent py-3.5 text-[22px] mob:text-[18px] text-fg outline-none placeholder:text-dim"
         />
         <span className="num text-[12px] text-dim">{text.trim() ? <kbd className="border-[1.5px] border-rule-soft px-2 py-0.5">Enter</kbd> : plural(asked, ["сайт", "сайта", "сайтов"])}</span>
       </form>
@@ -151,7 +151,7 @@ function Row({ t, first, q, ids }: { t: AggregatedTitle; first: boolean; q: stri
         href={href}
         onClick={prime}
         className={clsx(
-          "grid grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-4 border-2 p-3 text-fg no-underline [@media(hover:hover)]:hover:border-rule",
+          "grid grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-4 mob:grid-cols-[56px_minmax(0,1fr)] mob:gap-3 border-2 p-3 text-fg no-underline [@media(hover:hover)]:hover:border-rule",
           first ? "border-rule bg-panel shadow-[6px_6px_0_var(--accent-2)]" : "border-rule-soft",
         )}
       >
@@ -171,7 +171,7 @@ function Row({ t, first, q, ids }: { t: AggregatedTitle; first: boolean; q: stri
             ))}
           </span>
         </div>
-        <span className="flex flex-col items-end gap-1 text-right">
+        <span className="flex flex-col items-end gap-1 text-right mob:col-span-2 mob:flex-row mob:items-baseline mob:justify-between">
           <span className="eyebrow">лучший источник</span>
           <b className={clsx(top?.chapters_count != null ? "font-display text-[20px] font-normal" : "text-[13px] text-fg-2")}>{top?.chapters_count != null ? `${top.chapters_count} гл.` : "уточню при открытии"}</b>
           <span className={clsx("num text-[11px]", mine ? "text-ok" : "text-dim")}>{where}</span>

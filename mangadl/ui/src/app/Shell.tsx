@@ -1,5 +1,6 @@
 // Каркас окна: сайдбар + экран + палитра + панель загрузок + тосты.
 // Читалка и онбординг идут без сайдбара (UI-SPEC § 3).
+import clsx from "clsx";
 import { Tooltip } from "radix-ui";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { Toaster } from "sonner";
@@ -97,7 +98,8 @@ export function Shell() {
     <Tooltip.Provider delayDuration={300}>
       <div className="flex min-h-full">
         {!bare && <Sidebar />}
-        <main className="min-w-0 flex-1">
+        {/* Телефон: место под статус-бар и нижнюю панель вкладок (S5). */}
+        <main className={clsx("min-w-0 flex-1 mob:pt-[var(--safe-t)]", !bare && "mob:pb-[calc(var(--tabs-h)+16px)]")}>
           <Switch>
             <Route path="/" component={Main} />
             <Route path="/search" component={Search} />

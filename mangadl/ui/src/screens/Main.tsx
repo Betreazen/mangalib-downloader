@@ -31,9 +31,9 @@ export function Main() {
   const last = tracker.data?.last_run;
 
   return (
-    <div className="flex flex-col gap-[30px] px-9 pt-7 pb-9">
+    <div className="flex flex-col gap-[30px] px-9 pt-7 pb-9 mob:gap-6 mob:px-4 mob:pt-4">
       <header className="flex flex-wrap items-baseline justify-between gap-4">
-        <h1 className="font-display m-0 text-[40px] leading-none font-normal">Главная</h1>
+        <h1 className="font-display m-0 text-[40px] leading-none font-normal mob:text-[32px]">Главная</h1>
         <span className="num text-[12px] text-dim">
           {tracker.data?.running ? "трекер · проверяю…" : last ? `трекер · проверено ${ago(last * 1000)}` : "трекер · ещё не проверял"}
         </span>
@@ -95,11 +95,11 @@ function Continue({ items, pending }: { items: Item[]; pending: boolean }) {
   const read = `/read?dir=${encodeURIComponent(t.dir)}&ch=${encodeURIComponent(ch?.dir ?? "")}&p=${p.page}`;
 
   return (
-    <article className="rise flex gap-[22px] border-2 border-rule bg-panel p-[22px] shadow-[6px_6px_0_var(--accent-2)]">
-      <Cover title={t.title} src={t.cover_url} label={26} className="w-[170px]" />
+    <article className="rise flex gap-[22px] border-2 border-rule bg-panel p-[22px] shadow-[6px_6px_0_var(--accent-2)] mob:gap-4 mob:p-4">
+      <Cover title={t.title} src={t.cover_url} label={26} className="w-[170px] mob:w-[104px] mob:shrink-0" />
       <div className="flex min-w-0 flex-col gap-3">
         <span className="eyebrow">Продолжить чтение</span>
-        <h2 className="font-display m-0 text-[30px] leading-[1.05] font-normal">{t.title}</h2>
+        <h2 className="font-display m-0 text-[30px] leading-[1.05] font-normal mob:text-[22px]">{t.title}</h2>
         <span className="num text-[13px] text-fg-2">
           {where} · {pageOf}
         </span>
@@ -128,11 +128,11 @@ function NoDirHero({ a, elsewhere }: { a: NoDirTitle; elsewhere: { entry: InvEnt
   const [, navigate] = useLocation();
   const p = a.progress!;
   return (
-    <article className="rise flex gap-[22px] border-2 border-rule bg-panel p-[22px] shadow-[6px_6px_0_var(--accent-2)]">
-      <Cover title={a.title} src={a.cover_url} label={26} className="w-[170px]" />
+    <article className="rise flex gap-[22px] border-2 border-rule bg-panel p-[22px] shadow-[6px_6px_0_var(--accent-2)] mob:gap-4 mob:p-4">
+      <Cover title={a.title} src={a.cover_url} label={26} className="w-[170px] mob:w-[104px] mob:shrink-0" />
       <div className="flex min-w-0 flex-col gap-3">
         <span className="eyebrow">Продолжить чтение</span>
-        <h2 className="font-display m-0 text-[30px] leading-[1.05] font-normal">{a.title}</h2>
+        <h2 className="font-display m-0 text-[30px] leading-[1.05] font-normal mob:text-[22px]">{a.title}</h2>
         <span className="num text-[13px] text-fg-2">
           глава {p.chapter.slice(p.chapter.indexOf("-") + 1)} · стр. {p.page + 1} · {ago(p.updated_at * 1000)}
         </span>
@@ -267,7 +267,7 @@ export function Recent({ library, adult }: { library: Item[]; adult: boolean }) 
         <h3 className="font-display m-0 text-[18px] font-normal">Недавно смотрел</h3>
         <span className="num text-[12px] text-dim">с телефона и ПК</span>
       </div>
-      <div className="grid grid-cols-6 gap-4">
+      <div className="grid grid-cols-6 gap-4 mob:grid-cols-3 mob:gap-3">
         {list.map(({ key, value: v }) => {
           const l = library.find((i) => i.title.title === v.title);
           const acct = l ? undefined : nodir.data?.find((a) => a.title === v.title);

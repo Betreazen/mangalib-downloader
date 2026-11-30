@@ -120,16 +120,16 @@ export function Mine() {
   ];
 
   return (
-    <div className="flex flex-col gap-6 px-9 pt-7 pb-9">
+    <div className="flex flex-col gap-6 px-9 pt-7 pb-9 mob:gap-5 mob:px-4 mob:pt-4">
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="font-display m-0 mr-auto text-[40px] leading-none font-normal">Моё</h1>
+        <h1 className="font-display m-0 mr-auto text-[40px] leading-none mob:text-[32px] font-normal">Моё</h1>
         <CheckNow />
         <Restore items={local} />
       </header>
 
-      <div className="rise flex self-start border-2 border-rule">
+      <div className="rise flex self-start border-2 border-rule mob:flex-wrap mob:self-stretch">
         {stats.map(([n, l], k) => (
-          <div key={l} className="flex flex-col gap-1 border-r-2 border-rule-soft px-4 py-2.5 last:border-r-0">
+          <div key={l} className="flex flex-col gap-1 border-r-2 border-rule-soft px-4 py-2.5 last:border-r-0 mob:min-w-[30%] mob:flex-1 mob:px-3">
             <b className={clsx("font-display text-[28px] leading-none font-normal", k === stats.length - 1 && "text-accent-2-fg")}>
               <NumberFlow value={n} locales="ru-RU" />
             </b>
@@ -162,7 +162,7 @@ export function Mine() {
           onChange={(e) => setQ(e.target.value)}
           placeholder="в моём…"
           aria-label="Искать в моём"
-          className="ml-auto w-48 border-2 border-rule-soft bg-bg-deep px-3 py-1.5 text-[13px] text-fg"
+          className="ml-auto w-48 mob:ml-0 mob:w-auto mob:min-w-0 mob:flex-1 border-2 border-rule-soft bg-bg-deep px-3 py-1.5 text-[13px] text-fg"
         />
         <label className="num flex items-center gap-1 text-[12px] text-dim">
           сорт.:
@@ -179,7 +179,7 @@ export function Mine() {
       ) : shown.length === 0 ? (
         <p className="text-dim">{lib.pending ? "Сканирую библиотеку…" : all.length ? "Здесь пусто — попробуйте другой фильтр." : "Пока пусто — найдите тайтл и скачайте главы."}</p>
       ) : (
-        <ul className="m-0 grid list-none grid-cols-6 gap-4 p-0 max-lg:grid-cols-4">
+        <ul className="m-0 grid list-none grid-cols-6 gap-4 p-0 max-lg:grid-cols-4 mob:grid-cols-2 mob:gap-3">
           {shown.map((i) => (
             <Tile key={i.key} i={i} badge={badge(i)} />
           ))}
@@ -321,7 +321,7 @@ function Restore({ items }: { items: Item[] }) {
       <Dialog.Root open={!!plan} onOpenChange={(o) => !o && setPlan(null)}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55" />
-          <Dialog.Content className="fixed top-1/3 left-1/2 z-50 flex w-[440px] -translate-x-1/2 flex-col gap-4 border-2 border-rule bg-panel p-6 shadow-[6px_6px_0_var(--accent)]">
+          <Dialog.Content className="fixed top-1/3 left-1/2 z-50 flex w-[440px] mob:w-[calc(100%-32px)] -translate-x-1/2 flex-col gap-4 border-2 border-rule bg-panel p-6 shadow-[6px_6px_0_var(--accent)]">
             <Dialog.Title className="font-display m-0 text-[22px] font-normal">Докачать недостающее</Dialog.Title>
             <Dialog.Description className="m-0 text-fg-2">
               В очередь: {plural(plan?.jobs.length ?? 0, ["задание", "задания", "заданий"])}, {plural(chapters, ["глава", "главы", "глав"])}.

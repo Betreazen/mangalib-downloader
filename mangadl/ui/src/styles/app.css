@@ -8,6 +8,10 @@
 @import "@fontsource/jetbrains-mono/400.css";
 @import "@fontsource/jetbrains-mono/600.css";
 
+/* Телефон (S5, Q-S5-7): мобильная раскладка — только под этим вариантом,
+   ПК-раскладка (≥ 900, minWidth окна) не меняется. */
+@custom-variant mob (@media (max-width: 700px));
+
 /* Токены → утилиты Tailwind (bg-bg, text-dim, border-rule…). inline: класс
    ссылается на переменную, смена темы — смена атрибута без пересборки. */
 @theme inline {
@@ -43,6 +47,14 @@
 }
 
 @layer base {
+  /* Системные отступы телефона (статус-бар, жесты): env(safe-area-inset-*)
+     в Android WebView даёт нули, значения ставит app/insets.ts из плагина. */
+  :root {
+    --safe-t: 0px;
+    --safe-b: 0px;
+    /* высота нижней панели вкладок (Sidebar под mob:): ссылка 44 + поля 8 + рамка 2 */
+    --tabs-h: calc(54px + var(--safe-b));
+  }
   html,
   body,
   #root {

@@ -52,10 +52,10 @@ export function Top() {
   const [first, second, third] = entries;
 
   return (
-    <div className="flex flex-col gap-6 px-9 pt-7 pb-9">
+    <div className="flex flex-col gap-6 px-9 pt-7 pb-9 mob:px-4 mob:pt-4">
       <header className="flex flex-wrap items-end gap-4">
         <div className="mr-auto flex flex-col gap-1">
-          <h1 className="font-display m-0 text-[40px] leading-none font-normal">Топ-100</h1>
+          <h1 className="font-display m-0 text-[40px] leading-none font-normal mob:text-[32px]">Топ-100</h1>
           <span className="text-[13px] text-dim">MangaLib + ReManga + Senkuro · байесовский балл, оценки приведены к 10</span>
         </div>
         <span className="num text-[12px] text-dim">{busy ? "собираю…" : c ? `обновлено ${ago(c.updated_at * 1000)}` : "кэша ещё нет"}</span>
@@ -68,14 +68,14 @@ export function Top() {
       {!c && (busy ? <p className="text-dim">Собираю каталоги… это около минуты.</p> : <p className="text-dim">Кэша ещё нет — нажмите «Обновить».</p>)}
 
       {first && (
-        <section className="rise grid grid-cols-3 gap-5" aria-label="Тройка лидеров">
+        <section className="rise grid grid-cols-3 gap-5 mob:grid-cols-1 mob:gap-3" aria-label="Тройка лидеров">
           {[first, second, third].map((e, i) => e && <Leader key={e.norm_title} e={e} place={i + 1} mine={mine.has(e.norm_title)} />)}
         </section>
       )}
 
       {entries.length > 3 && (
         <section className="rise flex flex-col" style={{ ["--i" as string]: 1 }}>
-          <div className="eyebrow grid grid-cols-[48px_28px_minmax(0,1fr)_160px_minmax(0,1.2fr)] gap-4 border-b-2 border-rule pb-2">
+          <div className="eyebrow grid grid-cols-[48px_28px_minmax(0,1fr)_160px_minmax(0,1.2fr)] gap-4 mob:hidden border-b-2 border-rule pb-2">
             <span>#</span>
             <span />
             <span>тайтл</span>
@@ -87,7 +87,7 @@ export function Top() {
               <li key={e.norm_title}>
                 <Link
                   href={find(e)}
-                  className="grid grid-cols-[48px_28px_minmax(0,1fr)_160px_minmax(0,1.2fr)] items-center gap-4 border-b border-rule-soft py-2 text-fg no-underline [@media(hover:hover)]:hover:bg-hover"
+                  className="grid grid-cols-[48px_28px_minmax(0,1fr)_160px_minmax(0,1.2fr)] items-center gap-4 mob:grid-cols-[32px_28px_minmax(0,1fr)_56px] mob:gap-2.5 border-b border-rule-soft py-2 text-fg no-underline [@media(hover:hover)]:hover:bg-hover"
                 >
                   <span className="font-display text-[18px] text-dim">{i + 4}</span>
                   <Cover title={e.title} src={e.cover} label={0} thin className="w-7" />
@@ -101,7 +101,7 @@ export function Top() {
                       <i className="block h-full bg-accent" style={{ width: `${(e.score / 10) * 100}%` }} />
                     </span>
                   </span>
-                  <span className="flex flex-wrap gap-1.5">
+                  <span className="flex flex-wrap gap-1.5 mob:col-start-3 mob:col-end-5">
                     {Object.entries(e.sites).map(([sid, s]) => (
                       <Chip key={sid}>
                         {ABBR[sid] ?? sid} {one(s.rating10)}
