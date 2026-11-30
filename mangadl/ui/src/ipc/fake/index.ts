@@ -12,6 +12,8 @@ export type Scenario =
   | "new-user"
   | "new-user-clean"
   | "denied"
+  /** Новый пользователь, вход падает с кодом «offline» (нет связи с сервером). */
+  | "new-user-offline"
   | "empty"
   | "offline"
   | "site-errors"
@@ -437,6 +439,10 @@ const handlers: Handlers = {
     await delay(1200);
     if (scenario === "denied") {
       emit("auth://done", { ok: false, error: "Аккаунт не допущен — напиши администратору", needs_nick: false });
+      return null;
+    }
+    if (scenario === "new-user-offline") {
+      emit("auth://done", { ok: false, error: "offline", needs_nick: false });
       return null;
     }
     auth = { ...auth, signed_in: true, user: { id: "u1", nick: null }, last_sync: now() };
