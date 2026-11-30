@@ -231,6 +231,15 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
         invoke.resolve(ret)
     }
 
+    /** Уведомление-событие: title + text (спека § 7, notify.rs S4 на ПК). */
+    @Command
+    fun notify(invoke: Invoke) {
+        val a = invoke.parseArgs(ServiceArgs::class.java)
+        runCatching { DownloadService.postEvent(activity, a.title ?: "MangaDL", a.text ?: "") }
+            .onSuccess { invoke.resolve() }
+            .onFailure { invoke.reject("уведомление: ${it.message}") }
+    }
+
     // ---- Общая папка (спека § 8): «Доступ ко всем файлам». ----
 
     /** Есть ли доступ ко всем файлам и где общая папка MangaDL. */

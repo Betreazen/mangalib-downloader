@@ -35,8 +35,7 @@ static EMITTED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::defaul
 /// Последний список устройств — подписи «с телефона» офлайн.
 static DEVICES: LazyLock<Mutex<Vec<DeviceRow>>> = LazyLock::new(Default::default);
 
-// Только для тоста отправителю (ПК): на Android мёртвый код (android-clippy).
-#[cfg(desktop)]
+// Подпись устройства для уведомления отправителю (ПК и телефон, S5 § 7).
 fn device_name(id: &str) -> String {
     DEVICES
         .lock()
@@ -80,7 +79,6 @@ fn after_sync(app: &AppHandle) {
         Ok(list) => {
             for s in list {
                 let _ = app.emit("remote://state", &s);
-                #[cfg(desktop)]
                 notify_finished(app, &s);
             }
         }
@@ -88,7 +86,6 @@ fn after_sync(app: &AppHandle) {
     }
 }
 
-#[cfg(desktop)]
 fn notify_finished(app: &AppHandle, s: &Sent) {
     let who = device_name(&s.command.target);
     let body = match &s.status {

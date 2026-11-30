@@ -202,6 +202,17 @@ pub fn download_service_update<R: Runtime>(
     service_call(app, "downloadServiceUpdate", args)
 }
 
+/// Уведомление-событие (новые главы, обновление; спека § 7). Без разрешения
+/// POST_NOTIFICATIONS Android его молча не покажет.
+pub fn notify<R: Runtime>(app: &AppHandle<R>, title: &str, body: &str) -> Result<(), String> {
+    let args = ServiceArgs {
+        title: Some(title),
+        text: body,
+        progress: -1,
+    };
+    service_call(app, "notify", args)
+}
+
 /// Остановить сервис; непустой `summary` — итоговое уведомление.
 pub fn download_service_stop<R: Runtime>(app: &AppHandle<R>, summary: &str) -> Result<(), String> {
     let args = ServiceArgs {
@@ -297,6 +308,12 @@ async fn insets<R: Runtime>(app: AppHandle<R>) -> Result<Insets, String> {
 
 #[tauri::command]
 async fn open_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), String> {
+    open_browser(&app, &url)
+}
+
+/// Открыть http(s)-ссылку во внешнем браузере (Android). Блокирует поток до
+/// ответа Kotlin — не звать с главного потока.
+pub fn open_browser<R: Runtime>(app: &AppHandle<R>, url: &str) -> Result<(), String> {
     if !(url.starts_with("https://") || url.starts_with("http://")) {
         return Err(format!("открываются только http(s)-ссылки: {url}"));
     }
@@ -306,7 +323,7 @@ async fn open_url<R: Runtime>(app: AppHandle<R>, url: String) -> Result<(), Stri
         struct OpenUrl<'a> {
             url: &'a str,
         }
-        android::call(&app, "openUrl", OpenUrl { url: &url })
+        android::call(app, "openUrl", OpenUrl { url })
     }
     #[cfg(not(target_os = "android"))]
     {

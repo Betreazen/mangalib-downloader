@@ -101,7 +101,7 @@ function seedHome(who) {
  * на Главной (без онбординга). → { app, srv, email, home, env, deviceId } — `home` и `env`
  * нужны для перезапуска того же «устройства».
  */
-export async function launchSignedIn({ launch, server, android }, { name = "e2e-pc", nick = "e2e", srv: given, email: givenEmail, port = 8791, ...opts } = {}) {
+export async function launchSignedIn({ launch, server, android }, { name = "e2e-pc", nick = "e2e", srv: given, email: givenEmail, port = 8791, env: extraEnv = {}, ...opts } = {}) {
   // srv/email — второе «устройство» того же пользователя на том же сервере.
   // port: локальный сервер своей сессии (ORCHESTRATION.md; 8791 — S2).
   const srv = given ?? (await server({ port }));
@@ -128,7 +128,8 @@ export async function launchSignedIn({ launch, server, android }, { name = "e2e-
   if (!dr.ok) throw new Error(`/v1/devices → ${dr.status}`);
   const deviceId = (await dr.json()).find((d) => d.current)?.id;
   if (!deviceId) throw new Error("dev-session: нет текущего устройства в /v1/devices");
-  const env = { MANGADL_SERVER: srv.url };
+  // extraEnv — доп. переменные процесса (обновления на стенде и т.п.), не затирая MANGADL_SERVER.
+  const env = { MANGADL_SERVER: srv.url, ...extraEnv };
   let home = null;
   let app;
   if (android) {

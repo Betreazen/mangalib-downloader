@@ -107,8 +107,12 @@ pub mod tray;
 pub mod updater;
 #[cfg(not(desktop))]
 pub use tray as notify;
+// Обновления APK (S5 § 9): собирается везде — тесты разбора latest.json идут
+// в PR-гейте на ПК; командами `updater` модуль становится только на мобиле.
+#[cfg_attr(desktop, allow(dead_code))]
+pub mod mobile_updater;
 #[cfg(not(desktop))]
-pub use tray as updater;
+pub use mobile_updater as updater;
 
 #[cfg(feature = "devtools")]
 pub use dev::RecordResponse;
@@ -465,6 +469,8 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         notify::init(app);
         updater::init(app);
     }
+    #[cfg(not(desktop))]
+    updater::init(app);
     setup_account(app);
     devices::init(app.handle());
     autodl::init(app.handle());

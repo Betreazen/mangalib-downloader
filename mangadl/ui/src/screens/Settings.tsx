@@ -78,8 +78,8 @@ function Card({ title, action, children, accent, framed }: { title: string; acti
 
 function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-t border-rule-soft pt-3 first:border-t-0 first:pt-0">
-      <span className="flex min-w-0 flex-col">
+    <div className="flex items-center justify-between gap-4 border-t border-rule-soft pt-3 first:border-t-0 first:pt-0 mob:flex-wrap mob:gap-3">
+      <span className="flex min-w-0 flex-col mob:min-w-[55%] mob:flex-1">
         <b className="text-[14px]">{title}</b>
         {hint && <span className="text-[12px] text-dim">{hint}</span>}
       </span>

@@ -81,7 +81,6 @@ fn finish(app: &AppHandle, outs: Vec<Outcome>) {
         return;
     }
     let _ = app.emit("tracker://auto", &outs);
-    #[cfg(desktop)]
     if let Some((title, body)) = note_text(&outs) {
         let route = (outs.len() == 1).then(|| format!("title:{}", outs[0].uid));
         crate::notify::show(app, &crate::notify::Note { title, body, route });
