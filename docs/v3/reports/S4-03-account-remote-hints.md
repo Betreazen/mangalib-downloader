@@ -71,10 +71,38 @@ S4 в крейте S1, нужен и Tauri, и device-sim):
 
 ## Гейт
 
-Между отчётами по правилу нагрузки — только свои крейты:
-`cargo clippy -p mangadl-account -p mangadl-tauri -p device-sim
---all-targets -D warnings` — ok; `cargo test -p mangadl-account --lib devices`
-6/6; tauri/server/core — ok. Полный гейт — ниже, перед отправкой.
+После `git merge v3` (S3-05, S5-04), CARGO_BUILD_JOBS=4:
+
+```text
+cargo fmt --all --check                                — ok
+cargo clippy --workspace --all-targets -- -D warnings  — exit 0
+cargo test --workspace                                 — exit 0, 40 бинарей ok, 0 упавших
+cargo check -p mangadl-tauri --no-default-features     — exit 0
+```
+
+Новое: account `devices` 6 (publish, process ×2, sender, правила,
+plan_hint), tauri `autodl` 2, server `devices` 6 (в т.ч. хук отзыва).
+Android-clippy (`device_name` под `cfg(desktop)`, замечание S5) — отдельным
+коммитом.
+
+## Формы событий S4 (полностью)
+
+| Событие | Полезная нагрузка | Когда |
+| --- | --- | --- |
+| `remote://command` | `{id, command: RemoteCommand}` | после синка: новая или возобновлённая команда для этого устройства (раз за запуск) |
+| `remote://cancel` | `{id}` | отправитель отменил принятую команду |
+| `remote://state` | `{id, command, status: CommandStatus}` | моя команда закончена у получателя (один раз) |
+| `tracker://auto` | `[{uid, title, action: "download"|"notify", count}]` | итог пачки подсказок трекера / прохода клиентского таймера |
+| `tray://check-now` | `null` | пункт трея «Проверить новые главы» |
+| `notify://open` | `{route: "title:<uid>"|"about"|null}` | клик по уведомлению |
+| `update://available` | `{version}` | нашлась новая версия |
+| `update://progress` | `{downloaded, total?}` | загрузка обновления |
+
+`RemoteCommand = {target, from, uid, title, cover_url, source_id, manga_id,
+branch_id?, select, created_at}`; `CommandStatus = {state, done?, failed?,
+locked?, error?, at}`. Отдельного `inventory://changed` нет: инвентарь
+приходит синком, экраны перечитывают `inventory_all`/`inventory_title` по
+`sync://done` (S1).
 
 ## Решения по ходу
 

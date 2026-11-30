@@ -1,19 +1,34 @@
 <#
-  Подписанный релиз MangaDL + манифест обновлений (S4, D36). Запускает только
-  админ: приватный ключ в $env:TAURI_SIGNING_PRIVATE_KEY (путь или содержимое),
-  пароль — $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD. Порядок публикации и
-  min-client — docs/RELEASE.md.
+  Подписанный релиз MangaDL + манифест обновлений (S4, D36). Только админ.
+  Ключ: env TAURI_SIGNING_PRIVATE_KEY (+ _PASSWORD) — так делают стендовые
+  прогоны с временным ключом; иначе файлы -KeyPath / -PasswordPath (по
+  умолчанию настоящий ключ D58 в ~/.mangadl-secrets, вне репозитория). Ключ и
+  пароль в лог не выводятся, env, выставленный скриптом, в конце убирается.
+  Порядок публикации и min-client — docs/RELEASE.md.
 #>
 param(
-  [Parameter(Mandatory)] [string] $Endpoint,    # https://<сервер>/v1/update/latest.json
-  [Parameter(Mandatory)] [string] $PubKeyFile,  # *.key.pub
+  [string] $Endpoint = "https://193-181-219-218.sslip.io/v1/update/latest.json",
+  [string] $PubKeyFile = (Join-Path $HOME ".mangadl-secrets/updater.key.pub"),
+  [string] $KeyPath = (Join-Path $HOME ".mangadl-secrets/updater.key"),
+  [string] $PasswordPath = (Join-Path $HOME ".mangadl-secrets/updater.key.password"),
   [string] $Notes = "",
   [string] $OutDir = "target/release-publish",
   [string] $Upload = "",                        # ssh-цель каталога релизов: host:/path
   [string[]] $ExtraConfig = @()                 # доп. --config поверх (E2E)
 )
 $ErrorActionPreference = "Stop"
-if (-not $env:TAURI_SIGNING_PRIVATE_KEY) { throw "Нет TAURI_SIGNING_PRIVATE_KEY: подписывает только админ (docs/RELEASE.md)." }
+$ownKey = $false
+trap {
+  if ($ownKey) { Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY, Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue }
+  break
+}
+if (-not $env:TAURI_SIGNING_PRIVATE_KEY) {
+  if (-not (Test-Path $KeyPath)) { throw "Нет ключа подписи: ни TAURI_SIGNING_PRIVATE_KEY, ни $KeyPath (подписывает только админ, docs/RELEASE.md)." }
+  $env:TAURI_SIGNING_PRIVATE_KEY = (Resolve-Path $KeyPath).Path
+  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = if (Test-Path $PasswordPath) { (Get-Content $PasswordPath -Raw).Trim() } else { "" }
+  $ownKey = $true
+}
+if (-not (Test-Path $PubKeyFile)) { throw "Нет открытого ключа: $PubKeyFile" }
 Set-Location (Join-Path $PSScriptRoot "..")    # mangadl/
 
 $pub = (Get-Content $PubKeyFile -Raw).Trim()
@@ -67,3 +82,5 @@ if ($Upload) {
   if ($LASTEXITCODE) { throw "scp манифеста упал" }
   "Опубликовано в $Upload"
 }
+
+if ($ownKey) { Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY, Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue }

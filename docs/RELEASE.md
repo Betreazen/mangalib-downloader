@@ -13,18 +13,19 @@
 смене домена новую сборку выпускают с новым адресом, а старые клиенты
 получают её по старому, пока он жив.
 
-## Один раз
+## Ключ подписи (D58)
 
-1. Создать ключ подписи. Это делает оркестратор у пользователя на ПК, в
-   папке `C:\Users\<пользователь>\.mangadl-secrets\`:
-   `cargo tauri signer generate -w $HOME\.mangadl-secrets\mangadl.key`.
-   Приватный ключ и пароль хранятся **только там**: не в репозитории, не на
-   сервере, не в бэкапах. Потеря ключа = клиенты больше не примут
-   обновления (придётся раздать установщик вручную).
-2. Открытый ключ (`mangadl.key.pub`) не секретен. Его содержимое кладётся в
-   `plugins.updater.pubkey` в `mangadl/crates/mangadl-tauri/tauri.conf.json`
-   (до этого «О программе» пишет «обновления не настроены»), и он же
-   передаётся `-PubKeyFile`.
+Создан 2026-11-30 у пользователя на ПК, вне репозитория, в
+`C:\Users\<пользователь>\.mangadl-secrets\`: `updater.key` (приватный),
+`updater.key.password` (пароль), `updater.key.pub` (открытый). Доступ к папке
+есть только у пользователя. Приватный ключ и пароль не попадают в
+репозиторий, на сервер, в бэкапы и в логи. Потеря ключа = клиенты больше не
+примут обновления (придётся раздать установщик вручную).
+
+Открытый ключ вшит в `plugins.updater.pubkey` в
+`mangadl/crates/mangadl-tauri/tauri.conf.json`. Стендовые прогоны
+(`installed-e2e.ps1`, `release-rc.ps1`) подписывают временным ключом и
+подменяют pubkey своим `--config`.
 
 ## Выпуск
 
@@ -33,17 +34,17 @@
 2. Собрать и подписать (PowerShell):
 
    ```powershell
-   $env:TAURI_SIGNING_PRIVATE_KEY = "$HOME\.mangadl-secrets\mangadl.key"
-   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "<пароль>"
-   ./mangadl/scripts/release.ps1 `
-     -Endpoint https://193-181-219-218.sslip.io/v1/update/latest.json `
-     -PubKeyFile $HOME\.mangadl-secrets\mangadl.key.pub -Notes "что нового" `
-     -OutDir target/release-publish
+   ./mangadl/scripts/release.ps1 -Notes "что нового"
    ```
 
+   По умолчанию скрипт берёт ключ, пароль и открытый ключ из
+   `~/.mangadl-secrets/updater.key*` (параметры `-KeyPath`, `-PasswordPath`,
+   `-PubKeyFile`), а endpoint — `https://193-181-219-218.sslip.io/v1/update/latest.json`
+   (`-Endpoint`). Если задан env `TAURI_SIGNING_PRIVATE_KEY`, берётся он.
    Скрипт собирает NSIS без devtools, подписывает его и пишет
-   `target/release-publish/latest.json` и
-   `files/MangaDL_<версия>_x64-setup.exe` (+ `.sig`).
+   `mangadl/target/release-publish/latest.json` и
+   `files/MangaDL_<версия>_x64-setup.exe` (+ `.sig`). Выставленный им env
+   ключа в конце убирается.
 3. **Выложить на tidewill.** `-Upload` напрямую не годится: каталог
    принадлежит `mangadl`, а `tidewill_main` пишет туда только через sudo.
    Сначала установщик, потом манифест — чтобы манифест не указывал на файл,
