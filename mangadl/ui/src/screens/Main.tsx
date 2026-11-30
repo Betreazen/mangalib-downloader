@@ -229,9 +229,12 @@ export function Recent({ library, adult }: { library: Item[]; adult: boolean }) 
       <div className="grid grid-cols-6 gap-4">
         {list.map(({ key, value: v }) => {
           const l = library.find((i) => i.title.title === v.title);
-          // uid есть только у тайтлов библиотеки: чужое без папки здесь не найти.
+          // uid — у тайтлов библиотеки; без папки на ПК ищем по названию из инвентаря (S4).
           const uid = l?.detail.meta?.uid;
-          const e = uid ? inv.data?.[uid]?.find((x) => !x.this_device && x.count > 0) : undefined;
+          const remote = (x: InvEntry) => !x.this_device && x.count > 0;
+          const e = uid
+            ? inv.data?.[uid]?.find(remote)
+            : Object.values(inv.data ?? {}).flat().find((x) => remote(x) && x.title === v.title);
           const other = e && { entry: e, device: devices.data?.find((d) => d.id === e.device_id) };
           return (
             <Link key={key} href={href(v, l?.title.dir)} className="group flex flex-col gap-1.5 text-fg no-underline">

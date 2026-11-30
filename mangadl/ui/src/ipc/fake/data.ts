@@ -121,7 +121,9 @@ export const devices = (now: number): T.DeviceView[] => [
   { id: "dev-phone", name: "Телефон", platform: "android", app_version: "3.0.0", created_at: now - 30 * 86400_000, last_seen: now - 26 * 3600_000, current: false, this_device: false, chapters: 410 },
 ];
 
-const seg = (device_id: string, from: number, to: number): T.InvDetail => ({
+const seg = (device_id: string, from: number, to: number, title = ""): T.InvDetail => ({
+  title,
+  cover_url: "",
   device_id,
   this_device: false,
   count: to - from + 1,
@@ -134,4 +136,6 @@ const seg = (device_id: string, from: number, to: number): T.InvDetail => ({
 export const inventory = (): Record<string, T.InvDetail[]> => ({
   [uidOf("Берсерк")]: [seg("dev-phone", 360, 374)],
   [uidOf("Провожающая в последний путь Фрирен")]: [seg("dev-phone", 1, 60)],
+  // Только на телефоне: папки на ПК нет.
+  [uidOf("Бродяга")]: [seg("dev-phone", 1, 60, "Бродяга")],
 });
