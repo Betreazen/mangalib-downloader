@@ -1,4 +1,4 @@
-//! Адаптер readmanga.ru / mintmanga (движок GroupLE) — детали источника
+//! Адаптер ReadManga (зеркало a.zazaza.me) / mintmanga (движок GroupLE) — детали источника
 //! в docs/SITES.md. Селекторы/алгоритм читалки сверены по
 //! keiyoushi/extensions-source `GroupLe.kt`. JSON API нет — HTML-скрап + разбор
 //! JS-массива картинок `rm_h.readerInit(...)`. Поток:
@@ -6,9 +6,11 @@
 //! chapters: /{slug} (строки `tr.item-row`, номер = data-num/10, том из href);
 //! pages: /{chapter_href}?d={user_hash}&mtr=true (массив в `rm_h.readerInit`).
 //!
-//! ВНИМАНИЕ: за сайтом DDoS-Guard + сессия — все запросы обязаны нести Cookie из
-//! tokens.json[readmanga] (иначе 404). Офлайн-тесты parse_* на фикстурах; live —
-//! только с реальной кукой. Статус Unverified до live-прогона.
+//! За сайтом DDoS-Guard; Cookie из tokens.json[readmanga] шлём всегда (вход,
+//! 18+). Зеркало a.zazaza.me 2026-11-30 отдаёт поиск/тайтл/главу и без куки.
+//! Сессия ротируется (Spring remember-me): куки идут через общий jar
+//! `session_jar`, ответные `Set-Cookie` сохраняются, а не теряются.
+//! Офлайн-тесты parse_* на фикстурах; live — `test-source readmanga`.
 
 use std::collections::HashSet;
 
@@ -20,12 +22,14 @@ use crate::error::SourceError;
 use crate::http;
 use crate::source::{ChapterInfo, MangaSource, PageInfo, SearchResult, SourceStatus};
 
-use super::{base_client, referer_headers};
+use super::{referer_headers, rotating_client, JSON_ACCEPT};
 
 pub const ID: &str = "readmanga";
 pub const NAME: &str = "ReadManga / MintManga";
-// Домен ротируется (.live/.io/.me); .ru — актуальный рабочий под кукой.
-pub const BASE_URL: &str = "https://readmanga.ru";
+// Домен ротируется. 2026-11-30 рабочее зеркало — `a.zazaza.me` (GroupLe
+// siteId=1, так его подписывает grouple.co); `readmanga.ru` → `1.readmanga.club`
+// (siteId=13) отвечает NOT FOUND на всё, кроме `/internal/auth`.
+pub const BASE_URL: &str = "https://a.zazaza.me";
 pub const NOTES: &str = "GroupLE HTML; DDoS-Guard + сессия (Cookie обязателен).";
 
 fn selector(css: &str) -> Selector {
@@ -201,6 +205,7 @@ pub fn parse_chapters(html: &str) -> Vec<ChapterInfo> {
             name,
             team,
             branch_id: None,
+            paid: false,
         });
     }
     out
@@ -305,6 +310,7 @@ pub fn parse_pages(html: &str) -> Result<Vec<PageInfo>, SourceError> {
             index: (i + 1) as u32,
             url: build_page_url(p0, p1, p2),
             headers: referer_headers(BASE_URL),
+            ..Default::default()
         })
         .collect())
 }
@@ -317,7 +323,14 @@ pub struct ReadMangaSource {
 impl ReadMangaSource {
     pub fn new(token: Option<String>) -> Self {
         Self {
-            client: base_client(config::USER_AGENT, token.as_deref()),
+            client: rotating_client(
+                ID,
+                BASE_URL,
+                config::USER_AGENT,
+                token.as_deref(),
+                JSON_ACCEPT,
+                crate::session_jar::sink_installed(),
+            ),
             policy: http::RetryPolicy::default(),
         }
     }
@@ -419,10 +432,10 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].manga_id, "berserk");
         assert_eq!(out[0].title, "Берсерк");
-        assert_eq!(out[0].url, "https://readmanga.ru/berserk");
+        assert_eq!(out[0].url, "https://a.zazaza.me/berserk"); // ссылка — на текущее зеркало
         assert_eq!(out[0].cover, "https://t1.zazaza.me/posters/berserk.jpg");
         assert_eq!(out[1].manga_id, "vinland-saga");
-        assert_eq!(out[1].cover, "https://readmanga.ru/static/posters/vs.png");
+        assert_eq!(out[1].cover, "https://a.zazaza.me/static/posters/vs.png");
     }
 
     #[test]
@@ -472,12 +485,12 @@ mod tests {
             vec![
                 "https://t7.one-way.work/auto/12/0.jpg", // one-way.work: query срезан
                 "https://h5.zazaza.me/auto/1.jpg",       // protocol-relative + //resh->//h
-                "https://readmanga.ru/static/manga/2.jpg", // /static/ от base
+                "https://a.zazaza.me/static/manga/2.jpg", // /static/ от base
                 "https://t3.zazaza.me/auto/3.jpg",       // p1 .../manga/ -> p0+p2
             ]
         );
         assert_eq!(pages[0].index, 1);
-        assert_eq!(pages[0].headers["Referer"], "https://readmanga.ru/");
+        assert_eq!(pages[0].headers["Referer"], "https://a.zazaza.me/");
     }
 
     #[test]

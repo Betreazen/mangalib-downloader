@@ -158,6 +158,7 @@ pub fn parse_chapters(
             name: str_or_empty(c.get("name")).trim().to_string(),
             team,
             branch_id: branch_id.map(str::to_string),
+            paid: false,
         });
     }
     Ok(out)

@@ -179,6 +179,7 @@ fn chapter_info_roundtrips_through_frontend() {
         name: "Пролог".into(),
         team: "Team".into(),
         branch_id: Some("b1".into()),
+        paid: true,
     };
     let v = serde_json::to_value(&ch).expect("сериализуется");
     for k in [
@@ -188,12 +189,14 @@ fn chapter_info_roundtrips_through_frontend() {
         "name",
         "team",
         "branch_id",
+        "paid", // Тайтл не даёт выбрать платную главу (S2, этап B)
     ] {
         assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
     }
     let back: ChapterInfo = serde_json::from_value(v).expect("разбор обратно");
     assert_eq!(back.label(), "Том 1 Глава 2 — Пролог");
     assert_eq!(back.branch_id.as_deref(), Some("b1"));
+    assert!(back.paid);
 }
 
 #[test]
@@ -252,6 +255,9 @@ fn download_report_and_job_opts_match_frontend() {
         "errors",
         "output_dir",
         "cancelled",
+        // Пауза после главы (D44/Q-S2-7): остаток фронт ставит в начало очереди.
+        "paused",
+        "chapters_remaining",
     ] {
         assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
     }
@@ -431,6 +437,7 @@ fn top_cache_shape_matches_top100_page() {
                     url: "https://mangalib.me/ru/manga/berserk".into(),
                 },
             )]),
+            adult: None,
         }],
         errors: vec![],
     };
@@ -479,4 +486,385 @@ fn restore_plan_shape_matches_cabinet() {
     for k in ["source_id", "manga_id", "title", "cover_url", "chapters"] {
         assert!(keys(&v["jobs"][0]).iter().any(|x| x == k), "нет поля {k}");
     }
+}
+
+#[test]
+fn inventory_record_shape() {
+    use mangadl_core::inventory::{AutoMode, Inventory};
+    let v = serde_json::to_value(Inventory::from_keys(["-1", "-2", "-2.5"])).unwrap();
+    assert_eq!(
+        v,
+        serde_json::json!({"count": 3, "vols": {"": {"runs": [[1, 2]], "other": ["2.5"]}}})
+    );
+    assert_eq!(serde_json::to_value(AutoMode::Notify).unwrap(), "notify");
+}
+
+#[test]
+fn remote_command_shape() {
+    use mangadl_core::remote::{RemoteCommand, Select};
+    let raw = r#"{"target":"d2","from":"d1","uid":"u","title":"T","source_id":"mangalib",
+                  "manga_id":"1","select":{"kind":"keys","keys":["-1"]},"created_at":5}"#;
+    let c: RemoteCommand = serde_json::from_str(raw).expect("фронт шлёт такую форму");
+    assert_eq!(
+        c.select,
+        Select::Keys {
+            keys: vec!["-1".into()]
+        }
+    );
+    assert_eq!(c.branch_id, None);
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[test]
+fn notify_note_accepts_front_payload() {
+    let n: mangadl_tauri_lib::notify::Note =
+        serde_json::from_str(r#"{"title":"Скачано","body":"42 гл."}"#).unwrap();
+    assert_eq!(n.route, None);
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[test]
+fn update_status_shape() {
+    let v = serde_json::to_value(mangadl_tauri_lib::updater::UpdateStatus::default()).unwrap();
+    for k in [
+        "current",
+        "available",
+        "notes",
+        "checked_at",
+        "error",
+        "configured",
+    ] {
+        assert!(v.get(k).is_some(), "нет поля {k}");
+    }
+}
+
+/// Формы IPC S1 (таблица «Формы IPC S1» в плане S1): по ним S2 строит фейк.
+#[test]
+fn s1_shapes_match_frontend() {
+    use mangadl_sync::ipc::*;
+    use serde_json::json;
+    let st = AuthStatus {
+        signed_in: true,
+        user: Some(mangadl_sync::UserInfo {
+            id: "u".into(),
+            nick: None,
+        }),
+        nick: None,
+        server: "http://x".into(),
+        last_sync: Some(1),
+        pending: 2,
+        email: Some("k@x.io".into()),
+        server_source: "built".into(),
+        google_configured: true,
+    };
+    assert_eq!(
+        serde_json::to_value(&st).unwrap(),
+        json!({"signed_in": true, "user": {"id": "u", "nick": null}, "nick": null,
+               "server": "http://x", "last_sync": 1, "pending": 2, "email": "k@x.io",
+               "server_source": "built", "google_configured": true})
+    );
+    let done = SyncDone {
+        pulled: 1,
+        pushed: 2,
+        error: None,
+    };
+    assert_eq!(
+        serde_json::to_value(done).unwrap(),
+        json!({"pulled": 1, "pushed": 2, "error": null})
+    );
+    let auth = AuthDone {
+        ok: true,
+        error: None,
+        needs_nick: true,
+    };
+    assert_eq!(
+        serde_json::to_value(auth).unwrap(),
+        json!({"ok": true, "error": null, "needs_nick": true})
+    );
+    assert_eq!(
+        serde_json::to_value(V2Summary::default()).unwrap(),
+        json!({"titles": 0, "read": 0, "bookmarks": 0, "logins": 0, "settings": 0,
+               "tracked": 0, "sites": [], "path": "", "last_used_ms": null})
+    );
+    let h = HistoryItem {
+        key: "k".into(),
+        value: json!({"q": "x"}),
+        updated_at: 1,
+    };
+    assert_eq!(
+        serde_json::to_value(h).unwrap(),
+        json!({"key": "k", "value": {"q": "x"}, "updated_at": 1})
+    );
+    let k: HistoryKind = serde_json::from_str("\"recent\"").unwrap();
+    assert_eq!(k, HistoryKind::Recent);
+    assert_eq!(
+        serde_json::to_value(NickCheck {
+            available: false,
+            error: Some("этот ник уже занят".into()),
+        })
+        .unwrap(),
+        json!({"available": false, "error": "этот ник уже занят"})
+    );
+    let ts = TokenSource {
+        source_id: "mangalib".into(),
+        origin: TokenOrigin::Master,
+        device_local: false,
+    };
+    assert_eq!(
+        serde_json::to_value(ts).unwrap(),
+        json!({"source_id": "mangalib", "origin": "master"})
+    );
+    // Вход только на этом устройстве (ReadManga) — флаг есть только у таких.
+    let rm = TokenSource {
+        source_id: "readmanga".into(),
+        origin: TokenOrigin::Personal,
+        device_local: true,
+    };
+    assert_eq!(
+        serde_json::to_value(rm).unwrap(),
+        json!({"source_id": "readmanga", "origin": "personal", "device_local": true})
+    );
+    assert_eq!(
+        serde_json::to_value(TokenOrigin::None).unwrap(),
+        json!("none")
+    );
+    assert_eq!(ERR_NOT_SIGNED_IN, "not_signed_in");
+}
+
+#[test]
+fn disk_free_reports_space_even_for_missing_folder() {
+    // Онбординг показывает «Свободно N ГБ» для папки, которой ещё может не быть.
+    let tmp = std::env::temp_dir();
+    let free =
+        mangadl_tauri_lib::commands::disk_free(tmp.display().to_string()).expect("есть место");
+    assert!(free > 0);
+    let missing = tmp.join("mangadl-нет-такой-папки").join("глубже");
+    assert_eq!(
+        mangadl_tauri_lib::commands::disk_free(missing.display().to_string()).map(|f| f > 0),
+        Ok(true)
+    );
+}
+
+/// D65 п.3: `library_delete_title { outputRoot, dir }` — фронт шлёт имя папки
+/// из library_list; удаляется только она, выход за Library/ — ошибка.
+#[tokio::test]
+async fn library_delete_title_removes_only_title_folder() {
+    use mangadl_tauri_lib::commands::library_delete_title;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().display().to_string();
+    let title = tmp
+        .path()
+        .join("Library")
+        .join("Берсерк")
+        .join("Том 1 Глава 1");
+    std::fs::create_dir_all(&title).unwrap();
+    std::fs::write(title.join("001.jpg"), b"x").unwrap();
+    for bad in ["..", "../Library", "Берсерк/Том 1 Глава 1"] {
+        assert!(
+            library_delete_title(root.clone(), bad.into())
+                .await
+                .is_err(),
+            "{bad}"
+        );
+    }
+    assert!(title.exists());
+    library_delete_title(root.clone(), "Берсерк".into())
+        .await
+        .expect("удаляется");
+    assert!(!tmp.path().join("Library").join("Берсерк").exists());
+    assert!(tmp.path().join("Library").exists());
+}
+
+/// Имена команд S1 — те, по которым S2 строит фейк (таблица в плане S1).
+#[test]
+fn s1_commands_are_registered() {
+    let want = [
+        "auth_status",
+        "auth_login",
+        "auth_cancel",
+        "auth_logout",
+        "set_nick",
+        "nick_check",
+        "sync_now",
+        "set_output_root",
+        "import_v2_scan",
+        "import_v2_apply",
+        "import_v2_file",
+        "history_push",
+        "history_list",
+        "history_remove",
+        "history_clear",
+        "settings_get",
+        "settings_patch",
+        "token_sources",
+        "state_by_uid",
+        "titles_without_dir",
+        "state_patch_uid",
+        "remove_bookmark_uid",
+        "title_forget",
+    ];
+    assert_eq!(mangadl_tauri_lib::S1_COMMANDS, want);
+}
+
+/// `title_forget { uid }` → null; без входа — `not_signed_in`, как у
+/// остальных команд аккаунта.
+#[test]
+fn title_forget_requires_sign_in() {
+    use mangadl_tauri_lib::commands_s1::title_forget;
+    assert_eq!(
+        title_forget("u1".into()),
+        Err(mangadl_sync::ipc::ERR_NOT_SIGNED_IN.to_string())
+    );
+}
+
+/// D60: формы команд для тайтлов без папки на этом ПК (S2 подключает фейк).
+#[test]
+fn d60_uid_shapes_match_frontend() {
+    use mangadl_sync::ipc::{RemoteTitle, TitleMeta, UidState};
+    use serde_json::json;
+    let st = UidState {
+        uid: "u1".into(),
+        state: mangadl_core::TitleState::default(),
+        meta: Some(TitleMeta {
+            title: "Берсерк".into(),
+            cover_url: "c".into(),
+            sources: [("mangalib".to_string(), "1".to_string())].into(),
+            adult: false,
+        }),
+    };
+    let v = serde_json::to_value(&st).unwrap();
+    assert_eq!(
+        v["meta"],
+        json!({"title": "Берсерк", "cover_url": "c", "sources": {"mangalib": "1"}, "adult": false})
+    );
+    assert_eq!(v["uid"], "u1");
+    // state — ровно та же форма, что у state_get.
+    assert_eq!(
+        v["state"],
+        serde_json::to_value(mangadl_core::TitleState::default()).unwrap()
+    );
+    let r = RemoteTitle {
+        uid: "u1".into(),
+        title: "Берсерк".into(),
+        cover_url: "c".into(),
+        adult: false,
+        tracked: true,
+        progress: Some(mangadl_core::library::Progress {
+            chapter: "1-3".into(),
+            page: 7,
+            updated_at: 5,
+        }),
+        updated_at: 5000,
+    };
+    assert_eq!(
+        serde_json::to_value(r).unwrap(),
+        json!({"uid": "u1", "title": "Берсерк", "cover_url": "c", "adult": false, "tracked": true,
+               "progress": {"chapter": "1-3", "page": 7, "updated_at": 5}, "updated_at": 5000})
+    );
+}
+
+/// D65: строка `login_check`/`login_states`/`login://state` — плоская, как
+/// `LoginRow` во фронте (ui/src/ipc/types.ts).
+#[test]
+fn login_row_shape_matches_frontend() {
+    use mangadl_core::login::{LoginState, LOGIN_SITES};
+    use mangadl_tauri_lib::logins::{login_states, LoginRow};
+    use serde_json::json;
+    let row = |state| LoginRow {
+        source_id: "mangalib".into(),
+        state,
+        checked_at: 5,
+    };
+    assert_eq!(
+        serde_json::to_value(row(LoginState::Valid {
+            account: Some("neko".into())
+        }))
+        .unwrap(),
+        json!({"source_id": "mangalib", "state": "valid", "account": "neko", "checked_at": 5})
+    );
+    assert_eq!(
+        serde_json::to_value(row(LoginState::Unknown {
+            reason: "сеть".into()
+        }))
+        .unwrap(),
+        json!({"source_id": "mangalib", "state": "unknown", "reason": "сеть", "checked_at": 5})
+    );
+    for (st, tag) in [
+        (LoginState::Expired, "expired"),
+        (LoginState::Missing, "missing"),
+        (LoginState::NotNeeded, "not_needed"),
+    ] {
+        let v = serde_json::to_value(row(st)).unwrap();
+        assert_eq!(v["state"], tag);
+        let back: LoginRow = serde_json::from_value(v).unwrap();
+        assert_eq!(back.checked_at, 5);
+    }
+    // Строка на каждый сайт реестра; сайтам без входа — not_needed сразу.
+    // Конфиг — во временной папке, чтобы не читать login_state.json пользователя.
+    let tmp = tempfile::tempdir().unwrap().keep();
+    mangadl_core::tokens::set_config_dir(tmp);
+    let all = login_states();
+    assert_eq!(all.len(), mangadl_core::registry::source_meta().len());
+    for r in all
+        .iter()
+        .filter(|r| !LOGIN_SITES.contains(&r.source_id.as_str()))
+    {
+        assert_eq!(r.state, LoginState::NotNeeded, "{}", r.source_id);
+    }
+}
+
+/// Перенос библиотеки: `library_move_plan { from, to }` → план для диалога,
+/// `library_move` → отчёт, событие `library://move` — прогресс (types.ts).
+#[test]
+fn library_move_shapes_match_frontend() {
+    use mangadl_core::library_move::{MoveProgress, MoveReport};
+    let tmp = tempfile::tempdir().unwrap();
+    let from = tmp.path().join("old");
+    let page = from.join("Library").join("Берсерк").join("Глава 1");
+    std::fs::create_dir_all(&page).unwrap();
+    std::fs::write(page.join("001.jpg"), b"abc").unwrap();
+    let to = tmp.path().join("new").display().to_string();
+    let from = from.display().to_string();
+    let plan = mangadl_tauri_lib::library_move::plan_data(&from, &to).expect("план");
+    let v = serde_json::to_value(&plan).unwrap();
+    assert_eq!(
+        keys(&v),
+        ["titles", "files", "bytes", "needs_copy", "free_bytes"]
+    );
+    assert_eq!(
+        (v["titles"].as_u64(), v["bytes"].as_u64()),
+        (Some(1), Some(3))
+    );
+    assert!(v["free_bytes"].as_u64().is_some());
+    // Внутрь самой себя — понятная ошибка, а не паника.
+    let nested = format!("{from}/Library");
+    assert!(mangadl_tauri_lib::library_move::plan_data(&from, &nested)
+        .unwrap_err()
+        .contains("внутрь"));
+
+    let v = serde_json::to_value(MoveProgress::default()).unwrap();
+    assert_eq!(
+        keys(&v),
+        [
+            "done_bytes",
+            "total_bytes",
+            "done_files",
+            "total_files",
+            "current"
+        ]
+    );
+    let v = serde_json::to_value(MoveReport::default()).unwrap();
+    assert_eq!(
+        keys(&v),
+        [
+            "renamed",
+            "titles",
+            "files",
+            "bytes",
+            "skipped",
+            "conflicts",
+            "kept",
+            "cleanup_errors"
+        ]
+    );
 }

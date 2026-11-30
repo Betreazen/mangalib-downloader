@@ -82,3 +82,11 @@ jobs:
           export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$TOOLCHAIN/aarch64-linux-android24-clang"
           cargo check -p mangadl-core --target aarch64-linux-android
+          # Мобильный плагин S5 (Rust-часть; Kotlin собирает Gradle при сборке APK).
+          cargo check -p tauri-plugin-mangadl-mobile --target aarch64-linux-android
+          # Клиент синка S1 (rusqlite bundled: C-SQLite собирается NDK-клэнгом).
+          # Спайк S5-04 подтвердил сборку под x86_64/aarch64-linux-android;
+          # шаг включается сам, когда крейт появится в workspace.
+          if [ -f crates/mangadl-account/Cargo.toml ]; then
+            cargo check -p mangadl-account --target aarch64-linux-android
+          fi

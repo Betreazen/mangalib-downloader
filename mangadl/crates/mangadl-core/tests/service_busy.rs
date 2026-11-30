@@ -37,6 +37,7 @@ impl MangaSource for FakeSource {
             index: 1,
             url: self.page_url.clone(),
             headers: Default::default(),
+            ..Default::default()
         }])
     }
 }
@@ -67,6 +68,7 @@ async fn concurrent_download_of_same_title_is_rejected_as_busy() {
         title: "Тайтл",
         manga_id: "id",
         cover_url: "",
+        adult: None,
     };
     let ch = [ChapterInfo {
         chapter_id: "1".into(),

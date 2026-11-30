@@ -1,0 +1,31 @@
+#!/bin/sh
+# Мониторинг MangaDL для `sudo` без пароля (правило 91-mangadl-status).
+# Только чтение, аргументов не принимает, без пейджера (less дал бы выход в
+# shell), окружение вызывающего не используется. Ставится в
+# /usr/local/sbin/mangadl-status (root:root 0755) командой `install.sh status`.
+set -eu
+if [ "$#" -ne 0 ]; then
+    echo "mangadl-status: аргументы не принимаются" >&2
+    exit 2
+fi
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+SYSTEMD_PAGER=
+export SYSTEMD_PAGER
+
+# Команда CLI сервера от пользователя mangadl с env юнита (файл root 0600).
+admin() {
+    env -i PATH="$PATH" sh -c '
+        set -a; . /etc/mangadl/server.env; set +a
+        exec setpriv --reuid=mangadl --regid=mangadl --init-groups \
+            /opt/mangadl/mangadl-server admin "$@"' mangadl-status "$@"
+}
+
+echo "== трекер (admin tracker)"
+admin tracker
+echo "== сбои клиентов за сутки (admin health)"
+admin health --days 1
+echo "== пользователи (admin users)"
+admin users
+echo "== журнал mangadl-server (200 строк)"
+journalctl --no-pager -u mangadl-server -n 200 -o cat

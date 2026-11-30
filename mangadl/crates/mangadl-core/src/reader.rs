@@ -21,6 +21,8 @@ pub struct LibraryTitle {
     /// Локальный фолбэк обложки: первая страница первой главы (работает офлайн).
     pub cover_page: Option<PathBuf>,
     pub chapters: usize,
+    /// Метка 18+ из manga.json (D14) — для фильтра «Моё».
+    pub adult: Option<bool>,
 }
 
 /// Скачанная глава тайтла (папка с ≥1 страницей).
@@ -33,6 +35,9 @@ pub struct ReaderChapter {
     pub volume: String,
     pub number: String,
     pub pages: usize,
+    /// Сумма размеров страниц, байты: оценка «~M МБ» перед скачкой (S2, Q-S2-6).
+    /// Считается только для одного тайтла (library_title), в скане библиотеки 0.
+    pub bytes: u64,
 }
 
 fn is_image(p: &Path) -> bool {
@@ -68,6 +73,19 @@ fn image_files(dir: &Path) -> Vec<PathBuf> {
         .unwrap_or_default();
     files.sort();
     files
+}
+
+/// Число страниц и их общий размер за один проход. ponytail: размер из
+/// DirEntry::metadata — на Windows он приходит с обходом каталога, без stat.
+fn image_stats(dir: &Path) -> (usize, u64) {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return (0, 0);
+    };
+    rd.filter_map(Result::ok)
+        .filter(|e| is_file_entry(e) && is_image(&e.path()))
+        .fold((0, 0), |(n, b), e| {
+            (n + 1, b + e.metadata().map_or(0, |m| m.len()))
+        })
 }
 
 /// Обратный парс имени папки главы: "Том 1 Глава 2 — Пролог" → ("1", "2"),
@@ -118,6 +136,7 @@ pub fn scan(lib: &Library) -> Vec<LibraryTitle> {
                 .as_ref()
                 .map(|m| m.title.clone())
                 .unwrap_or_else(|| dir.clone()),
+            adult: meta.as_ref().and_then(|m| m.adult),
             cover_url: meta.map(|m| m.cover_url).unwrap_or_default(),
             cover_page,
             chapters: chapters.len(),
@@ -132,6 +151,15 @@ pub fn scan(lib: &Library) -> Vec<LibraryTitle> {
 /// Глава «скачана» = папка существует и содержит ≥1 страницу (инвариант ТЗ).
 pub fn chapter_list(title_dir: &Path) -> Vec<ReaderChapter> {
     chapters_of(title_dir, true)
+}
+
+/// Ключи скачанных глав без подсчёта страниц — для инвентаря (S4): глава
+/// есть, если в её папке ≥1 картинка; листинг папки обрывается на первой.
+pub fn chapter_keys(title_dir: &Path) -> Vec<String> {
+    chapters_of(title_dir, false)
+        .into_iter()
+        .map(|c| c.key)
+        .collect()
 }
 
 /// Есть ли в папке хоть одна картинка — листинг обрывается на первой.
@@ -159,10 +187,10 @@ fn chapters_of(title_dir: &Path, count_pages: bool) -> Vec<ReaderChapter> {
         if dir.ends_with(crate::storage::PART_SUFFIX) {
             continue;
         }
-        let pages = if count_pages {
-            image_files(&path).len()
+        let (pages, bytes) = if count_pages {
+            image_stats(&path)
         } else {
-            usize::from(has_image(&path))
+            (usize::from(has_image(&path)), 0)
         };
         if pages == 0 {
             continue;
@@ -175,6 +203,7 @@ fn chapters_of(title_dir: &Path, count_pages: bool) -> Vec<ReaderChapter> {
             volume,
             number,
             pages,
+            bytes,
             dir,
         });
     }
@@ -238,6 +267,7 @@ mod tests {
         // 2 < 10.5 числом (не строкой), том 1 раньше тома 2.
         assert_eq!(keys, vec!["1-2", "1-10.5", "2-1"]);
         assert_eq!(list[0].pages, 2);
+        assert_eq!(list[0].bytes, 2, "страницы по 1 байту");
         assert_eq!(list[1].volume, "1");
         assert_eq!(list[1].number, "10.5");
     }
@@ -283,7 +313,7 @@ mod tests {
     fn scan_lists_titles_with_meta_and_cover_fallback() {
         let tmp = tempfile::tempdir().unwrap();
         let lib = Library::new(tmp.path());
-        lib.ensure_title("Берсерк", "mangalib", "berserk", "https://c/1.jpg")
+        lib.ensure_title("Берсерк", "mangalib", "berserk", "https://c/1.jpg", None)
             .unwrap();
         mk_chapter(&lib.title_dir("Берсерк"), "Глава 1", 2);
         // Папка-мусор без глав и manga.json — не тайтл.

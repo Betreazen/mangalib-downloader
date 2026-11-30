@@ -51,6 +51,7 @@ impl MangaSource for FakeSource {
             index: 1,
             url: self.page_url.clone(),
             headers: Default::default(),
+            ..Default::default()
         }])
     }
 }
@@ -69,6 +70,7 @@ fn manga<'a>(title: &'a str) -> MangaRef<'a> {
         title,
         manga_id: "id",
         cover_url: "https://c/cover.jpg",
+        adult: None,
     }
 }
 
@@ -378,6 +380,82 @@ async fn force_redownload_clears_stale_pages() {
 }
 
 #[tokio::test]
+async fn overwrite_keeps_old_chapter_until_new_one_is_complete() {
+    // D65 п.7 «Перекачать с этого источника»: провал перекачки не трогает
+    // старую главу; удачная — заменяет её и запоминает новый источник.
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
+    let force = JobOpts {
+        skip_existing: false,
+        ..Default::default()
+    };
+    let r1 = download_chapters(
+        &src(&server, "senkuro"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r1.chapters_done, 1, "{:?}", r1.errors);
+    let dir = tmp.path().join("Library/T/Том 1 Глава 1");
+    std::fs::write(dir.join("099.jpg"), b"old").unwrap();
+
+    let bad = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&bad)
+        .await;
+    let r2 = download_chapters(
+        &src(&bad, "mangalib"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &force,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r2.chapters_failed, 1);
+    assert!(dir.join("099.jpg").exists(), "старая глава цела");
+    assert_eq!(
+        library.read_meta("T").unwrap().chapter_sources["1-1"],
+        "senkuro"
+    );
+
+    let r3 = download_chapters(
+        &src(&server, "mangalib"),
+        &manga("T"),
+        &[chapter("1")],
+        &storage,
+        &library,
+        &force,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(r3.chapters_done, 1, "{:?}", r3.errors);
+    assert!(dir.join("001.jpg").exists() && !dir.join("099.jpg").exists());
+    assert_eq!(
+        library.read_meta("T").unwrap().chapter_sources["1-1"],
+        "mangalib"
+    );
+    let left: Vec<_> = std::fs::read_dir(tmp.path().join("Library/T"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains('~'))
+        .collect();
+    assert!(left.is_empty(), "временные папки убраны: {left:?}");
+}
+
+#[tokio::test]
 async fn number_format_drift_is_same_chapter() {
     // Один сайт отдаёт номер «10», другой — «10.0»: это одна глава
     // (канон-ключ), а не дубль-папка и не вечная «новая» в трекере.
@@ -522,6 +600,44 @@ async fn cancel_stops_between_chapters() {
     assert!(report.cancelled);
     assert_eq!(report.chapters_done, 0);
     assert!(report.errors.iter().any(|e| e.contains("Отменено")));
+    assert_eq!(report.chapters_remaining, 2);
+}
+
+#[tokio::test]
+async fn pause_mid_chapter_finishes_it_and_reports_remaining() {
+    // D44/Q-S2-7: «Пауза» нажата посреди главы 1 — она докачивается целиком,
+    // главы 2 и 3 не начинаются и уходят в остаток.
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
+    let pause = std::sync::atomic::AtomicBool::new(false);
+    let progress = |msg: &str, _: usize, _: usize, _: usize, _: usize| {
+        if msg.starts_with('⬇') {
+            pause.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    };
+    let paused = || pause.load(std::sync::atomic::Ordering::SeqCst);
+    let mut report = download_chapters(
+        &src(&server, "fake"),
+        &manga("T"),
+        &[chapter("1"), chapter("2"), chapter("3")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        Some(&progress),
+        Some(&paused),
+    )
+    .await;
+    assert_eq!(report.chapters_done, 1, "{:?}", report.errors);
+    assert_eq!(report.chapters_remaining, 2);
+    let root = tmp.path().join("Library/T");
+    assert!(root.join("Том 1 Глава 1/001.jpg").exists());
+    assert!(!root.join("Том 1 Глава 2").exists());
+
+    report.mark_paused();
+    assert!(report.paused && !report.cancelled);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
 }
 
 #[test]

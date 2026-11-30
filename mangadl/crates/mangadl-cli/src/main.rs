@@ -178,6 +178,34 @@ async fn cmd_record(source_id: &str, query: &str) -> i32 {
 
 /// Health-чек всех источников лёгким поиском.
 /// stub -> skip, unverified -> warn; exit ≠ 0, если упал verified.
+/// Проверка входов: значения токенов не печатаем — только состояние.
+async fn cmd_login_check(path: Option<&std::path::Path>) {
+    let toks = path.map_or_else(tokens::load_tokens, tokens::load_tokens_from);
+    // Сервер ротирует сессию (ReadManga: remember-me) — обновлённый jar пишем
+    // обратно в тот же файл, иначе проверка сожгла бы вход.
+    let file = path.map(std::path::Path::to_path_buf);
+    mangadl_core::session_jar::set_rotation_sink(move |id, prev, next| {
+        let stored = file
+            .as_deref()
+            .map_or_else(tokens::load_tokens, tokens::load_tokens_from);
+        if stored.get(id).map(|t| t.trim()) != Some(prev.trim()) {
+            return;
+        }
+        let saved = match &file {
+            Some(p) => tokens::save_token_to(p, id, next),
+            None => tokens::save_token(id, next),
+        };
+        match saved {
+            Ok(()) => eprintln!("{id}: сервер обновил куки сессии — сохранено"),
+            Err(e) => eprintln!("{id}: не сохранить обновлённые куки: {e}"),
+        }
+    });
+    for m in registry::source_meta() {
+        let st = mangadl_core::login::check_login(m.id, toks.get(m.id).map(String::as_str)).await;
+        println!("{:<12} {st:?}", m.id);
+    }
+}
+
 async fn cmd_doctor() -> i32 {
     let rows = devtools::run_doctor(&tokens::load_tokens(), "naruto").await;
     println!("{:<12} {:<10} {:>6}  РЕЗУЛЬТАТ", "ID", "СТАТУС", "МС");
@@ -214,6 +242,47 @@ async fn cmd_doctor() -> i32 {
     i32::from(verified_failed)
 }
 
+/// Симулятор сходимости против живого сервера (docs/v3/S1-SIM.md): два
+/// аккаунта во временной папке, случайные правки, офлайн, финальное сравнение.
+async fn cmd_sim(server: &str, sa: &str, sb: &str, seed: u64, steps: usize) -> i32 {
+    use mangadl_account::{client::SyncClient, sim, Account};
+    let tmp = std::env::temp_dir().join(format!("mangadl-sim-{seed}-{}", std::process::id()));
+    let open = |name: &str| Account::open(&tmp.join(name), &format!("sim-{name}"));
+    let (a, b) = match (open("a"), open("b")) {
+        (Ok(a), Ok(b)) => (a, b),
+        (Err(e), _) | (_, Err(e)) => {
+            eprintln!("sim: аккаунт во {}: {e}", tmp.display());
+            return 1;
+        }
+    };
+    let ver = env!("CARGO_PKG_VERSION");
+    let (ca, cb) = (
+        SyncClient::new(server, sa, ver),
+        SyncClient::new(server, sb, ver),
+    );
+    let cfg = sim::SimConfig {
+        seed,
+        steps,
+        titles: 6,
+    };
+    match sim::run(&a, &ca, &b, &cb, &cfg).await {
+        Ok(r) => {
+            println!(
+                "сошлось: правок {}, синков {}, записей {} (папка {})",
+                r.edits,
+                r.syncs,
+                r.records,
+                tmp.display()
+            );
+            0
+        }
+        Err(e) => {
+            eprintln!("НЕ сошлось: {e}");
+            1
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() {
     init_tracing();
@@ -246,11 +315,37 @@ async fn main() {
             std::process::exit(cmd_record(&args[1], &args[2]).await);
         }
         Some("doctor") => std::process::exit(cmd_doctor().await),
+        // login-check [--tokens <путь к tokens.json>]: состояние входа по сайтам (D65).
+        Some("login-check") => {
+            let path = args
+                .iter()
+                .position(|a| a == "--tokens")
+                .and_then(|i| args.get(i + 1));
+            cmd_login_check(path.map(std::path::Path::new)).await;
+        }
+        Some("sim") => {
+            let opt = |name: &str| {
+                args.iter()
+                    .position(|a| a == name)
+                    .and_then(|i| args.get(i + 1))
+                    .cloned()
+            };
+            let (Some(server), Some(sa), Some(sb)) =
+                (opt("--server"), opt("--session-a"), opt("--session-b"))
+            else {
+                eprintln!("sim: нужны --server, --session-a, --session-b (docs/v3/S1-SIM.md)");
+                std::process::exit(2);
+            };
+            let seed = opt("--seed").and_then(|v| v.parse().ok()).unwrap_or(42);
+            let steps = opt("--steps").and_then(|v| v.parse().ok()).unwrap_or(300);
+            std::process::exit(cmd_sim(&server, &sa, &sb, seed, steps).await);
+        }
         _ => {
             eprintln!(
                 "usage: mangadl-cli sources | search <query> [--sources id1,id2] \
                  | test-source <id> <query> | test-all [query] [--verified-only] \
-                 | record <id> <query> | doctor"
+                 | record <id> <query> | doctor \
+                 | sim --server <url> --session-a <t> --session-b <t> [--seed N] [--steps N]"
             );
             std::process::exit(2);
         }

@@ -1,0 +1,16 @@
+{
+  "name": "mangadl-e2e",
+  "private": true,
+  "type": "module",
+  "description": "E2E-стенд и симулятор пользователя для MangaDL.exe (WebView2 + CDP + Playwright)",
+  "scripts": {
+    "smoke": "node run.mjs smoke",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.2"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.65.1"
+  }
+}

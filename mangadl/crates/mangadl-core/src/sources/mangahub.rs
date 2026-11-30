@@ -137,6 +137,7 @@ pub fn parse_pages(html: &str) -> Vec<PageInfo> {
             index: out.len() as u32 + 1,
             url: format!("https:{src}"),
             headers: referer_headers(BASE_URL),
+            ..Default::default()
         });
     }
     out

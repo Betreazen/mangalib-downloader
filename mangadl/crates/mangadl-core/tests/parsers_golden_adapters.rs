@@ -20,6 +20,8 @@ fn remanga_parses_search_fixture() {
     assert_eq!(first.url, "https://remanga.org/manga/berserk_of_gluttony_");
     assert!(first.cover.starts_with("https://remanga.org/media/"));
     assert_eq!(first.chapters_count, Some(91));
+    // is_erotic/is_yaoi = false у всех в фикстуре → метка известна и «нет».
+    assert_eq!(first.adult, Some(false));
     // limit срезает хвост.
     assert_eq!(remanga::parse_search(raw, 3).expect("разобран").len(), 3);
 }
@@ -45,6 +47,8 @@ fn remanga_parses_chapters_page_fixture() {
     assert_eq!((first.volume.as_str(), first.number.as_str()), ("10", "66"));
     assert_eq!(first.team, "ReBots");
     assert_eq!(first.branch_id.as_deref(), Some("84"));
+    // В фикстуре is_paid=false у всех 50 — платных нет.
+    assert!(chapters.iter().all(|c| !c.paid));
 }
 
 #[test]
@@ -183,6 +187,27 @@ fn mangadex_parses_at_home_fixture() {
     assert_eq!(
         pages[0].url,
         "https://uploads.mangadex.org/data/3303dd03ac8d27452cce3f2a882e94b2/1-abc.png"
+    );
+    assert_eq!(
+        pages[0].fallback, None,
+        "база и так uploads — запасной не нужен"
+    );
+}
+
+#[test]
+fn mangadex_md_at_home_node_gets_uploads_fallback() {
+    // D65: узел MD@Home отдавал 404 на все страницы — запасной путь по
+    // документации: тот же /data/<hash>/<file> на uploads.mangadex.org.
+    let raw = r#"{"result":"ok","baseUrl":"https://abc.def.mangadex.network:443/token",
+        "chapter":{"hash":"h1","data":["1.png","2.png"],"dataSaver":[]}}"#;
+    let pages = mangadex::parse_at_home(raw).expect("страницы разобраны");
+    assert_eq!(
+        pages[1].url,
+        "https://abc.def.mangadex.network:443/token/data/h1/2.png"
+    );
+    assert_eq!(
+        pages[1].fallback.as_deref(),
+        Some("https://uploads.mangadex.org/data/h1/2.png")
     );
 }
 

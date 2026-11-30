@@ -1,0 +1,4 @@
+# Артефакты сборки плагина: Gradle и копия tauri-api, которую кладёт tauri-plugin.
+/android/build/
+/android/.gradle/
+/android/.tauri/

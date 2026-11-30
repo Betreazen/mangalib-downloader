@@ -1,0 +1,65 @@
+/* Токены UI-SPEC § 2: «Тушь» (по умолчанию) и «Бумага» (data-theme="light",
+   спека S2 § 7.2). Единственный источник цветов: компоненты своих не держат.
+   Тест контраста (src/lib/contrast.test.ts) читает этот файл. */
+
+:root {
+  --bg: #0f1016;
+  --bg-deep: #0a0b0f;
+  --bg-reader: #07080b;
+  --panel: #171922;
+  --hover: #1f2230;
+  --fg: #e9eaf0;
+  --fg-2: #c5c8d4;
+  --dim: #9096a8;
+  --rule: #e9eaf0;
+  --rule-soft: #2c303d;
+  --accent: #6d85ff;
+  --accent-fg: #0a0b0f;
+  --link: #9aabff;
+  --accent-2: #ff5c9e;
+  --accent-2-fg: #ff5c9e;
+  --ok: #3ecf8e;
+  --warn: #e0a33a;
+  --crit: #ff6b5c;
+  /* Точки растра: тёмные на цветной заливке обложек и аватара. */
+  --dot: rgba(10, 11, 15, 0.5);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --bg: #eceee9;
+  --bg-deep: #e2e5df;
+  --bg-reader: #07080b;
+  --panel: #f7f8f5;
+  --hover: #dde0d9;
+  --fg: #0f1016;
+  --fg-2: #2e3140;
+  --dim: #55596a;
+  --rule: #0f1016;
+  --rule-soft: #c3c8bf;
+  --accent: #2b4bff;
+  --accent-fg: #ffffff;
+  --link: #1f3bd6;
+  --accent-2: #f5307f;
+  --accent-2-fg: #c2125f;
+  --ok: #0a7a52;
+  --warn: #965a00;
+  --crit: #c02a1e;
+  --dot: rgba(15, 16, 22, 0.45);
+  color-scheme: light;
+}
+
+/* Читалка тёмная в обеих темах (спека § 7.2, Q-S2-4): внутри неё — токены «Туши». */
+.dark-reader {
+  --fg: #e9eaf0;
+  --fg-2: #c5c8d4;
+  --dim: #9096a8;
+  --rule: #e9eaf0;
+  --rule-soft: #2c303d;
+  --accent: #6d85ff;
+  --accent-fg: #0a0b0f;
+  --accent-2: #ff5c9e;
+  --accent-2-fg: #ff5c9e;
+  --panel: #171922;
+  color-scheme: dark;
+}

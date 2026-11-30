@@ -7,7 +7,7 @@ pub mod mangabuff;
 pub mod mangadex;
 pub mod mangahub;
 pub mod mangapoisk;
-pub mod newmanga;
+pub mod mock;
 pub mod readmanga;
 pub mod remanga;
 pub mod senkuro;
@@ -59,8 +59,11 @@ pub(crate) const HTML_ACCEPT: &str =
 /// Порт `base.py::_headers` + клиента: UA/Accept (+ Bearer-токен),
 /// редиректы reqwest следует по умолчанию (как follow_redirects=True).
 pub(crate) fn base_client(user_agent: &str, token: Option<&str>) -> reqwest::Client {
-    base_client_accept(user_agent, token, "application/json, text/plain, */*")
+    base_client_accept(user_agent, token, JSON_ACCEPT)
 }
+
+/// Accept по умолчанию (JSON-API и всё прочее).
+pub(crate) const JSON_ACCEPT: &str = "application/json, text/plain, */*";
 
 /// Как `base_client`, но с явным `Accept` (для HTML-сайтов — `HTML_ACCEPT`).
 pub(crate) fn base_client_accept(
@@ -85,7 +88,7 @@ pub(crate) fn base_client_accept(
                 headers.insert(reqwest::header::COOKIE, v);
             }
         } else {
-            // «Bearer …» и «Basic …» (newmanga: HTTP Basic Auth) шлём как есть.
+            // «Bearer …» и «Basic …» (HTTP Basic Auth) шлём как есть.
             let lower = t.to_lowercase();
             let value = if lower.starts_with("bearer ") || lower.starts_with("basic ") {
                 t.to_string()
@@ -98,10 +101,50 @@ pub(crate) fn base_client_accept(
             }
         }
     }
+    builder(user_agent, headers)
+        .build()
+        .expect("reqwest-клиент собирается")
+}
+
+fn builder(user_agent: &str, headers: reqwest::header::HeaderMap) -> reqwest::ClientBuilder {
     crate::http::client_builder()
         .user_agent(user_agent)
         .timeout(Duration::from_secs_f64(config::REQUEST_TIMEOUT_SECS))
         .default_headers(headers)
+}
+
+/// Клиент сайта, чья сессия ротируется (ReadManga: remember-me). Cookie-токен
+/// идёт не статичным заголовком, а через общий jar, который обновляется
+/// `Set-Cookie` ответов (см. `session_jar`); прочие токены — как `base_client_accept`.
+pub(crate) fn rotating_client(
+    source_id: &str,
+    base_url: &str,
+    user_agent: &str,
+    token: Option<&str>,
+    accept: &str,
+    send_remember_me: bool,
+) -> reqwest::Client {
+    let jar = token.and_then(|t| crate::session_jar::SessionJar::shared(source_id, t, base_url));
+    match jar {
+        Some(jar) => session_client(jar, user_agent, accept, send_remember_me),
+        None => base_client_accept(user_agent, token, accept),
+    }
+}
+
+/// Клиент, берущий куки из jar'а и отдающий ему `Set-Cookie` ответов.
+pub(crate) fn session_client(
+    jar: std::sync::Arc<crate::session_jar::SessionJar>,
+    user_agent: &str,
+    accept: &str,
+    send_remember_me: bool,
+) -> reqwest::Client {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Ok(v) = reqwest::header::HeaderValue::from_str(accept) {
+        headers.insert(reqwest::header::ACCEPT, v);
+    }
+    let view = crate::session_jar::JarView::new(jar, send_remember_me);
+    builder(user_agent, headers)
+        .cookie_provider(std::sync::Arc::new(view))
         .build()
         .expect("reqwest-клиент собирается")
 }

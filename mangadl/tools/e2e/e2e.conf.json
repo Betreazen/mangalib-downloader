@@ -1,0 +1,8 @@
+{
+  "identifier": "dev.mangadl.app.e2e",
+  "productName": "MangaDL E2E",
+  "bundle": { "targets": ["nsis"] },
+  "plugins": {
+    "updater": { "dangerousInsecureTransportProtocol": true }
+  }
+}

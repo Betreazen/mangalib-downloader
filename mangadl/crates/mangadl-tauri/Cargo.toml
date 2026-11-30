@@ -36,12 +36,51 @@ async-trait = "0.1.92"
 base64 = "0.22"
 directories = "6.0.0"
 mangadl-core = { path = "../mangadl-core" }
-# oneshot/timeout для headless-моста (tauri и так тянет tokio).
-tokio = { version = "1.53.0", features = ["sync", "time"] }
+# v3 (S1): аккаунт, протокол синка, вход через Google (loopback + PKCE).
+mangadl-account = { path = "../mangadl-account" }
+mangadl-sync = { path = "../mangadl-sync" }
+sha2 = "0.10"
+rand = "0.9"
+url = "2"
+# v7 — id для синка (S1), v4 — install_id устройства (S4, device.json).
+uuid = { version = "1", features = ["v4", "v7"] }
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls", "json", "form"] }
+# oneshot/timeout для headless-моста; net/io-util — loopback-приём кода OAuth.
+tokio = { version = "1.53.0", features = ["sync", "time", "net", "io-util", "macros"] }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# protocol-asset: страницы читалки грузятся через convertFileSrc (Ф2).
-tauri = { version = "2", features = ["protocol-asset"] }
+# protocol-asset: страницы читалки грузятся через convertFileSrc (Ф2);
+# tray-icon: значок в трее (S4, D26).
+tauri = { version = "2", features = ["protocol-asset", "tray-icon"] }
 tauri-plugin-dialog = "2"
+# Мобильный плагин (S5 § 3): insets, open_url; на ПК — заглушки.
+tauri-plugin-mangadl-mobile = { path = "../tauri-plugin-mangadl-mobile" }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+# Только ПК: трей, автозапуск, уведомления, обновления (S4; на Android команды
+# из pc_stubs.rs) и системный браузер для входа через Google (S1: во встроенном
+# webview Google режет OAuth).
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-autostart = "2.7"
+tauri-plugin-notification = "2.8"
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-updater = "2.14"
+tauri-plugin-opener = "2"
+
+# Сессия сервера — в Windows Credential Manager (спека S1 §7.6).
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+# disk_free: свободное место на диске папки вывода (онбординг, S2). Обе уже есть
+# в дереве зависимостей — новых крейтов не добавляют.
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+# Формы IPC S1 (mangadl_sync::ipc) закреплены в tests/ipc_contract.rs.
+wiremock = "0.6"
+tempfile = "3"
+tokio = { version = "1.53.0", features = ["macros", "rt-multi-thread"] }

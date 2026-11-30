@@ -6,8 +6,8 @@ use serde::Serialize;
 
 use crate::source::{MangaSource, SourceStatus};
 use crate::sources::{
-    comx, inkstory, liblib, mangabuff, mangadex, mangahub, mangapoisk, newmanga, readmanga,
-    remanga, senkuro, webtoons,
+    comx, inkstory, liblib, mangabuff, mangadex, mangahub, mangapoisk, mock, readmanga, remanga,
+    senkuro, webtoons,
 };
 
 /// Сводка по источнику для UI/CLI — порт `source_meta()`.
@@ -20,6 +20,8 @@ pub struct SourceMeta {
     pub can_download: bool,
     pub status: SourceStatus,
     pub notes: &'static str,
+    /// Сайт целиком 18+ (D14): при выключенном 18+ не опрашивается.
+    pub adult: bool,
 }
 
 type MakeFn = Box<dyn Fn(Option<String>) -> Box<dyn MangaSource> + Send + Sync>;
@@ -39,15 +41,37 @@ fn lib_entry(site: &'static liblib::LibSite) -> Entry {
             can_download: site.can_download,
             status: SourceStatus::Verified,
             notes: site.notes,
+            adult: site.adult,
         },
         make: Box::new(move |t| Box::new(liblib::LibSource::new(site, t))),
     }
 }
 
 /// Все источники в порядке приоритета — реестр статичен, собирается один раз.
+/// E2E-стенд (env `MANGADL_E2E_MOCK`) подменяет его одним mock-источником —
+/// приложение не видит и не трогает настоящие сайты.
 fn entries() -> &'static [Entry] {
     static REGISTRY: std::sync::OnceLock<Vec<Entry>> = std::sync::OnceLock::new();
-    REGISTRY.get_or_init(build_entries)
+    REGISTRY.get_or_init(|| match mock::base_from_env() {
+        Some(base) => vec![mock_entry(base)],
+        None => build_entries(),
+    })
+}
+
+fn mock_entry(base: &'static str) -> Entry {
+    Entry {
+        meta: SourceMeta {
+            id: mock::ID,
+            name: mock::NAME,
+            base_url: base,
+            lang: "ru",
+            can_download: true,
+            status: SourceStatus::Verified,
+            notes: "E2E-стенд, tools/e2e",
+            adult: false,
+        },
+        make: Box::new(move |_| Box::new(mock::MockSource::new(base))),
+    }
 }
 
 /// Порядок как в registry.py.
@@ -61,6 +85,7 @@ fn build_entries() -> Vec<Entry> {
             can_download,
             status,
             notes,
+            adult: false,
         },
         make,
     };
@@ -144,16 +169,6 @@ fn build_entries() -> Vec<Entry> {
         Box::new(|t| Box::new(mangabuff::MangaBuffSource::new(t))),
     ));
     v.push(entry(
-        newmanga::ID,
-        newmanga::NAME,
-        newmanga::BASE_URL,
-        "ru",
-        true,
-        unverified,
-        newmanga::NOTES,
-        Box::new(|t| Box::new(newmanga::NewMangaSource::new(t))),
-    ));
-    v.push(entry(
         mangapoisk::ID,
         mangapoisk::NAME,
         mangapoisk::BASE_URL,
@@ -231,7 +246,6 @@ mod tests {
                 "hentailib",
                 "readmanga",
                 "mangabuff",
-                "newmanga",
                 "mangapoisk",
                 "comx",
                 "webtoons",
@@ -253,7 +267,6 @@ mod tests {
             "mangadex",
             "readmanga",
             "mangabuff",
-            "newmanga",
             "mangapoisk",
             "webtoons",
             "comx",
@@ -271,7 +284,6 @@ mod tests {
             ("mangadex", SourceStatus::Unverified),
             ("webtoons", SourceStatus::Unverified),
             ("mangabuff", SourceStatus::Unverified),
-            ("newmanga", SourceStatus::Unverified),
             ("readmanga", SourceStatus::Unverified),
             ("comx", SourceStatus::Unverified),
         ] {

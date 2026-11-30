@@ -213,7 +213,17 @@ pub async fn download_chapter_pages(
         async move {
             let _permit = sem.acquire().await.expect("семафор не закрывается");
             let headers = (!p.headers.is_empty()).then_some(&p.headers);
-            let data = fetch_full_bytes(client, &p.url, headers, limiter, &opts.retry).await?;
+            let data = match fetch_full_bytes(client, &p.url, headers, limiter, &opts.retry).await {
+                Ok(d) => d,
+                // Запасной адрес страницы (mangadex: узел MD@Home → uploads, D65).
+                Err(e) => match &p.fallback {
+                    Some(alt) => {
+                        tracing::debug!(index = p.index, error = %e, alt, "страница — с запасного адреса");
+                        fetch_full_bytes(client, alt, headers, limiter, &opts.retry).await?
+                    }
+                    None => return Err(e),
+                },
+            };
             tracing::debug!(index = p.index, bytes = data.len(), url = %p.url, "страница получена");
             if data.is_empty() {
                 tracing::warn!(index = p.index, url = %p.url, "пустой ответ, страница пропущена");

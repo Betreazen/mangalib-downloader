@@ -198,6 +198,21 @@ pub fn parse_download(raw: &str) -> Result<String, SourceError> {
     Ok(format!("https:{}", data.replace("\\/", "/")))
 }
 
+/// С 2026-11 анонимный запрос к com-x.life уводит редиректом на JS-заглушку
+/// `/_c?t=…` (404). Обычным HTTP-клиентом она не проходится, нужна сессия из
+/// окна входа: отдаём `AuthRequired` вместо «HTTP 404», который выглядел как
+/// «страницы нет». Трекер S3 считает это сбоем цели, а не блоком сайта.
+fn antibot_to_auth(e: SourceError) -> SourceError {
+    match e {
+        SourceError::Http(_, ref msg) if msg.contains("(редирект на /_c)") => {
+            SourceError::AuthRequired(format!(
+                "{NAME} (анти-бот-заглушка — войдите на сайт в окне входа)"
+            ))
+        }
+        other => other,
+    }
+}
+
 pub struct ComXSource {
     client: reqwest::Client,
     policy: http::RetryPolicy,
@@ -222,7 +237,8 @@ impl ComXSource {
             None,
             &self.policy,
         )
-        .await?;
+        .await
+        .map_err(antibot_to_auth)?;
         let text = resp.text().await.map_err(|e| {
             SourceError::Http(NAME.into(), format!("запрос не удался: {url} :: {e}"))
         })?;
@@ -315,6 +331,7 @@ impl MangaSource for ComXSource {
             index: 1,
             url,
             headers: HashMap::from([("Referer".to_string(), referer)]),
+            ..Default::default()
         }])
     }
 }
@@ -322,6 +339,18 @@ impl MangaSource for ComXSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn antibot_redirect_becomes_auth_required() {
+        let e = antibot_to_auth(SourceError::Http(
+            "https://com-x.life/search/x".into(),
+            "HTTP 404 (редирект на /_c)".into(),
+        ));
+        assert!(matches!(e, SourceError::AuthRequired(ref m) if m.contains("окне входа")));
+        // Обычный 404 остаётся как есть.
+        let e = antibot_to_auth(SourceError::Http("u".into(), "HTTP 404".into()));
+        assert!(matches!(e, SourceError::Http(_, ref m) if m == "HTTP 404"));
+    }
 
     #[test]
     fn search_extracts_story_path_title_url_dedup() {

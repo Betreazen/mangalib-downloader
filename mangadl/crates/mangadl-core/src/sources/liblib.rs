@@ -35,6 +35,8 @@ pub struct LibSite {
     pub site_id: u32,
     pub can_download: bool,
     pub notes: &'static str,
+    /// Сайт целиком 18+ (D14): при выключенном 18+ не опрашивается.
+    pub adult: bool,
 }
 
 pub static MANGALIB: LibSite = LibSite {
@@ -44,6 +46,7 @@ pub static MANGALIB: LibSite = LibSite {
     site_id: 1,
     can_download: true,
     notes: "",
+    adult: false,
 };
 
 pub static YAOILIB: LibSite = LibSite {
@@ -53,6 +56,7 @@ pub static YAOILIB: LibSite = LibSite {
     site_id: 2,
     can_download: true,
     notes: "",
+    adult: true,
 };
 
 pub static HENTAILIB: LibSite = LibSite {
@@ -62,7 +66,20 @@ pub static HENTAILIB: LibSite = LibSite {
     site_id: 4,
     can_download: true,
     notes: "18+: почти всё требует токен авторизации.",
+    adult: true,
 };
+
+/// Метка 18+ тайтла: сайт целиком 18+ или `ageRestriction.id >= 4`
+/// («18+»; у 0–3 метки до 16+). Нет поля — `None`.
+fn lib_adult(it: &Value, site: &LibSite) -> Option<bool> {
+    if site.adult {
+        return Some(true);
+    }
+    it.get("ageRestriction")
+        .and_then(|a| a.get("id"))
+        .and_then(Value::as_u64)
+        .map(|id| id >= 4)
+}
 
 use super::{py_str, str_or_empty};
 
@@ -156,6 +173,7 @@ pub fn parse_search(
             extra: serde_json::json!({
                 "items_count": it.get("items_count").cloned().unwrap_or(Value::Null)
             }),
+            adult: lib_adult(it, site),
         });
     }
     Ok(out)
@@ -232,6 +250,7 @@ pub fn parse_catalog(raw: &str, site: &LibSite) -> Result<(Vec<CatalogEntry>, bo
             rating: average,
             rating_scale: 10.0,
             votes,
+            adult: lib_adult(it, site),
         });
     }
     let has_next = v
@@ -253,6 +272,21 @@ fn team_label(teams: &[String]) -> String {
         UNSIGNED_LABEL.into()
     } else {
         names.join(", ")
+    }
+}
+
+/// HentaiLib без действующего токена (нет или истёк) отвечает 404 на любую
+/// главу, хотя поиск и список глав анонимны (SITES.md). Отдаём `AuthRequired`:
+/// «HTTP 404» выглядел как сломанный адаптер.
+fn chapter_404_to_auth(site: &LibSite, e: SourceError) -> SourceError {
+    match e {
+        SourceError::Http(_, ref msg) if site.id == "hentailib" && msg.starts_with("HTTP 404") => {
+            SourceError::AuthRequired(format!(
+                "{} (нужен действующий токен: без него главы отдают 404)",
+                site.name
+            ))
+        }
+        other => other,
     }
 }
 
@@ -313,6 +347,7 @@ pub fn parse_chapters(raw: &str, site: &LibSite) -> Result<Vec<ChapterInfo>, Sou
                 name: name.clone(),
                 team: team_label(&teams),
                 branch_id: branch_id.map(|b| b.to_string()),
+                paid: false, // ponytail: *Lib платность не отдаёт в списке — всплывёт Locked при скачке
             });
         }
     }
@@ -570,7 +605,8 @@ impl MangaSource for LibSource {
         }
         let raw = self
             .get_text(&format!("{LIB_API_BASE}/manga/{manga_id}/chapter"), &q)
-            .await?;
+            .await
+            .map_err(|e| chapter_404_to_auth(self.site, e))?;
         let pages = parse_chapter_pages(&raw, self.site)?;
         let sample = pages
             .first()
@@ -585,6 +621,7 @@ impl MangaSource for LibSource {
                 index: p.index,
                 url: build_image_url(&server, &p.url_path),
                 headers: headers.clone(),
+                ..Default::default()
             })
             .collect())
     }
@@ -649,6 +686,23 @@ mod tests {
         let raw = r#"{"data":{"pages":[],"restricted_view":{"is_open":false,"price":5}}}"#;
         let err = parse_chapter_pages(raw, &MANGALIB).expect_err("платная");
         assert!(matches!(err, SourceError::Locked(_)));
+    }
+
+    #[test]
+    fn hentailib_chapter_404_means_auth_required() {
+        let e404 = || SourceError::Http("u".into(), "HTTP 404".into());
+        let err = chapter_404_to_auth(&HENTAILIB, e404());
+        assert!(matches!(err, SourceError::AuthRequired(ref m) if m.contains("токен")));
+        // У mangalib 404 — настоящая «нет главы», не подменяем.
+        assert!(matches!(
+            chapter_404_to_auth(&MANGALIB, e404()),
+            SourceError::Http(..)
+        ));
+        let e500 = SourceError::Http("u".into(), "HTTP 500".into());
+        assert!(matches!(
+            chapter_404_to_auth(&HENTAILIB, e500),
+            SourceError::Http(..)
+        ));
     }
 
     #[test]

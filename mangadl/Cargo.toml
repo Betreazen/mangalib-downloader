@@ -4,10 +4,15 @@ members = [
     "crates/mangadl-core",
     "crates/mangadl-cli",
     "crates/mangadl-tauri",
+    "crates/mangadl-sync",
+    "crates/mangadl-server",
+    "crates/mangadl-account",
+    "tools/device-sim",
+    "crates/tauri-plugin-mangadl-mobile",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.3.7"
 edition = "2021"
 rust-version = "1.96"
 license = "MIT"

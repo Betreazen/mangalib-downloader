@@ -1,19 +1,50 @@
 {
   "name": "mangadl-ui",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.3.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview"
+    "dev:fake": "vite --mode fake",
+    "check": "tsc --noEmit -p .",
+    "lint": "oxlint src e2e",
+    "build": "tsc --noEmit -p . && vite build",
+    "test": "vitest run",
+    "e2e": "playwright test",
+    "compare": "node e2e/compare.mjs",
+    "postbuild": "node e2e/no-fake.mjs"
   },
   "dependencies": {
-    "@tauri-apps/api": "^2"
+    "@fontsource/dela-gothic-one": "^5.3.0",
+    "@fontsource/golos-text": "^5.3.0",
+    "@fontsource/jetbrains-mono": "^5.3.0",
+    "@number-flow/react": "^0.6.2",
+    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-virtual": "^3.14.29",
+    "@tauri-apps/api": "~2.12",
+    "clsx": "^2.1.1",
+    "cmdk": "^1.1.1",
+    "lucide-react": "^1.84.0",
+    "motion": "^14.14.0",
+    "radix-ui": "^1.8.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "sonner": "^2.0.8",
+    "wouter": "^3.13.0",
+    "zustand": "^5.1.0"
   },
   "devDependencies": {
-    "@sveltejs/vite-plugin-svelte": "^6",
-    "svelte": "^5",
-    "vite": "^7"
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "oxlint": "^1.95.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

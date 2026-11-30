@@ -44,6 +44,9 @@ pub struct SearchResult {
     pub chapters_count: Option<u32>, // если сайт отдаёт сразу в поиске
     #[serde(default)]
     pub extra: serde_json::Value, // прочее для адаптера
+    /// Возрастная метка 18+ (D14): `None` — сайт метку не отдаёт.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adult: Option<bool>,
 }
 
 impl SearchResult {
@@ -67,6 +70,10 @@ pub struct ChapterInfo {
     pub team: String, // команда перевода, если известна
     #[serde(default)]
     pub branch_id: Option<String>, // ветка перевода, если сайт их различает
+    /// Платная и не куплена — UI не даёт её выбрать. Знают не все сайты:
+    /// у остальных `false`, а платность всплывёт при скачке (`Locked`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paid: bool,
 }
 
 impl ChapterInfo {
@@ -131,6 +138,10 @@ pub struct PageInfo {
     pub url: String,
     #[serde(default)]
     pub headers: HashMap<String, String>,
+    /// Запасной URL, если основной не отдал страницу (mangadex: узел
+    /// MD@Home → `uploads.mangadex.org`, D65). Заголовки те же.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
 }
 
 /// Запись каталога сайта для сводного топа (Ф4): оценка в родной шкале
@@ -150,6 +161,9 @@ pub struct CatalogEntry {
     /// Родная шкала оценки (обычно 10, бывает 5).
     pub rating_scale: f32,
     pub votes: u32,
+    /// Возрастная метка 18+ (D14), как в `SearchResult`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adult: Option<bool>,
 }
 
 /// Абстрактный источник. Адаптеры задают id/name/base_url и три метода.
@@ -191,6 +205,22 @@ pub trait MangaSource: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adult_is_optional_and_not_serialized_when_unknown() {
+        // Старый JSON без поля читается, а None не пишется: фикстуры и кэши v2 не меняются.
+        let r: SearchResult =
+            serde_json::from_str(r#"{"source_id":"a","manga_id":"b","title":"T"}"#).unwrap();
+        assert_eq!(r.adult, None);
+        assert!(!serde_json::to_string(&r).unwrap().contains("adult"));
+        let r = SearchResult {
+            adult: Some(true),
+            ..r
+        };
+        assert!(serde_json::to_string(&r)
+            .unwrap()
+            .contains(r#""adult":true"#));
+    }
 
     #[test]
     fn label_with_volume_and_name() {

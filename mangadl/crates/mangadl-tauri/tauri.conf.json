@@ -1,7 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MangaDL",
-  "version": "0.1.0",
   "identifier": "dev.mangadl.app",
   "build": {
     "beforeDevCommand": "npm --prefix ../ui run dev",
@@ -14,8 +13,10 @@
     "windows": [
       {
         "title": "MangaDL",
-        "width": 1100,
-        "height": 780
+        "width": 1280,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 640
       }
     ],
     "security": {
@@ -28,7 +29,9 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -36,5 +39,16 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFBOTRFNjdBRjhCNDQ1M0MKUldROFJiVDRldWFVcXVKVUhYMXJqalJrdVFzeXE4dG9BOUJleDFHWG94YUp1R3pzczU4dm90bk0K",
+      "endpoints": [
+        "https://193-181-219-218.sslip.io/v1/update/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }
