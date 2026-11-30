@@ -9,7 +9,17 @@ use governor::Quota;
 
 use crate::{config, error::SourceError};
 
-pub type Limiter = governor::DefaultDirectRateLimiter;
+/// Лимитер на системных монотонных часах (std `Instant`), а не на `quanta`
+/// (часы governor по умолчанию): на x86_64 quanta читает TSC, а в виртуалке
+/// (эмулятор Android x86_64) TSC скачет между vCPU — `until_ready()` вычислял
+/// ожидание далеко в будущем, и скачка вставала навсегда (S5-07, ~9% прогонов
+/// download-bg; потоки спят, таймауты reqwest не срабатывают — ждёт лимитер).
+pub type Limiter = governor::RateLimiter<
+    governor::state::NotKeyed,
+    governor::state::InMemoryState,
+    governor::clock::MonotonicClock,
+    governor::middleware::NoOpMiddleware<std::time::Instant>,
+>;
 
 /// Токен-бакет: не более `rps` запросов в секунду (с burst = ceil(rps),
 /// как capacity = max(1, rate) в Python RateLimiter).
@@ -17,10 +27,11 @@ pub fn rate_limiter(rps: f64) -> Limiter {
     let rps = rps.max(0.1);
     let period = Duration::from_secs_f64(1.0 / rps);
     let burst = NonZeroU32::new((rps.ceil() as u32).max(1)).expect("burst >= 1");
-    Limiter::direct(
+    Limiter::direct_with_clock(
         Quota::with_period(period)
             .expect("period > 0")
             .allow_burst(burst),
+        governor::clock::MonotonicClock,
     )
 }
 
@@ -214,6 +225,29 @@ pub async fn request_with_retries(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Лимитер на монотонных часах: burst отпускает сразу, дальше ждёт около
+    /// периода — не «вечность» (регрессия S5-07: на quanta/TSC в эмуляторе
+    /// until_ready() засыпал навсегда). Сам скачок TSC здесь не воспроизвести —
+    /// тест держит поведение и тип часов (компилятор не даст вернуть quanta).
+    #[tokio::test]
+    async fn limiter_waits_about_one_period_after_burst() {
+        let lim: Limiter = rate_limiter(20.0); // burst 20, период 50 мс
+        let t0 = std::time::Instant::now();
+        for _ in 0..20 {
+            lim.until_ready().await;
+        }
+        assert!(
+            t0.elapsed() < Duration::from_millis(30),
+            "burst — без ожидания"
+        );
+        lim.until_ready().await;
+        let waited = t0.elapsed();
+        assert!(
+            waited < Duration::from_millis(500),
+            "после burst ждём ~период, а не {waited:?}"
+        );
+    }
 
     #[test]
     fn status_message_names_redirect_target_only_when_path_changed() {
