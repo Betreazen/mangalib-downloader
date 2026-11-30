@@ -28,6 +28,8 @@ export const scenario = (new URLSearchParams(location.search).get("fake") ?? "de
 
 const now = () => Date.now();
 const STILL = new URLSearchParams(location.search).has("still");
+/** `?phone` — приложение на телефоне (bootstrap.desktop = false), это устройство — телефон. */
+const PHONE = new URLSearchParams(location.search).has("phone");
 const delay = (ms: number) =>
   new Promise((r) => setTimeout(r, scenario === "slow" ? ms * 10 : ms));
 
@@ -173,7 +175,7 @@ function mergeState(cur: T.TitleState, patch: Partial<T.TitleState>): T.TitleSta
 type Handlers = { [K in Cmd]?: (a: Args<K>) => Ret<K> | Promise<Ret<K>> };
 
 const handlers: Handlers = {
-  app_bootstrap: () => ({ mode: "", devtools: true, desktop: true, sources: D.SOURCES }),
+  app_bootstrap: () => ({ mode: "", devtools: true, desktop: !PHONE, sources: D.SOURCES }),
   default_output_dir: () => D.FAKE_ROOT,
   // e2e подменяет выбор папки через `__fakePick` (смена папки → перенос библиотеки).
   pick_output_dir: () => (window as unknown as { __fakePick?: string }).__fakePick ?? D.FAKE_ROOT,
@@ -368,7 +370,7 @@ const handlers: Handlers = {
     return null;
   },
   // S4-03
-  devices_list: () => (signedIn ? D.devices(now()).filter((d) => !revoked.has(d.id)) : []),
+  devices_list: () => (signedIn ? D.devices(now(), PHONE).filter((d) => !revoked.has(d.id)) : []),
   device_revoke: ({ id }) => (revoked.add(id), null),
   inventory_all: () =>
     Object.fromEntries(Object.entries(inv).map(([uid, list]) => [uid, list.map(({ segments: _s, keys: _k, ...e }) => e)])),

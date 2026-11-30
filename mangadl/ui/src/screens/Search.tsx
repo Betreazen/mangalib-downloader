@@ -10,7 +10,7 @@ import { queryClient } from "../app/runtime";
 import { Chip } from "../components/Chip";
 import { Cover } from "../components/Cover";
 import { call, has } from "../ipc/api";
-import { useBootstrap, useHistory, useLibrary, useLibraryDetails, useRecent, useSettings } from "../ipc/queries";
+import { useBootstrap, useHistory, useLibrary, useLibraryDetails, useRecent, useSettings, useHere } from "../ipc/queries";
 import { Recent } from "./Main";
 import type { AggregatedTitle } from "../ipc/types";
 import { searchSources, visible } from "../lib/adult";
@@ -133,13 +133,14 @@ function Row({ t, first, q, ids }: { t: AggregatedTitle; first: boolean; q: stri
   const lib = useLibrary();
   const recent = useRecent();
   const boot = useBootstrap();
+  const here = useHere();
   const best = bestPerSource(t);
   const top = best[0];
   const alt = [...new Set(t.matches.flatMap((m) => m.result.alt_titles))].filter((a) => a !== t.key_title);
   const mine = lib.data?.find((l) => normTitle(l.title) === normTitle(t.key_title));
   const seen = recent.data?.find((h) => normTitle(h.value.title) === normTitle(t.key_title));
   const name = (id: string) => boot.data?.sources.find((s) => s.id === id)?.name ?? id;
-  const where = mine ? `на ПК ${mine.chapters}` : seen ? `смотрел ${ago(seen.updated_at)}` : "не скачано";
+  const where = mine ? `${here.short} ${mine.chapters}` : seen ? `смотрел ${ago(seen.updated_at)}` : "не скачано";
   const href = `/title?norm=${encodeURIComponent(normTitle(t.key_title))}&from=${encodeURIComponent(q)}`;
 
   // Тайтл уже найден — кладём его в кэш Тайтла, чтобы тот не искал заново.
@@ -171,10 +172,10 @@ function Row({ t, first, q, ids }: { t: AggregatedTitle; first: boolean; q: stri
             ))}
           </span>
         </div>
-        <span className="flex flex-col items-end gap-1 text-right mob:col-span-2 mob:flex-row mob:items-baseline mob:justify-between">
-          <span className="eyebrow">лучший источник</span>
-          <b className={clsx(top?.chapters_count != null ? "font-display text-[20px] font-normal" : "text-[13px] text-fg-2")}>{top?.chapters_count != null ? `${top.chapters_count} гл.` : "уточню при открытии"}</b>
-          <span className={clsx("num text-[11px]", mine ? "text-ok" : "text-dim")}>{where}</span>
+        <span className="flex flex-col items-end gap-1 text-right mob:col-span-2 mob:flex-row mob:flex-wrap mob:items-baseline mob:justify-start mob:gap-x-3 mob:text-left">
+          <span className="eyebrow whitespace-nowrap">лучший источник</span>
+          <b className={clsx("whitespace-nowrap", top?.chapters_count != null ? "font-display text-[20px] font-normal" : "text-[13px] text-fg-2")}>{top?.chapters_count != null ? `${top.chapters_count} гл.` : "уточню при открытии"}</b>
+          <span className={clsx("num text-[11px] whitespace-nowrap mob:ml-auto", mine ? "text-ok" : "text-dim")}>{where}</span>
         </span>
       </Link>
     </li>

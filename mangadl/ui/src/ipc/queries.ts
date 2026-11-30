@@ -5,10 +5,14 @@ import { useEffect } from "react";
 import { queryClient } from "../app/runtime";
 import { device, useDevice } from "../state/device";
 import { call, has } from "./api";
+import { hereOf, type Here } from "../lib/here";
 import type { AutoOutcome, HistoryKind, LibraryTitleDetail, RecentValue, SyncedSettings, HistoryItem } from "./types";
 
 export const useBootstrap = () =>
   useQuery({ queryKey: ["bootstrap"], queryFn: () => call("app_bootstrap"), staleTime: Infinity });
+
+/** «Этот ПК» / «Этот телефон» — по bootstrap.desktop (lib/here). */
+export const useHere = (): Here => hereOf(useBootstrap().data?.desktop);
 
 export const useAuth = () => useQuery({ queryKey: ["auth"], queryFn: () => call("auth_status") });
 
