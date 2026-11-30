@@ -1,0 +1,18 @@
+# «Второе устройство» без GUI (S4 §11.3) поверх клиента синка S1. Контракт
+# запуска — tools/e2e/lib/device-sim.mjs (стенд S5): разовые команды печатают
+# один JSON, `serve` — по строке JSON на событие.
+[package]
+name = "device-sim"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+mangadl-account = { path = "../../crates/mangadl-account" }
+mangadl-core = { path = "../../crates/mangadl-core", default-features = false }
+mangadl-sync = { path = "../../crates/mangadl-sync" }
+serde_json = "1"
+tokio = { version = "1.53.0", features = ["rt-multi-thread", "macros", "time"] }
+uuid = { version = "1", features = ["v7"] }

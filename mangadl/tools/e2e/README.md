@@ -122,7 +122,8 @@ device-sim на заглушке, читалка базы уведомлений
 | `v2-regression` | повторная скачка (skip-existing), закладка и прогресс в state.json, настройки после перезапуска, «Продолжить» | ПК |
 | `install` | тихая установка E2E-сборки → запуск → удаление без следов | ПК (нужен `build.mjs --installer`) |
 | `server-smoke` | локальный mangadl-server: health, dev-сессия, `/v1/me`, 401 | без GUI (нужен `cargo build -p mangadl-server`) |
-| `plugin` | мобильный плагин: insets, open_url, сессия в Keystore, проба входа Google | `--android` (на ПК — заглушки) |
+| `plugin` | мобильный плагин: insets, open_url, сессия в Keystore, проба входа Google, foreground-service | `--android` (на ПК — заглушки) |
+| `download-bg` | 40 глав, приложение свёрнуто (HOME): сервис на переднем плане, итоговое уведомление, все главы на диске | `--android` |
 | `tray` (S4) | трей, подсказка, крестик → трей, «Открыть», второй запуск, автозапуск, трей выкл. → выход | ПК, `--port 9224` |
 | `notify` (S4) | тост доходит до Windows (по базе уведомлений) | только установленная сборка, через `installed-e2e.ps1` |
 | `updater`, `updater-badsig` (S4) | 0.0.1 ставит 0.0.2; битая подпись — отказ | через `installed-e2e.ps1` |

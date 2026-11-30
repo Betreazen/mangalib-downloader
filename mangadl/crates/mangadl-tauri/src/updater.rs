@@ -194,6 +194,10 @@ pub async fn update_install(app: AppHandle, state: State<'_, UpdaterState>) -> R
         .unwrap_or_else(|e| e.into_inner())
         .clone()
         .ok_or("Сначала проверьте обновления.")?;
+    // Последний синк перед установкой (S1 §16): ≤ 15 с, без сети — пропуск.
+    if let Err(e) = crate::account_hub::hub().flush().await {
+        tracing::warn!(error = %e, "синк перед обновлением не удался");
+    }
     let h = app.clone();
     let mut got: u64 = 0;
     up.download_and_install(

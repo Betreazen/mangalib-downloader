@@ -9,6 +9,9 @@ pub mod account_hub;
 pub mod auth;
 pub mod commands;
 pub mod commands_s1;
+// Android: foreground-service на время скачки (S5 § 7).
+#[cfg(target_os = "android")]
+mod mobile_service;
 pub mod session_store;
 
 /// Команды IPC S1 (таблица «Формы IPC S1» в плане S1). Сверяется с
@@ -38,6 +41,9 @@ pub const S1_COMMANDS: [&str; 18] = [
 /// у WebView2 несёт `Edg/…` и webview-маркер — Google блокирует OAuth в таких
 /// вебвью (`disallowed_useragent`), а анти-бот страницы им же режут мост.
 /// Живёт в корне: модули-потребители закрыты разными cfg (desktop / devtools).
+/// Оба потребителя — только desktop: на Android константа была мёртвой и
+/// валила clippy `-D warnings` под Android-целью.
+#[cfg(desktop)]
 pub(crate) const LOGIN_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
      AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36";
 
@@ -79,6 +85,10 @@ pub mod headless_bridge;
 
 // Настройки устройства (device.json, S4) — на всех платформах (install_id).
 pub mod device_config;
+// Устройства, инвентарь, автоскачка, удалённые команды (S4) — на всех платформах.
+pub mod devices;
+// Автоскачка по правилам устройства: подсказки трекера + клиентский таймер (S4).
+pub mod autodl;
 
 // Трей, автозапуск, уведомления, обновления — только ПК (S4). На мобиле
 // одноимённые заглушки из одного файла, чтобы списки команд были общими.
@@ -294,6 +304,19 @@ macro_rules! handler {
             updater::update_status,
             updater::update_check,
             updater::update_install,
+            devices::devices_list,
+            devices::device_revoke,
+            devices::inventory_all,
+            devices::inventory_title,
+            devices::autodl_rule_get,
+            devices::autodl_rule_set,
+            devices::autodl_title_get,
+            devices::autodl_title_set,
+            devices::remote_download,
+            devices::remote_commands_sent,
+            devices::remote_command_cancel,
+            devices::remote_commands_pending,
+            devices::remote_command_report,
             $($extra),*
         ]
     };
@@ -303,6 +326,8 @@ macro_rules! handler {
 fn setup_account(app: &tauri::App) {
     use tauri::Manager;
     let hub = account_hub::hub();
+    #[cfg(target_os = "android")]
+    crate::session_store::set_app(app.handle().clone());
     hub.init_dirs(
         app.path().app_data_dir().ok(),
         app.path().app_config_dir().ok(),
@@ -433,5 +458,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         updater::init(app);
     }
     setup_account(app);
+    devices::init(app.handle());
+    autodl::init(app.handle());
     Ok(())
 }

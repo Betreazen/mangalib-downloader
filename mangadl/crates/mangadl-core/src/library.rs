@@ -386,7 +386,7 @@ impl Library {
     }
 
     /// Тайтлы с manga.json: (имя папки, meta).
-    fn titles(&self) -> Vec<(String, MangaMeta)> {
+    pub fn titles(&self) -> Vec<(String, MangaMeta)> {
         let Ok(rd) = std::fs::read_dir(&self.root) else {
             return Vec::new();
         };

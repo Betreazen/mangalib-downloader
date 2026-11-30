@@ -1554,6 +1554,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "device-sim"
+version = "0.1.0"
+dependencies = [
+ "mangadl-account",
+ "mangadl-core",
+ "mangadl-sync",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"

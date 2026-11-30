@@ -160,7 +160,17 @@ pub async fn download_chapters(
 
     let storage = FsStorage::new(&output_root);
     let library = Library::new(&output_root);
+    // Android (S5 § 7): foreground-service на время джоба — не убьётся свёрнутым.
+    #[cfg(target_os = "android")]
+    let fgs = std::sync::Mutex::new(crate::mobile_service::DownloadService::start(
+        &app,
+        &manga_title,
+    ));
     let progress = |msg: &str, ch: usize, ch_total: usize, p: usize, p_total: usize| {
+        #[cfg(target_os = "android")]
+        if let Ok(mut s) = fgs.lock() {
+            s.progress(ch, ch_total, p, p_total);
+        }
         // Потерянное событие не должно ронять скачку.
         let _ = app.emit(
             "download://progress",
@@ -196,6 +206,10 @@ pub async fn download_chapters(
         return Err("Этот тайтл сейчас докачивает трекер — повторите позже.".into());
     }
     note_download(&library, &manga_title, &source_id, &report);
+    if report.chapters_done > 0 {
+        // Инвентарь тайтла (S4 §3.2): новые главы видны другим устройствам.
+        crate::devices::publish_soon(&output_root, Some(manga_title.clone()));
+    }
     Ok(report)
 }
 
@@ -307,12 +321,15 @@ pub async fn library_list(app: tauri::AppHandle, output_root: String) -> Vec<rea
     let lib = Library::new(&output_root);
     allow_library_assets(&app, &lib);
     // spawn_blocking: скан большой библиотеки — секунды блокирующего I/O.
-    tauri::async_runtime::spawn_blocking(move || reader::scan(&lib))
+    let list = tauri::async_runtime::spawn_blocking(move || reader::scan(&lib))
         .await
         .unwrap_or_else(|e| {
             tracing::warn!(error = %e, "library_list: скан упал");
             Vec::new()
-        })
+        });
+    // Инвентарь устройства (S4 §3.2): полный скан уже был, сверка — в фоне.
+    crate::devices::publish_soon(&output_root, None);
+    list
 }
 
 #[tauri::command]

@@ -8,8 +8,6 @@ use axum::{
     routing::{delete, get},
     Json, Router,
 };
-use serde::{Deserialize, Serialize};
-
 use mangadl_sync::{Kind, Record};
 use rusqlite::Transaction;
 
@@ -127,19 +125,8 @@ fn tombstone(kind: Kind, scope: String, key: String) -> Record {
     record(kind, scope, key, None)
 }
 
-/// Строка «Мои устройства» (UI-SPEC «Настройки → Аккаунт»). Сколько глав на
-/// устройстве, клиент считает сам по записям `inventory`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DeviceRow {
-    pub id: String,
-    pub name: String,
-    pub platform: String,
-    pub app_version: String,
-    pub created_at: i64,
-    pub last_seen: i64,
-    /// Устройство, с которого пришёл запрос.
-    pub current: bool,
-}
+/// DTO ответа — общий с клиентом (`mangadl_sync::DeviceRow`).
+pub use mangadl_sync::DeviceRow;
 
 fn routes() -> Router<AppState> {
     Router::new()
