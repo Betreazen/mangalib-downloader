@@ -128,10 +128,14 @@ if ($Apk) {
   $apkName = "MangaDL-$($m.version).apk"
   Copy-Item $Apk "$OutDir/files/$apkName" -Force
   $base = $Endpoint -replace 'latest\.json$', ''
+  # signature обязательна: updater ПК (tauri) разбирает ВСЕ платформы манифеста,
+  # и запись без signature роняет проверку обновлений на ПК («missing field
+  # `signature`», 0.3.5). APK проверяется по sha256, подпись ему не нужна.
   $m.platforms["android-$ApkArch"] = @{
-    url     = "${base}files/$apkName"
-    version = $m.version
-    sha256  = (Get-FileHash "$OutDir/files/$apkName" -Algorithm SHA256).Hash.ToLower()
+    url       = "${base}files/$apkName"
+    version   = $m.version
+    sha256    = (Get-FileHash "$OutDir/files/$apkName" -Algorithm SHA256).Hash.ToLower()
+    signature = ""
   }
   $m | ConvertTo-Json -Depth 6 | Set-Content "$OutDir/latest.json" -Encoding utf8
   "APK в манифесте: android-$ApkArch → $apkName"
@@ -157,6 +161,9 @@ if ($Publish) {
   # Проверка снаружи, как её увидят клиенты.
   $live = Invoke-RestMethod -Uri $Endpoint -Headers @{ "Cache-Control" = "no-cache" }
   if ($live.version -ne $version) { throw "сервер отдаёт latest.json = $($live.version), ждали $version" }
+  foreach ($p in $live.platforms.PSObject.Properties) {
+    if ($null -eq $p.Value.signature) { throw "у платформы $($p.Name) нет signature — updater ПК не разберёт манифест" }
+  }
   $file = Invoke-WebRequest -Method Head -Uri $live.platforms.'windows-x86_64'.url
   if ($file.StatusCode -ne 200) { throw "установщик по URL отвечает $($file.StatusCode)" }
   if ($extra) {
