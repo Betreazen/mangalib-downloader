@@ -109,7 +109,9 @@ pub fn notify_take_route() -> Option<String> {
     None
 }
 
-#[cfg(test)]
+// Пути Windows (`E:\x\target\debug`): на Linux `\` не разделитель — CI падал.
+// AUMID и ярлыки «Пуск» — только Windows.
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 
