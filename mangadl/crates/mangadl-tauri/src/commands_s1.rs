@@ -470,6 +470,17 @@ pub fn state_patch_uid(
     Ok(st)
 }
 
+/// «Убрать из Моё»: tombstones записи `title` и состояния тайтла по uid
+/// (прогресс, закладки, отслеживание…) + «Недавно смотрел»; синк разнесёт
+/// удаление по всем устройствам. Папку на диске не трогает.
+#[tauri::command]
+pub fn title_forget(uid: String) -> Result<(), String> {
+    let a = hub().require()?;
+    a.account.forget_title(&uid).map_err(err)?;
+    hub().kick();
+    Ok(())
+}
+
 /// `remove_bookmark` по uid (tombstone).
 #[tauri::command]
 pub fn remove_bookmark_uid(uid: String, key: String) -> Result<mangadl_core::TitleState, String> {

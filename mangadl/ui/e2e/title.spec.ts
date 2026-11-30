@@ -108,6 +108,24 @@ test("D65: «Удалить с этого ПК…» → подтверждени
   await expect(page.locator('a[href*="/title?uid="]', { hasText: "Берсерк" }).first()).toBeVisible();
 });
 
+test("«Удалить с этого ПК…» + «Убрать и из Моё» → тайтла нет нигде в «Моё»", async ({ page }) => {
+  await page.goto(BERSERK);
+  await page.getByRole("button", { name: "Удалить с этого ПК…" }).click();
+  const dlg = page.getByRole("dialog");
+  const forget = dlg.getByRole("checkbox", { name: /Убрать и из «Моё»/ });
+  await expect(forget).not.toBeChecked();
+  await forget.check();
+  await expect(dlg.getByText("Прогресс и закладки удалятся на всех устройствах.")).toBeVisible();
+  await dlg.getByRole("button", { name: "Удалить", exact: true }).click();
+  await expect(page.getByText("«Берсерк» удалён с этого ПК и из «Моё»")).toBeVisible();
+  await expect(page).toHaveURL(/#\/mine$/);
+  await page.getByRole("tab", { name: /Не на этом ПК/ }).click();
+  await expect(page.getByText("Бродяга").first()).toBeVisible();
+  await expect(page.locator('a[href*="/title?"]', { hasText: "Берсерк" })).toHaveCount(0);
+  await page.getByRole("tab", { name: /^Все/ }).click();
+  await expect(page.locator('a[href*="/title?"]', { hasText: "Берсерк" })).toHaveCount(0);
+});
+
 test("D65: «Отмена» в диалоге удаления ничего не удаляет", async ({ page }) => {
   await page.goto(BERSERK);
   await page.getByRole("button", { name: "Удалить с этого ПК…" }).click();

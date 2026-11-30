@@ -80,6 +80,8 @@ export interface Commands {
   titles_without_dir: [{ outputRoot: string }, T.NoDirTitle[]];
   state_patch_uid: [{ uid: string; patch: Partial<T.TitleState> }, T.TitleState];
   remove_bookmark_uid: [{ uid: string; key: string }, T.TitleState];
+  /** «Убрать из Моё» — тайтл и его прогресс/закладки удаляются из аккаунта на всех устройствах. */
+  title_forget: [{ uid: string }, null];
   // S4-03: устройства, инвентарь, автоскачка, удалённые команды
   devices_list: [void, T.DeviceView[]];
   device_revoke: [{ id: string }, null];

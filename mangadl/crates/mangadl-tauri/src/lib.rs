@@ -18,7 +18,7 @@ pub mod session_store;
 
 /// Команды IPC S1 (таблица «Формы IPC S1» в плане S1). Сверяется с
 /// регистрацией контракт-тестом `s1_commands_are_registered`.
-pub const S1_COMMANDS: [&str; 22] = [
+pub const S1_COMMANDS: [&str; 23] = [
     "auth_status",
     "auth_login",
     "auth_cancel",
@@ -41,6 +41,7 @@ pub const S1_COMMANDS: [&str; 22] = [
     "titles_without_dir",
     "state_patch_uid",
     "remove_bookmark_uid",
+    "title_forget",
 ];
 
 /// Чистый desktop-Chrome UA для вебвью логина и headless-моста. UA по умолчанию
@@ -313,6 +314,7 @@ macro_rules! handler {
             commands_s1::titles_without_dir,
             commands_s1::state_patch_uid,
             commands_s1::remove_bookmark_uid,
+            commands_s1::title_forget,
             tray::tray_get,
             tray::tray_set,
             tray::tray_status,

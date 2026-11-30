@@ -89,6 +89,52 @@ impl Account {
         Ok(out)
     }
 
+    /// «Убрать из Моё»: tombstones на запись `title` и состояние тайтла
+    /// (отслеживание, прогресс, прочитанное, закладки, читалка), свои
+    /// инвентарь и галочку автоскачки, а также «Недавно смотрел» по его
+    /// источникам. Всё через outbox — синк разнесёт по устройствам (LWW).
+    /// Записи других устройств (их инвентарь) и серверного трекера не трогаем.
+    /// Ответ — сколько записей стёрто.
+    pub fn forget_title(&self, uid: &str) -> Result<usize, AccountError> {
+        let uid = self.resolve_uid(uid)?;
+        let sources = self
+            .title_meta(&uid)?
+            .map(|m| m.sources)
+            .unwrap_or_default();
+        let me = self.device_id().to_string();
+        let mut n = 0;
+        for r in self.scope_records(&uid)? {
+            let ours = match r.kind {
+                Kind::Tracked
+                | Kind::Progress
+                | Kind::Read
+                | Kind::Bookmark
+                | Kind::Reader
+                | Kind::Title => true,
+                Kind::Inventory | Kind::Autodl => r.key == me,
+                _ => false,
+            };
+            if ours && r.value.is_some() {
+                n += usize::from(self.put_local(r.kind, &uid, &r.key, None)?);
+            }
+        }
+        for r in self.list(Kind::Recent)? {
+            let Some(v) = &r.value else { continue };
+            let src = v
+                .get("source_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let mid = v
+                .get("manga_id")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if sources.get(src).is_some_and(|m| m.as_str() == mid) {
+                n += usize::from(self.put_local(Kind::Recent, "", &r.key, None)?);
+            }
+        }
+        Ok(n)
+    }
+
     /// uid тайтла аккаунта с общей парой (сайт, id) — чтобы скачанный на этом
     /// ПК тайтл сразу получил тот же uid, а не задвоился до синка (D60).
     pub fn uid_for_sources(
