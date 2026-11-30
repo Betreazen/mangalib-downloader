@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Сборка debug-APK без tauri-cli — обход двух грабель Windows (ANDROID-BUILD.md):
+# Сборка APK без tauri-cli (debug-подпись; SIGN=release — релизная) — обход двух грабель Windows (ANDROID-BUILD.md):
 #   1) пробел в пути проекта ломает batch-обёртку NDK-линкера -> CARGO_TARGET_DIR
 #      уводится на путь без пробелов;
 #   2) `cargo tauri android build` кладёт .so в jniLibs симлинком, а Windows без
@@ -17,7 +17,7 @@ set -euo pipefail
 ARCH="${1:-x86_64}"
 ACTION="${2:-install}"
 # PROFILE=release — рабочий APK (~10x меньше и быстрее); дефолт debug для
-# быстрого цикла разработки. APK при этом остаётся debug-подписанным.
+# быстрого цикла разработки. Подпись — отдельно: SIGN=release (ниже), иначе debug.
 PROFILE="${PROFILE:-debug}"
 # EXTRA_FEATURES — доп. фичи крейта через запятую (E2E-стенд:
 # "devtools,tauri/devtools" — e2e.env и отладка WebView по CDP в release).
