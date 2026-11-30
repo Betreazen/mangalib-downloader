@@ -90,3 +90,22 @@ ssh -t tidewill 'sudo MANGADL_DOMAIN=193-181-219-218.sslip.io sh ~/mangadl-deplo
 ```
 
 Удалить: `sudo rm /etc/sudoers.d/91-mangadl-status /usr/local/sbin/mangadl-status`.
+
+## Откат временного sudo (конец разработки)
+
+Выполняет пользователь (или оркестратор с его согласия), одной командой —
+у sshd на tidewill fail2ban, подключений лучше делать меньше:
+
+```bash
+ssh -t tidewill 'sudo rm /etc/sudoers.d/90-mangadl-temp && sudo -k;
+  sudo -n true 2>/dev/null && echo "sudo без пароля: ещё есть" || echo "sudo без пароля: нет";
+  sudo -n /usr/local/sbin/mangadl-status | head -3'
+```
+
+Ожидается «sudo без пароля: нет» и начало отчёта `mangadl-status` (узкое
+правило 91 остаётся). После отката:
+
+- `deploy/status.sh` работает как прежде (снаружи + `mangadl-status`);
+- `deploy/deploy.sh` тоже работает, но на шаге `install.sh` (`ssh -t`) sudo
+  один раз спросит пароль — запускать из интерактивного терминала, не в фоне;
+- `rollback.sh` — так же, `ssh -t tidewill 'sudo sh ~/mangadl-deploy/rollback.sh --bin'`.
