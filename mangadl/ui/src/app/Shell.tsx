@@ -133,6 +133,8 @@ export function Shell() {
       {!bare && <Tour />}
       <Toaster
         position="bottom-left"
+        // Телефон (< 600, режим sonner): над нижней панелью вкладок (S5).
+        mobileOffset={{ bottom: "calc(var(--tabs-h) + 12px)" }}
         toastOptions={{
           unstyled: true,
           classNames: {

@@ -123,7 +123,7 @@ export class App {
     this.console = [];
     this.errors = [];
     page.on("console", (m) => this.console.push({ type: m.type(), text: m.text(), t: Date.now() }));
-    page.on("pageerror", (e) => this.errors.push({ text: String(e), t: Date.now() }));
+    page.on("pageerror", (e) => this.errors.push({ text: String(e), stack: e.stack, url: page.url(), t: Date.now() }));
   }
 
   /** Папка вывода по умолчанию на ПК (то, что отдаёт default_output_dir); на Android — null. */

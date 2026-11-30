@@ -93,7 +93,7 @@ function Compact({ m, onClose }: { m: TitleModel; onClose: () => void }) {
     <header className="flex items-center gap-4">
       <Cover title={m.name} src={m.cover} label={0} className="w-16" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <h1 className="font-display m-0 truncate text-[30px] leading-none font-normal">{m.name}</h1>
+        <h1 className="font-display m-0 truncate text-[30px] leading-none font-normal mob:text-[22px] mob:leading-tight mob:whitespace-normal">{m.name}</h1>
         <span className="num text-[12px] text-dim">
           {m.sources.length} источников{here > 0 && ` · на этом ПК ${here}${total ? ` из ${total}` : ""}`}
         </span>
