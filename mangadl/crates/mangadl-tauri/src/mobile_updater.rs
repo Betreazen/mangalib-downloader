@@ -106,7 +106,16 @@ async fn fetch(url: &str) -> Result<serde_json::Value, String> {
         .send()
         .await
         .and_then(|r| r.error_for_status())
-        .map_err(|e| format!("проверка обновлений не удалась: {e}"))?;
+        .map_err(|e| {
+            // Цепочка причин: «error sending request» без неё не диагностируется.
+            let mut text = e.to_string();
+            let mut src = std::error::Error::source(&e);
+            while let Some(c) = src {
+                text = format!("{text}: {c}");
+                src = c.source();
+            }
+            format!("проверка обновлений не удалась: {text}")
+        })?;
     resp.json()
         .await
         .map_err(|e| format!("latest.json не разобран: {e}"))

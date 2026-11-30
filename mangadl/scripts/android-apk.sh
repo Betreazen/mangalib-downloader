@@ -77,6 +77,17 @@ if [ "${SIGN:-}" = release ]; then
   fi
   # gradle получает путь Windows (Git Bash отдал бы /c/...)
   MANGADL_ANDROID_KEYSTORE="$(cygpath -w "$MANGADL_ANDROID_KEYSTORE")"
+  # Сервер и Web Client ID вшиваются при компиляции (option_env!): без них
+  # релиз ходил на 127.0.0.1:8787 — «offline» на телефоне (D76, как D63 у ПК).
+  export MANGADL_SERVER="${MANGADL_SERVER:-https://193-181-219-218.sslip.io}"
+  if [ -z "${MANGADL_GOOGLE_WEB_CLIENT_ID:-}" ] && [ -f "$SECRETS/google-oauth-web.json" ]; then
+    MANGADL_GOOGLE_WEB_CLIENT_ID="$(node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).web.client_id)' "$(cygpath -w "$SECRETS/google-oauth-web.json")")"
+    export MANGADL_GOOGLE_WEB_CLIENT_ID
+  fi
+  if [ -z "${MANGADL_GOOGLE_WEB_CLIENT_ID:-}" ]; then
+    echo "нет MANGADL_GOOGLE_WEB_CLIENT_ID (и $SECRETS/google-oauth-web.json) — вход на телефоне не заработает" >&2
+    exit 2
+  fi
 fi
 
 echo "== фронт =="
@@ -94,6 +105,15 @@ cp "$CARGO_TARGET_DIR/$TARGET/$PROFILE/libmangadl_tauri_lib.so" "$GEN/app/src/ma
 # (симлинк-обход) — стрипаем сами, иначе APK ~600 МБ вместо десятков.
 # NO_STRIP=1 — оставить символы (нативные стеки через debuggerd с именами функций).
 [ "${NO_STRIP:-}" = 1 ] || "$NDKBIN/llvm-strip.exe" --strip-unneeded "$GEN/app/src/main/jniLibs/$ABI/libmangadl_tauri_lib.so"
+# Релиз: сервер и Web Client ID должны быть в .so (option_env! молча берёт
+# дефолт 127.0.0.1, если env не дошёл до компиляции — cargo мог взять кэш).
+if [ "${SIGN:-}" = release ]; then
+  SO="$GEN/app/src/main/jniLibs/$ABI/libmangadl_tauri_lib.so"
+  for s in "$MANGADL_SERVER" "$MANGADL_GOOGLE_WEB_CLIENT_ID"; do
+    grep -qaF "$s" "$SO" || { echo "в .so нет «$s» — пересоберите (touch crates/mangadl-tauri/src/lib.rs)" >&2; exit 3; }
+  done
+  echo "Проверено: сервер и Web Client ID вшиты в .so"
+fi
 
 # Токены лежат плейнтекстом в app-config-dir: не отдаём их в облачный
 # Auto Backup. Манифест генерируется `cargo tauri android init` — патчим
