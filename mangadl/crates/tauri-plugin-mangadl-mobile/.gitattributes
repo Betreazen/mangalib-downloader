@@ -1,0 +1,3 @@
+# permissions/ перегенерирует tauri-plugin при каждой сборке с LF: храним с LF,
+# иначе после сборки дерево «грязное» из-за CRLF (autocrlf на Windows).
+permissions/** text eol=lf

@@ -229,7 +229,10 @@ pub fn restore() -> Option<Arc<Active>> {
     }))
 }
 
-async fn sync_once(a: &Active) -> Result<SyncDone, mangadl_account::AccountError> {
+/// Итог синка + новый ник, если его сменили на другом устройстве.
+async fn sync_once(
+    a: &Active,
+) -> Result<(SyncDone, Option<String>), mangadl_account::AccountError> {
     let out = a.client.sync(&a.account).await?;
     if let Some(root) = hub()
         .output_root
@@ -262,16 +265,18 @@ async fn sync_once(a: &Active) -> Result<SyncDone, mangadl_account::AccountError
     if !reports_off {
         let _ = a.client.send_reports(&items).await;
     }
-    Ok(SyncDone {
+    let done = SyncDone {
         pulled: out.pulled,
         pushed: out.pushed,
         error: None,
-    })
+    };
+    Ok((done, out.nick_changed))
 }
 
 /// Фоновый цикл: старт, правка (дебаунс 2 с), фокус/sync_now, таймер 2 мин;
 /// ошибка — экспоненциальная пауза 5 с … 5 мин, outbox копится. Итог каждого
-/// прохода — событие `sync://done`.
+/// прохода — событие `sync://done`; ник, сменённый на другом устройстве, —
+/// событие `auth://nick` (строка).
 pub fn spawn_loop(app: tauri::AppHandle) {
     use tauri::Emitter;
     tauri::async_runtime::spawn(async move {
@@ -280,9 +285,12 @@ pub fn spawn_loop(app: tauri::AppHandle) {
         loop {
             if let Some(a) = hub.active() {
                 let done = match sync_once(&a).await {
-                    Ok(d) => {
+                    Ok((d, nick)) => {
                         backoff = Duration::ZERO;
                         emit_tracker_hints(&app, &a);
+                        if let Some(n) = nick {
+                            let _ = app.emit("auth://nick", n);
+                        }
                         d
                     }
                     Err(e) => {

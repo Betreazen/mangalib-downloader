@@ -98,3 +98,34 @@ async fn master_tokens_and_nick_through_client() {
     c.logout().await.unwrap();
     assert!(c.me().await.is_err());
 }
+
+#[tokio::test]
+async fn nick_set_on_one_device_reaches_the_other_by_sync() {
+    let srv = TestServer::start().await;
+    let (sa, sb) = (srv.session("a@x.io", "A"), srv.session("a@x.io", "B"));
+    let (ta, tb) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let a = Account::open(ta.path(), &sa.device_id).unwrap();
+    let b = Account::open(tb.path(), &sb.device_id).unwrap();
+    let ca = SyncClient::new(&srv.base, &sa.token, "99.0.0");
+    let cb = SyncClient::new(&srv.base, &sb.token, "99.0.0");
+    assert_eq!(
+        cb.sync(&b).await.unwrap().nick_changed,
+        None,
+        "ника ещё нет"
+    );
+    ca.set_nick("Луффи").await.unwrap();
+    let out = cb.sync(&b).await.unwrap();
+    assert_eq!(out.nick_changed.as_deref(), Some("Луффи"));
+    assert_eq!(b.meta_get("nick").unwrap().as_deref(), Some("Луффи"));
+    assert_eq!(
+        cb.sync(&b).await.unwrap().nick_changed,
+        None,
+        "повтор — без события"
+    );
+    ca.set_nick("Зоро").await.unwrap();
+    assert_eq!(
+        cb.sync(&b).await.unwrap().nick_changed.as_deref(),
+        Some("Зоро")
+    );
+    let _ = a;
+}

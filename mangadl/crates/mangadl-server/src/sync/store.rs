@@ -257,6 +257,7 @@ pub fn apply_sync(
         pull,
         more,
         aliases,
+        nick: None, // ставит обработчик /v1/sync
     };
     Ok((resp, changed.then_some(top)))
 }

@@ -112,6 +112,9 @@ pub struct SyncResponse {
     pub pull: Vec<Record>,
     pub more: bool,
     pub aliases: Vec<Alias>,
+    /// Текущий ник аккаунта: смена на другом устройстве доходит синком.
+    #[serde(default)]
+    pub nick: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
