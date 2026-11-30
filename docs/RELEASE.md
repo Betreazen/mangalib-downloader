@@ -48,17 +48,17 @@
 3. **Выкладка на tidewill** — тот же запуск с `-Publish` (или отдельно:
    `release.ps1 -SkipBuild -Publish` — выложить уже собранное, ключ не
    нужен). Каталог принадлежит `mangadl`, поэтому скрипт копирует файлы в
-   `~/mangadl-release` и ставит их `sudo install`: сначала установщик и
-   подпись, потом `latest.json`. Затем проверяет снаружи, что сервер отдаёт
-   новую версию и установщик доступен по URL, и пишет в лог
+   домашнюю папку и ставит их `sudo install`: сначала установщик и подпись,
+   потом `latest.json`. Ровно два подключения (scp + ssh): на tidewill
+   fail2ban режет серии ssh. Затем проверяет снаружи, что сервер отдаёт новую
+   версию и установщик доступен по URL, и пишет в лог
    «Опубликовано, latest.json = <версия>». Если sudo без пароля нет — то же
-   вручную:
+   вручную (`ssh -t`, sudo спросит пароль):
 
    ```powershell
-   $v = "<версия>"; $rel = "mangadl/target/release-publish"
-   ssh tidewill "mkdir -p ~/mangadl-release"
-   scp "$rel/files/MangaDL_$($v)_x64-setup.exe" "$rel/files/MangaDL_$($v)_x64-setup.exe.sig" "$rel/latest.json" tidewill:~/mangadl-release/
-   ssh tidewill "sudo install -D -o mangadl -g mangadl -m 644 -t /var/lib/mangadl/releases/files ~/mangadl-release/MangaDL_$($v)_x64-setup.exe ~/mangadl-release/MangaDL_$($v)_x64-setup.exe.sig && sudo install -o mangadl -g mangadl -m 644 ~/mangadl-release/latest.json /var/lib/mangadl/releases/latest.json"
+   $v = "<версия>"; $rel = "mangadl/target/release-publish"; $n = "MangaDL_$($v)_x64-setup.exe"
+   scp "$rel/files/$n" "$rel/files/$n.sig" "$rel/latest.json" tidewill:
+   ssh -t tidewill "sudo install -D -o mangadl -g mangadl -m 644 -t /var/lib/mangadl/releases/files ~/$n ~/$n.sig && sudo install -o mangadl -g mangadl -m 644 ~/latest.json /var/lib/mangadl/releases/latest.json && rm -f ~/$n ~/$n.sig ~/latest.json"
    ```
 
 4. Проверить снаружи:
