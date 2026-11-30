@@ -21,7 +21,7 @@
 - **Бэкап секретов (пользователю):** скопировать `C:/Users/ampro/.mangadl-secrets/` вне ПК — там ключи подписи updater (D58) и Android (D62), OAuth-секреты. Потеря ключа = нельзя выпустить обновление поверх.
 
 - **Приёмка живого входа (для пользователя, в конце):** `mangadl/scripts/s1-acceptance.ps1`, шаги — docs/v3/S1-SIM.md «Приёмка на tidewill».
-- **Для S5 (Android, позже):** Web OAuth client в том же проекте Google (GOOGLE-OAUTH.md §7), его ID — в `MANGADL_GOOGLE_CLIENT_IDS` на tidewill и `MANGADL_GOOGLE_WEB_CLIENT_ID` при сборке APK; Android client с SHA-1 ключа подписи.
+- **Android OAuth — готово (2026-11-30):** Web client `MangaDL Web app` и Android client (`dev.mangadl.app`, SHA-1 релизного ключа) созданы пользователем в `mangadl-516216`; файлы — `C:/Users/ampro/.mangadl-secrets/google-oauth-web.*`, `google-oauth-android.*`. Web Client ID добавлен в `MANGADL_GOOGLE_CLIENT_IDS` на tidewill (бэкап `server.env.bak-*`), вшивается в APK через `MANGADL_GOOGLE_WEB_CLIENT_ID` (взять из google-oauth-web.json).
 - **Ключ подписи updater — готов** (D58): `C:/Users/ampro/.mangadl-secrets/updater.key` (+ .password, .pub); pubkey передан S4.
 - Google OAuth client Desktop — **готов и проверен** (проект `mangadl-516216`,
   секрет в `C:/Users/ampro/.mangadl-secrets/google-oauth-desktop.json`).

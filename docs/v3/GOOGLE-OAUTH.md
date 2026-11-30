@@ -83,7 +83,12 @@ Redirect URI настраивать не нужно: Desktop-клиент сам
     переменных окружения, а не из кода. По документации Google secret
     Desktop-клиента не считается секретом, но в git ему всё равно не место.
 
-## 7. Позже: Android (S5)
+## 7. Android (S5) — создано 2026-11-30
+
+Оба client созданы (Web `MangaDL Web app`, Android с SHA-1 релизного ключа),
+файлы — в `~/.mangadl-secrets/google-oauth-web.*` и `google-oauth-android.*`.
+Web Client ID — в `MANGADL_GOOGLE_CLIENT_IDS` на сервере и в сборке APK
+(`MANGADL_GOOGLE_WEB_CLIENT_ID=… ./scripts/android-apk.sh aarch64`).
 
 Вход на телефоне идёт через Credential Manager (D48), ему нужны ещё два
 client в том же проекте. Создадим их, когда дойдём до S5:
