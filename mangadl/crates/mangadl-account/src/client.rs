@@ -34,8 +34,17 @@ pub struct SyncOutcome {
     pub nick_changed: Option<String>,
 }
 
+/// Текст с цепочкой причин: `to_string()` reqwest даёт лишь «error sending
+/// request», а настоящая причина (TLS, DNS, отказ соединения) — в `source()`.
 fn http_err(e: reqwest::Error) -> AccountError {
-    AccountError::Http(e.to_string())
+    let mut text = e.to_string();
+    let mut src = std::error::Error::source(&e);
+    while let Some(cause) = src {
+        text.push_str(": ");
+        text.push_str(&cause.to_string());
+        src = cause.source();
+    }
+    AccountError::Http(text)
 }
 
 fn http_client() -> Result<reqwest::Client, AccountError> {

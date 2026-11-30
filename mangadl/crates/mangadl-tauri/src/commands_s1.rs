@@ -17,7 +17,12 @@ pub fn human(e: &AccountError) -> String {
         AccountError::Server { status: 426, .. } => ERR_UPGRADE.into(),
         AccountError::Server { status: 401, .. } => ERR_SIGNED_OUT.into(),
         AccountError::Server { message, .. } => message.clone(),
-        AccountError::Http(_) => ERR_OFFLINE.into(),
+        AccountError::Http(err) => {
+            // Фронту — код «offline», в лог — настоящая причина (TLS, DNS, таймаут):
+            // без неё «offline» на телефоне не отличить от реальной сети.
+            tracing::warn!(error = ?err, "сетевая ошибка аккаунта");
+            ERR_OFFLINE.into()
+        }
         other => other.to_string(),
     }
 }

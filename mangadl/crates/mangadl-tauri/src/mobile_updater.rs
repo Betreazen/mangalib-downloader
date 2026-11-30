@@ -96,7 +96,9 @@ fn unix_now() -> u64 {
 }
 
 async fn fetch(url: &str) -> Result<serde_json::Value, String> {
-    let resp = reqwest::Client::builder()
+    // Общая заготовка: на Android в ней вшитые корни TLS; голый builder reqwest
+    // 0.13 берёт rustls-platform-verifier и паникует без JNI-инициализации.
+    let resp = mangadl_core::http::client_builder()
         .timeout(TIMEOUT)
         .build()
         .map_err(|e| e.to_string())?
