@@ -1,6 +1,10 @@
 //! Конфиг из ENV (спека §12). Без client_id или ключа сервер не стартует.
 use base64::Engine;
 
+/// Запросов на сессию в минуту по умолчанию. 60 не хватало клиенту во время
+/// скачки (синк каждые ~2 с + экраны) — D65.
+pub const DEFAULT_RATE_PER_MIN: u32 = 300;
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub db_path: String,
@@ -10,7 +14,7 @@ pub struct Config {
     pub token_key: [u8; 32],
     /// Минимум по умолчанию; `admin min-client` пишет поверх в server_meta.
     pub min_client: String,
-    /// Лимит запросов на сессию в минуту (спека: 60); симулятору — больше.
+    /// Лимит запросов на сессию в минуту (`DEFAULT_RATE_PER_MIN`); симулятору — больше.
     pub rate_per_min: u32,
 }
 
@@ -53,7 +57,7 @@ impl Config {
             min_client: var("MANGADL_MIN_CLIENT").unwrap_or_else(|| "0.0.0".into()),
             rate_per_min: var("MANGADL_RATE_PER_MIN")
                 .and_then(|v| v.parse().ok())
-                .unwrap_or(60),
+                .unwrap_or(DEFAULT_RATE_PER_MIN),
         })
     }
 
@@ -64,7 +68,7 @@ impl Config {
             google_client_ids: vec!["test-client".into(), "test-web-client".into()],
             token_key: [7; 32],
             min_client: "0.0.0".into(),
-            rate_per_min: 60,
+            rate_per_min: DEFAULT_RATE_PER_MIN,
         }
     }
 }

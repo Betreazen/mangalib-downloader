@@ -49,11 +49,13 @@ async fn downloads_pages_with_headers_and_packs_cbz() {
             index: 1,
             url: format!("{}/p1", server.uri()),
             headers: HashMap::from([("Referer".to_string(), "https://example.site/".to_string())]),
+            ..Default::default()
         },
         PageInfo {
             index: 2,
             url: format!("{}/p2", server.uri()),
             headers: HashMap::new(),
+            ..Default::default()
         },
     ];
 
@@ -123,11 +125,13 @@ async fn failed_page_is_skipped_rest_saved() {
             index: 1,
             url: format!("{}/ok", server.uri()),
             headers: HashMap::new(),
+            ..Default::default()
         },
         PageInfo {
             index: 2,
             url: format!("{}/broken", server.uri()),
             headers: HashMap::new(),
+            ..Default::default()
         },
     ];
 
@@ -185,6 +189,7 @@ async fn all_pages_failed_errors() {
         index: 1,
         url: format!("{}/broken", server.uri()),
         headers: HashMap::new(),
+        ..Default::default()
     }];
     let tmp = tempfile::tempdir().unwrap();
     let storage = FsStorage::new(tmp.path());
@@ -200,4 +205,44 @@ async fn all_pages_failed_errors() {
     .await
     .expect_err("0 страниц -> ошибка");
     assert!(err.to_string().contains("HTTP 404"), "{err}");
+}
+
+#[tokio::test]
+async fn node_404_falls_back_to_uploads() {
+    // D65: узел MD@Home отдаёт 404 на всю главу — страница берётся с запасного
+    // адреса (uploads.mangadex.org), тот же /data/<hash>/<file>.
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/node/data/h/1.jpg"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/uploads/data/h/1.jpg"))
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(JPG_BYTES))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let pages = vec![PageInfo {
+        index: 1,
+        url: format!("{}/node/data/h/1.jpg", server.uri()),
+        fallback: Some(format!("{}/uploads/data/h/1.jpg", server.uri())),
+        ..Default::default()
+    }];
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let saved = download_chapter_pages(
+        &reqwest::Client::new(),
+        &pages,
+        &storage,
+        "ch",
+        &opts(),
+        &rate_limiter(opts().rate_rps),
+        None,
+    )
+    .await
+    .expect("запасной адрес спасает главу");
+    assert_eq!(saved, 1);
+    assert!(tmp.path().join("ch").join("001.jpg").exists());
 }

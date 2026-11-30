@@ -23,7 +23,6 @@ export const SOURCES: T.SourceMeta[] = [
   ["inkstory", "InkStory", "https://inkstory.net", false],
   ["webtoons", "Webtoons", "https://www.webtoons.com", false],
   ["mangahub", "MangaHub", "https://mangahub.ru", false],
-  ["newmanga", "NewManga", "https://newmanga.org", false],
 ].map(([id, name, base_url, adult]) => ({
   id: id as string,
   name: name as string,

@@ -235,7 +235,7 @@ const OS = (p: string) => ({ windows: "Windows", android: "Android", macos: "mac
 
 /** Мои устройства (S4): ОС, версия, когда был, сколько глав, «Выйти на нём». */
 function Devices() {
-  const list = useDevices();
+  const list = useDevices(true);
   const revoke = async (d: DeviceView) => {
     try {
       await call("device_revoke", { id: d.id });
@@ -292,7 +292,6 @@ function Sites() {
   // Откуда эффективный токен (S1): личный / общий мастер-аккаунт админа / нет.
   const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => call("token_sources") });
   const logins = useQuery({ queryKey: ["login-sources"], queryFn: () => call("login_sources") });
-  const [nm, setNm] = useState({ login: "", pass: "" });
 
   useEffect(
     () =>
@@ -308,7 +307,7 @@ function Sites() {
   const have = new Set([...origin].filter(([, o]) => o === "personal").map(([id]) => id));
   const master = new Set([...origin].filter(([, o]) => o === "master").map(([id]) => id));
   const canLogin = new Set(logins.data ?? []);
-  const needs = sources.filter((s) => have.has(s.id) || master.has(s.id) || canLogin.has(s.id) || s.id === "newmanga");
+  const needs = sources.filter((s) => have.has(s.id) || master.has(s.id) || canLogin.has(s.id));
   const free = sources.filter((s) => !needs.includes(s));
 
   return (
@@ -320,9 +319,9 @@ function Sites() {
       </Card>
       <Card title="Входы на сайты">
         {needs.map((s) => (
-          <Row key={s.id} title={s.name} hint={have.has(s.id) ? "твой вход" : master.has(s.id) ? "работает через общий аккаунт администратора" : s.id === "newmanga" ? "для платных глав: логин и пароль сайта" : "без входа часть глав не качается"}>
+          <Row key={s.id} title={s.name} hint={have.has(s.id) ? "твой вход" : master.has(s.id) ? "работает через общий аккаунт администратора" : "без входа часть глав не качается"}>
             <span className="flex items-center gap-2">
-              {have.has(s.id) ? <Chip tone="ok">личный</Chip> : master.has(s.id) ? <Chip tone="m">общий</Chip> : <Chip tone="lock">{s.id === "newmanga" ? "не задан" : "нужен вход"}</Chip>}
+              {have.has(s.id) ? <Chip tone="ok">личный</Chip> : master.has(s.id) ? <Chip tone="m">общий</Chip> : <Chip tone="lock">нужен вход</Chip>}
               {have.has(s.id) ? (
                 <>
                   {canLogin.has(s.id) && (
@@ -344,22 +343,6 @@ function Sites() {
             </span>
           </Row>
         ))}
-        {needs.some((s) => s.id === "newmanga") && !have.has("newmanga") && (
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!nm.login || !nm.pass) return;
-              void call("save_token", { sourceId: "newmanga", token: `${nm.login}:${nm.pass}` }).then(refresh);
-            }}
-          >
-            <input placeholder="логин NewManga" aria-label="Логин NewManga" value={nm.login} onChange={(e) => setNm({ ...nm, login: e.target.value })} className="flex-1 border-2 border-rule-soft bg-bg-deep px-2 py-1.5 text-fg" />
-            <input type="password" placeholder="пароль" aria-label="Пароль NewManga" value={nm.pass} onChange={(e) => setNm({ ...nm, pass: e.target.value })} className="flex-1 border-2 border-rule-soft bg-bg-deep px-2 py-1.5 text-fg" />
-            <Button type="submit" size="sm">
-              Сохранить
-            </Button>
-          </form>
-        )}
         {free.length > 0 && <p className="m-0 text-[13px] text-dim">{free.map((s) => s.name).join(", ")} — вход не нужен</p>}
         <ManualToken sources={sources.filter((s) => s.status !== "stub")} onSaved={refresh} />
       </Card>

@@ -92,7 +92,10 @@ export const useAutoOutcomes = () =>
 
 // ---- S4: устройства и инвентарь (обновляются после синка, см. background.ts) ----
 
-export const useDevices = () => useQuery({ queryKey: ["s4", "devices"], queryFn: () => call("devices_list") });
+/** Устройства ходят на сервер — не на каждый синк (D65): минута жизни, а
+ *  «Мои устройства» в Настройках (`fresh`) перечитывают при открытии. */
+export const useDevices = (fresh = false) =>
+  useQuery({ queryKey: ["s4", "devices"], queryFn: () => call("devices_list"), staleTime: 60_000, refetchOnMount: fresh ? "always" : true });
 
 /** Сводка по всем тайтлам: uid → устройства. */
 export const useInventoryAll = () => useQuery({ queryKey: ["s4", "inventory"], queryFn: () => call("inventory_all") });

@@ -6,8 +6,8 @@ use serde::Serialize;
 
 use crate::source::{MangaSource, SourceStatus};
 use crate::sources::{
-    comx, inkstory, liblib, mangabuff, mangadex, mangahub, mangapoisk, mock, newmanga, readmanga,
-    remanga, senkuro, webtoons,
+    comx, inkstory, liblib, mangabuff, mangadex, mangahub, mangapoisk, mock, readmanga, remanga,
+    senkuro, webtoons,
 };
 
 /// Сводка по источнику для UI/CLI — порт `source_meta()`.
@@ -169,16 +169,6 @@ fn build_entries() -> Vec<Entry> {
         Box::new(|t| Box::new(mangabuff::MangaBuffSource::new(t))),
     ));
     v.push(entry(
-        newmanga::ID,
-        newmanga::NAME,
-        newmanga::BASE_URL,
-        "ru",
-        true,
-        unverified,
-        newmanga::NOTES,
-        Box::new(|t| Box::new(newmanga::NewMangaSource::new(t))),
-    ));
-    v.push(entry(
         mangapoisk::ID,
         mangapoisk::NAME,
         mangapoisk::BASE_URL,
@@ -256,7 +246,6 @@ mod tests {
                 "hentailib",
                 "readmanga",
                 "mangabuff",
-                "newmanga",
                 "mangapoisk",
                 "comx",
                 "webtoons",
@@ -278,7 +267,6 @@ mod tests {
             "mangadex",
             "readmanga",
             "mangabuff",
-            "newmanga",
             "mangapoisk",
             "webtoons",
             "comx",
@@ -296,7 +284,6 @@ mod tests {
             ("mangadex", SourceStatus::Unverified),
             ("webtoons", SourceStatus::Unverified),
             ("mangabuff", SourceStatus::Unverified),
-            ("newmanga", SourceStatus::Unverified),
             ("readmanga", SourceStatus::Unverified),
             ("comx", SourceStatus::Unverified),
         ] {

@@ -331,6 +331,7 @@ impl MangaSource for ComXSource {
             index: 1,
             url,
             headers: HashMap::from([("Referer".to_string(), referer)]),
+            ..Default::default()
         }])
     }
 }

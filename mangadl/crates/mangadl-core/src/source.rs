@@ -138,6 +138,10 @@ pub struct PageInfo {
     pub url: String,
     #[serde(default)]
     pub headers: HashMap<String, String>,
+    /// Запасной URL, если основной не отдал страницу (mangadex: узел
+    /// MD@Home → `uploads.mangadex.org`, D65). Заголовки те же.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<String>,
 }
 
 /// Запись каталога сайта для сводного топа (Ф4): оценка в родной шкале

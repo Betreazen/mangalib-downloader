@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ChapterInfo } from "../ipc/types";
-import { canonKey, routeOf, selectChapters } from "./remote";
+import { canonKey, routeOf, selectChapters, syncInvalidates } from "./remote";
 
 const ch = (number: string, volume = "1", branch_id: string | null = "a"): ChapterInfo =>
   ({ chapter_id: `${branch_id}:${volume}-${number}`, volume, number, name: "", branch_id, team: null, paid: false }) as unknown as ChapterInfo;
@@ -40,5 +40,14 @@ describe("routeOf", () => {
     expect(routeOf("/title?dir=x", dirs)).toBe("/title?dir=x");
     expect(routeOf(null, dirs)).toBeNull();
     expect(routeOf("чужое", dirs)).toBeNull();
+  });
+});
+
+describe("syncInvalidates", () => {
+  it("синк перечитывает инвентарь и команды, но не устройства (D65)", () => {
+    expect(syncInvalidates(["s4", "inventory"])).toBe(true);
+    expect(syncInvalidates(["s4", "sent", "u1"])).toBe(true);
+    expect(syncInvalidates(["s4", "devices"])).toBe(false);
+    expect(syncInvalidates(["library"])).toBe(false);
   });
 });

@@ -621,6 +621,7 @@ impl MangaSource for LibSource {
                 index: p.index,
                 url: build_image_url(&server, &p.url_path),
                 headers: headers.clone(),
+                ..Default::default()
             })
             .collect())
     }

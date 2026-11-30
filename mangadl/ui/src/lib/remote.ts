@@ -60,3 +60,7 @@ export function onDevice(d: { name: string; platform: string } | undefined): str
   if (!d) return "на другом устройстве";
   return /android|ios/i.test(d.platform) ? "на телефоне" : `на «${d.name}»`;
 }
+
+/** Что перечитать после синка: всё ["s4"], кроме устройств — те ходят на
+ *  сервер, а синк во время скачки идёт каждые ~2 с (D65, лимит сервера). */
+export const syncInvalidates = (key: readonly unknown[]) => key[0] === "s4" && key[1] !== "devices";

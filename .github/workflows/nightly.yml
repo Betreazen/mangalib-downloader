@@ -38,7 +38,7 @@ jobs:
         run: cargo build -p mangadl-cli
 
       # Источники, чей полный pipeline проходит из headless-CLI. Вне списка
-      # (их поиск всё равно гоняет doctor): mangahub/newmanga — нужен
+      # (их поиск всё равно гоняет doctor): mangahub — нужен
       # headless-мост GUI; comx/readmanga — логин; hentailib — главы только с
       # токеном; mangadex — гео-блок; inkstory — API за DDoS-Guard+Anubis.
       # HTTP 403 из сети GitHub = блок IP дата-центра (remanga, mangabuff,

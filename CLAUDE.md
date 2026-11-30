@@ -36,11 +36,11 @@
 mangadl/
   crates/mangadl-core     ядро (без Tauri):
     source.rs             трейт MangaSource + DTO (god-nodes — менять осознанно)
-    registry.rs           реестр 14 источников (id → адаптер, порядок = приоритет)
+    registry.rs           реестр 13 источников (id → адаптер, порядок = приоритет)
     aggregator.rs         поиск по всем + группировка + best (макс. уникальных глав)
-    sources/*.rs          12 адаптеров (liblib.rs = mangalib/yaoilib/hentailib)
+    sources/*.rs          11 адаптеров (liblib.rs = mangalib/yaoilib/hentailib)
     http.rs               токен-бакет + ретраи (429/5xx/Retry-After)
-    bridge.rs             HeadlessBridge (трейт + NoBridge) — mangahub/newmanga
+    bridge.rs             HeadlessBridge (трейт + NoBridge) — mangahub
     service.rs            оркестрация скачки глав (раскладка, skip-existing, отчёт)
     library.rs / reader.rs  Library/ на диске: manga.json+state.json+merge+экспорт /
                           скан тайтлов и глав для читалки
@@ -111,14 +111,14 @@ emulator -avd mangadl                       # эмулятор Pixel 6 / Android
 - **Семейство *Lib** делит один API `api.cdnlibs.org`, различие — `site_id`
   (liblib.rs). Referer + probe живого CDN-сервера обязательны.
 - **Headless-мост** — единственный путь для JS/анти-бот шагов (mangahub —
-  главы, newmanga — поиск): трейт в ядре, WebviewBridge в Tauri, канал
+  главы): трейт в ядре, WebviewBridge в Tauri, канал
   результата — `document.title` чанками. В CLI моста нет (`NoBridge` даёт
-  внятную ошибку). newmanga не участвует в «поиске по всем» (окно моста во
-  время IPC ломает ответ) — только адресно.
+  внятную ошибку). Сайт, чьему поиску нужен мост, в «поиск по всем» не берётся
+  (окно моста во время IPC ломает ответ) — только адресно. newmanga закрыт 2026-11.
 - **Паритет платных/скрытых глав**: `Locked`/`Unreleased`/`AuthRequired` в
   `SourceError`; «0 страниц = failed» — общий предохранитель в service.rs.
 - **Токены** — dev-удобство: захват из webview (LOGIN_URLS) или ручная
-  вставка; newmanga = Basic «логин:пароль». В проде — мастер-аккаунт на сайт.
+  вставка (Bearer/Basic/Cookie). В проде — мастер-аккаунт на сайт.
 
 ## Грабли (проверено кровью)
 
