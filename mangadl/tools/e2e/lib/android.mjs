@@ -8,6 +8,9 @@ import { _android } from "playwright-core";
 import { App, MANGADL_ROOT } from "./app.mjs";
 
 export const PKG = "dev.mangadl.app";
+/** dataDir приложения (= cwd run-as = Tauri app_data_dir). */
+const DATA_DIR = `/data/user/0/${PKG}`;
+const SEED_HOME = "e2e-home";
 /** Копия APK для стенда (кладёт build-android.mjs). */
 export const DEFAULT_APK = path.join(MANGADL_ROOT, "target/e2e/mangadl-x86_64.apk");
 const SDK = process.env.ANDROID_HOME ?? path.join(process.env.LOCALAPPDATA ?? "", "Android/Sdk");
@@ -92,8 +95,11 @@ async function attachWebView(serial, pid, attempts = 3) {
  * @param {object} [o.env]    доп. переменные в e2e.env
  * @param {string} [o.avd]    имя AVD (mangadl)
  * @param {string} [o.serial] конкретный эмулятор (emulator-5554)
+ * @param {object} [o.seed]   файлы дома экземпляра { "app-data/accounts/…": содержимое }:
+ *                            кладутся в песочницу, в e2e.env — MANGADL_HOME на этот дом
+ *                            (вход без Google, как seedHome на ПК)
  */
-export async function launchAndroidApp({ cdpPort, apk = DEFAULT_APK, mockUrl, env = {}, avd, serial }) {
+export async function launchAndroidApp({ cdpPort, apk = DEFAULT_APK, mockUrl, env = {}, avd, serial, seed }) {
   const emu = await ensureEmulator({ avd, serial });
   const s = emu.serial;
   if (apk) {
@@ -115,6 +121,20 @@ export async function launchAndroidApp({ cdpPort, apk = DEFAULT_APK, mockUrl, en
     const port = new URL(mockUrl).port;
     adb(s, "reverse", `tcp:${port}`, `tcp:${port}`);
     vars.MANGADL_E2E_MOCK = mockUrl;
+  }
+  // Локальный сервер стенда на ПК (MANGADL_SERVER=http://127.0.0.1:PORT) — тоже adb reverse.
+  const srv = vars.MANGADL_SERVER && new URL(vars.MANGADL_SERVER);
+  if (srv && ["127.0.0.1", "localhost"].includes(srv.hostname)) {
+    adb(s, "reverse", `tcp:${srv.port}`, `tcp:${srv.port}`);
+  }
+  if (seed) {
+    vars.MANGADL_HOME = `${DATA_DIR}/${SEED_HOME}`;
+    for (const [rel, content] of Object.entries(seed)) {
+      const dir = path.posix.dirname(`${SEED_HOME}/${rel}`);
+      execFileSync(ADB, ["-s", s, "shell", `run-as ${PKG} sh -c 'mkdir -p ${dir} && cat > ${SEED_HOME}/${rel}'`], {
+        input: content,
+      });
+    }
   }
   const text = Object.entries(vars)
     .map(([k, v]) => `${k}=${v}`)
@@ -162,6 +182,12 @@ export async function launchAndroidApp({ cdpPort, apk = DEFAULT_APK, mockUrl, en
     const page = attached.page;
     const app = new App({ browser: null, page, home: null, cdpPort, platform: "android", shutdown });
     app.serial = s;
+    // Снимок экрана — adb screencap: page.screenshot() на Android WebView
+    // размножает кадр плиткой (неверный DPR), а screencap — честный экран.
+    app.screenshot = async (file) => {
+      fs.writeFileSync(file, execFileSync(ADB, ["-s", s, "exec-out", "screencap", "-p"], { maxBuffer: 64 << 20 }));
+      return file;
+    };
     return app;
   } catch (e) {
     await shutdown();
