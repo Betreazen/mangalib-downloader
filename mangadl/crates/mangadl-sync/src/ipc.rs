@@ -37,6 +37,9 @@ pub enum TokenOrigin {
 pub struct TokenSource {
     pub source_id: String,
     pub origin: TokenOrigin,
+    /// Вход только на этом устройстве (ротация сессии, не синкается) — `session_jar::device_local`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub device_local: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

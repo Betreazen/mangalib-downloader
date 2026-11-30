@@ -494,7 +494,12 @@ const handlers: Handlers = {
     history[kind] = [];
     return n;
   },
-  token_sources: () => D.SOURCES.map((s) => ({ source_id: s.id, origin: tokens.has(s.id) ? ("personal" as const) : s.id === "remanga" || s.id === "yaoilib" ? ("master" as const) : ("none" as const) })),
+  token_sources: () =>
+    D.SOURCES.map((s) => ({
+      source_id: s.id,
+      origin: tokens.has(s.id) ? ("personal" as const) : s.id === "remanga" || s.id === "yaoilib" ? ("master" as const) : ("none" as const),
+      ...(s.id === "readmanga" ? { device_local: true } : {}),
+    })),
   import_v2_file: async () => {
     await delay(400);
     return { ...V2_EMPTY, titles: 3, read: 120, bookmarks: 2, path: "D:\\mangadl-state.json" };

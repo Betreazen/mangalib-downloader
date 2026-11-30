@@ -338,6 +338,8 @@ function Sites() {
   const origin = new Map((tokens.data ?? []).map((t) => [t.source_id, t.origin]));
   const state = new Map((states.data ?? []).map((r) => [r.source_id, r]));
   const master = new Set([...origin].filter(([, o]) => o === "master").map(([id]) => id));
+  // Сайты с ротирующейся сессией (ReadManga): вход не синкается между устройствами.
+  const local = new Set((tokens.data ?? []).filter((t) => t.device_local).map((t) => t.source_id));
   const canLogin = new Set(logins.data ?? []);
   // Сайтам без входа токен не нужен — они в общей строке, даже если токен лежит.
   const needs = sources.filter((s) => state.get(s.id)?.state !== "not_needed");
@@ -371,6 +373,7 @@ function Sites() {
             row?.state === "valid" && row.account ? `аккаунт ${row.account}` : null,
             row?.state === "unknown" && row.checked_at > 0 ? row.reason : null,
             mine ? "твой вход" : master.has(s.id) ? "общий аккаунт администратора" : "без входа часть глав не качается",
+            local.has(s.id) ? "вход только на этом устройстве" : null,
           ]
             .filter(Boolean)
             .join(" · ");

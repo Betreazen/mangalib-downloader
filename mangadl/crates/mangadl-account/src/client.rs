@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use mangadl_sync::{
-    Alias, AuthResponse, DeviceInfo, ErrorBody, GoogleAuthRequest, Me, NickAvailability,
+    Alias, AuthResponse, DeviceInfo, ErrorBody, GoogleAuthRequest, Kind, Me, NickAvailability,
     NickRequest, ReportItem, ReportsRequest, SyncRequest, SyncResponse, PUSH_LIMIT, VERSION_HEADER,
 };
 use serde::de::DeserializeOwned;
@@ -153,6 +153,11 @@ impl SyncClient {
             acc.ack_outbox(&push)?;
             acc.apply_aliases(&r.aliases)?;
             for rec in &r.pull {
+                // Вход сайта с ротирующейся сессией — только свой, чужой не берём.
+                if rec.kind == Kind::SiteToken && mangadl_core::session_jar::device_local(&rec.key)
+                {
+                    continue;
+                }
                 acc.merge_in(rec, false)?;
             }
             acc.meta_set("cursor", &r.cursor.to_string())?;

@@ -129,3 +129,63 @@ async fn nick_set_on_one_device_reaches_the_other_by_sync() {
     );
     let _ = a;
 }
+
+#[tokio::test]
+async fn readmanga_login_stays_on_device_mangalib_syncs() {
+    // ReadManga ротирует сессию — вход только этого устройства (session_jar::device_local).
+    let srv = TestServer::start().await;
+    let (sa, sb) = (srv.session("a@x.io", "A"), srv.session("a@x.io", "B"));
+    let (ta, tb) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let a = Account::open(ta.path(), &sa.device_id).unwrap();
+    let b = Account::open(tb.path(), &sb.device_id).unwrap();
+    let ca = SyncClient::new(&srv.base, &sa.token, "99.0.0");
+    let cb = SyncClient::new(&srv.base, &sb.token, "99.0.0");
+    a.save_site_token("readmanga", "Cookie: remember_me=pc")
+        .unwrap();
+    assert_eq!(a.pending().unwrap(), 0, "readmanga не уходит в outbox");
+    a.save_site_token("mangalib", "JWT").unwrap();
+    assert_eq!(a.pending().unwrap(), 1);
+    ca.sync(&a).await.unwrap();
+    b.save_site_token("readmanga", "Cookie: remember_me=phone")
+        .unwrap();
+    cb.sync(&b).await.unwrap();
+    let eff = b.effective_tokens().unwrap();
+    assert_eq!(eff["mangalib"], "JWT", "Bearer синкается как раньше");
+    assert_eq!(eff["readmanga"], "Cookie: remember_me=phone");
+    assert_eq!(
+        a.effective_tokens().unwrap()["readmanga"],
+        "Cookie: remember_me=pc"
+    );
+}
+
+#[tokio::test]
+async fn foreign_readmanga_record_from_server_is_ignored() {
+    // Старый клиент успел синкнуть jar ReadManga записью — на другом устройстве
+    // он не применяется, а своё устройство его гасит (tombstone).
+    let srv = TestServer::start().await;
+    let (sa, sb) = (srv.session("a@x.io", "A"), srv.session("a@x.io", "B"));
+    let (ta, tb) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let a = Account::open(ta.path(), &sa.device_id).unwrap();
+    let b = Account::open(tb.path(), &sb.device_id).unwrap();
+    let ca = SyncClient::new(&srv.base, &sa.token, "99.0.0");
+    let cb = SyncClient::new(&srv.base, &sb.token, "99.0.0");
+    a.put_local(
+        Kind::SiteToken,
+        "",
+        "readmanga",
+        Some(json!({"token": "Cookie: old"})),
+    )
+    .unwrap();
+    ca.sync(&a).await.unwrap();
+    b.save_site_token("readmanga", "Cookie: mine").unwrap();
+    cb.sync(&b).await.unwrap();
+    assert_eq!(b.effective_tokens().unwrap()["readmanga"], "Cookie: mine");
+    assert!(b.get(Kind::SiteToken, "", "readmanga").unwrap().is_none());
+    // Устройство A при открытии забирает свою запись в локальный вход и гасит её.
+    drop(a);
+    let a = Account::open(ta.path(), &sa.device_id).unwrap();
+    assert_eq!(a.effective_tokens().unwrap()["readmanga"], "Cookie: old");
+    let rec = a.get(Kind::SiteToken, "", "readmanga").unwrap().unwrap();
+    assert_eq!(rec.value, None);
+    assert_eq!(a.pending().unwrap(), 1, "tombstone уйдёт на сервер");
+}
