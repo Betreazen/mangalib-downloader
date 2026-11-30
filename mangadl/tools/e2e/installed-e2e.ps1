@@ -28,7 +28,8 @@ try {
   foreach ($v in "0.0.1", "0.0.2") {
     $ver = Join-Path $tmp "ver-$v.json"
     @{ version = $v } | ConvertTo-Json | Set-Content $ver -Encoding utf8
-    & ./scripts/release.ps1 -Endpoint $endpoint -PubKeyFile "$tmp\test.key.pub" `
+    # -Server: E2E-сборка вшивает локальный адрес, а не боевой (D63).
+    & ./scripts/release.ps1 -Endpoint $endpoint -PubKeyFile "$tmp\test.key.pub" -Server "http://127.0.0.1:8789" `
       -OutDir "$tmp\rel-$v" -ExtraConfig @("tools/e2e/e2e.conf.json", $ver)
   }
   # Битая подпись: копия 0.0.2 с подменённым .sig от 0.0.1.
