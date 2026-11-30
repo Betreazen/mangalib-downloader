@@ -17,7 +17,15 @@ const tones: Record<ChipTone, string> = {
 
 export function Chip({ tone = "plain", children, className }: { tone?: ChipTone; children: ReactNode; className?: string }) {
   return (
-    <span className={clsx("num whitespace-nowrap border-[1.5px] px-2 py-[3px] text-[11px] leading-none", tones[tone], className)}>
+    // На телефоне длинный чип («на «ALEX» гл. 1-244, 246-402») переносится, а не
+    // вылезает за карточку; на ПК — в одну строку, как раньше.
+    <span
+      className={clsx(
+        "num max-w-full whitespace-nowrap border-[1.5px] px-2 py-[3px] text-[11px] leading-none mob:whitespace-normal mob:leading-[1.3] mob:[overflow-wrap:anywhere]",
+        tones[tone],
+        className,
+      )}
+    >
       {children}
     </span>
   );

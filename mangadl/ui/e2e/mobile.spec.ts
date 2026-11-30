@@ -133,3 +133,18 @@ test("ПК: на тайтле кнопка «Продолжить» и подп�
   await expect(page.getByRole("img", { name: /^Этот ПК · скачано/ })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Куда скачать" }).locator("option").first()).toHaveText("на этот ПК");
 });
+
+test("Главная: длинный чип «на «ALEX» гл. …» переносится и не вылезает из карточки (360)", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true });
+  const page = await ctx.newPage();
+  await page.goto(PHONE + "#/");
+  const hero = page.getByRole("article").filter({ hasText: "Продолжить чтение" }).first();
+  const chip = hero.getByText(/гл\. 360–374/).first();
+  await expect(chip).toBeVisible();
+  // Как у пользователя: несколько отрезков на другом устройстве (2026-11-30).
+  await chip.evaluate((el) => (el.textContent = "на «ALEX» гл. 1-244, 246-402, 404-417"));
+  const long = hero.getByText("на «ALEX» гл. 1-244, 246-402, 404-417");
+  const [c, h] = await Promise.all([long.boundingBox(), hero.boundingBox()]);
+  expect(c && h && c.x + c.width <= h.x + h.width + 0.5).toBe(true);
+  await ctx.close();
+});
