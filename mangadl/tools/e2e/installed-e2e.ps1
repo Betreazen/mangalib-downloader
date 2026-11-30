@@ -17,10 +17,13 @@ $env:MANGADL_HOME = Join-Path $tmp "home"
 $env:WEBVIEW2_USER_DATA_FOLDER = Join-Path $tmp "home\webview2"
 $srv = $null
 try {
-  cargo tauri signer generate --ci -w "$tmp\test.key"   # --ci без -p = пустой пароль
+  # Случайный пароль временного ключа: пустой не годится — `$env:X = ""` в
+  # PowerShell удаляет переменную, а `-p '""'` даёт пароль из двух кавычек.
+  $pw = [guid]::NewGuid().ToString("N")
+  cargo tauri signer generate --ci -w "$tmp\test.key" -p $pw
   if ($LASTEXITCODE) { throw "signer generate упал" }
   $env:TAURI_SIGNING_PRIVATE_KEY = "$tmp\test.key"
-  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = ""
+  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = $pw
   $endpoint = "http://127.0.0.1:8789/latest.json"
   foreach ($v in "0.0.1", "0.0.2") {
     $ver = Join-Path $tmp "ver-$v.json"
