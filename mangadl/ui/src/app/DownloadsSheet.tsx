@@ -62,7 +62,7 @@ export function DownloadsSheet() {
                     <span className="flex min-w-0 flex-1 flex-col">
                       <b className="truncate text-[14px]">{t.title}</b>
                       <span className="num text-[11px] text-dim">
-                        {t.origin === "с телефона" ? <span className="text-link">с телефона</span> : site(t.sourceId)} · {chaptersLabel(t)}
+                        {t.origin?.startsWith("с ") ? <span className="text-link">{t.origin}</span> : site(t.sourceId)} · {chaptersLabel(t)}
                       </span>
                     </span>
                     <button type="button" aria-label={`Убрать «${t.title}» из очереди`} className="cursor-pointer p-1 text-dim" onClick={() => downloads.remove(t.id)}>

@@ -16,7 +16,9 @@ export type Scenario =
   | "offline"
   | "site-errors"
   | "slow"
-  | "downloading";
+  | "downloading"
+  /** Пришла команда «скачать на этом устройстве» с телефона (S4). */
+  | "remote";
 
 export const scenario = (new URLSearchParams(location.search).get("fake") ?? "default") as Scenario;
 
@@ -91,6 +93,17 @@ const history: Record<T.HistoryKind, T.HistoryItem[]> = {
 };
 let cancel = false;
 const prefs = { tray: true, autostart: false };
+// S4: устройства, инвентарь, правила, команды
+const revoked = new Set<string>();
+const inv = emptyLib ? {} : D.inventory();
+const rule: { mode: T.AutoMode } = { mode: "all" };
+const flags = new Map<string, boolean>();
+const sent: T.Sent[] = [];
+/** Итоги команд, присланных «с других устройств» (смотрит e2e). */
+export const reports: Record<string, unknown> = {};
+(window as unknown as { __fakeReports: typeof reports }).__fakeReports = reports;
+// Итоги автоскачки при старте — как событие tracker://auto после синка.
+if (signedIn && !emptyLib) setTimeout(() => emit("tracker://auto", D.autoOutcomes()), 0);
 const V2_FOUND: T.ImportSummary = { titles: 42, read: 1318, bookmarks: 27, logins: 4, settings: 5, tracked: 12, sites: ["mangalib", "remanga", "readmanga", "comx"], path: "D:\\Manga\\Library", last_used_ms: Date.parse("2026-11-26T20:00:00+03:00") };
 const V2_EMPTY: T.ImportSummary = { titles: 0, read: 0, bookmarks: 0, logins: 0, settings: 0, tracked: 0, sites: [], path: "", last_used_ms: null };
 const tokens = new Set(["mangalib", "remanga"]);
@@ -144,10 +157,10 @@ const handlers: Handlers = {
   autostart_get: () => prefs.autostart,
   autostart_set: ({ enabled }) => ((prefs.autostart = enabled), null),
   notify_show: () => null,
-  update_status: () => ({ current: "3.0.0", available: null, checked_at: now() - 3 * 3_600_000, configured: true }),
+  update_status: () => ({ current: "3.0.0", available: null, checked_at: D.sec(now()) - 3 * 3600, configured: true }),
   update_check: async () => {
     await delay(600);
-    return { current: "3.0.0", available: "3.0.1", notes: "Исправления читалки", checked_at: now(), configured: true };
+    return { current: "3.0.0", available: "3.0.1", notes: "Исправления читалки", checked_at: D.sec(now()), configured: true };
   },
   update_install: async () => {
     for (const d of [30, 70, 100]) {
@@ -172,7 +185,7 @@ const handlers: Handlers = {
     await delay(40);
     const t = mustTitle(dir);
     return {
-      meta: { version: 1, title: t.seed.title, norm_title: t.seed.title.toLowerCase(), sources: { [t.seed.source]: t.seed.title }, cover_url: "", chapter_sources: lostSources(t) },
+      meta: { version: 1, uid: D.uidOf(t.seed.title), title: t.seed.title, norm_title: t.seed.title.toLowerCase(), sources: { [t.seed.source]: t.seed.title }, cover_url: "", chapter_sources: lostSources(t) },
       state: t.state,
       chapters: chaptersOf(t),
     };
@@ -199,7 +212,7 @@ const handlers: Handlers = {
     return t.state;
   },
 
-  tracker_status: () => ({ running: false, last_run: emptyLib ? null : D.sec(now() - 14 * 60_000), reports: [] }),
+  tracker_status: () => ({ running: false, last_run: emptyLib ? null : D.sec(now() - 14 * 60_000), reports: emptyLib ? [] : D.trackReports() }),
   tracker_check_now: async () => {
     await delay(800);
     emit("tracker://done", []);
@@ -247,10 +260,10 @@ const handlers: Handlers = {
       const chapters = Array.from({ length: b - a + 1 }, (_, i) => ({ chapter_id: String(a + i), volume: "", number: String(a + i), name: "", team: "", branch_id: null }));
       return { jobs: [{ source_id: t?.seed.source ?? "mangalib", manga_id: dir, title: dir, cover_url: "", chapters }], errors: [] };
     }
-    const f = D.feed().find((x) => x.dir === dir);
-    const n = Number(f?.chapters_label.match(/\d+/)?.[0] ?? 1);
+    // Новые главы трекера: следующая после последней скачанной.
+    const n = (t?.seed.chapters[1] ?? 0) + 1;
     return {
-      jobs: [{ source_id: f?.source_id ?? "mangalib", manga_id: dir, title: dir, cover_url: "", chapters: [{ chapter_id: String(n), volume: "", number: String(n), name: "", team: "", branch_id: null }] }],
+      jobs: [{ source_id: t?.seed.source ?? "mangalib", manga_id: dir, title: dir, cover_url: "", chapters: [{ chapter_id: String(n), volume: "", number: String(n), name: "", team: "", branch_id: null }] }],
       errors: [],
     };
   },
@@ -263,11 +276,42 @@ const handlers: Handlers = {
     history[kind] = key ? history[kind].filter((h) => h.key !== key) : [];
     return null;
   },
-  tracker_feed: async () => {
-    await delay(80);
-    return emptyLib ? [] : D.feed();
+  // S4-03
+  devices_list: () => (signedIn ? D.devices(now()).filter((d) => !revoked.has(d.id)) : []),
+  device_revoke: ({ id }) => (revoked.add(id), null),
+  inventory_all: () =>
+    Object.fromEntries(Object.entries(inv).map(([uid, list]) => [uid, list.map(({ segments: _s, keys: _k, ...e }) => e)])),
+  inventory_title: ({ uid }) => inv[uid] ?? [],
+  autodl_rule_get: () => rule.mode,
+  autodl_rule_set: ({ mode }) => ((rule.mode = mode), null),
+  autodl_title_get: ({ uid }) => flags.get(uid) ?? null,
+  autodl_title_set: ({ uid, on }) => (on == null ? flags.delete(uid) : flags.set(uid, on), null),
+  remote_download: ({ target, job }) => {
+    const id = `cmd-${sent.length + 1}`;
+    const s: T.Sent = { id, command: { ...job, cover_url: job.cover_url ?? "", target, from: "dev-pc", created_at: now() }, status: null };
+    sent.unshift(s);
+    // «Устройство» принимает и докладывает: принято → готово. Новые объекты, а
+    // не мутация: иначе structural sharing React Query не увидит изменения.
+    const put = (status: T.CommandStatus) => {
+      const i = sent.findIndex((x) => x.id === id);
+      sent[i] = { ...sent[i]!, status };
+      emit("remote://state", sent[i]!);
+    };
+    setTimeout(() => put({ state: "accepted", at: now() }), 400);
+    setTimeout(() => put({ state: "done", done: 3, at: now() }), 1600);
+    return id;
   },
-  inventory: () => (emptyLib ? [] : D.inventory(now())),
+  remote_commands_sent: ({ uid }) => sent.filter((s) => !uid || s.command.uid === uid),
+  remote_command_cancel: ({ id }) => {
+    const i = sent.findIndex((x) => x.id === id);
+    if (i >= 0) sent[i] = { ...sent[i]!, status: { state: "cancelled", at: now() } };
+    return null;
+  },
+  remote_commands_pending: () =>
+    scenario === "remote"
+      ? [{ id: "in-1", command: { target: "dev-pc", from: "dev-phone", uid: D.uidOf("Берсерк"), title: "Берсерк", cover_url: "", source_id: "remanga", manga_id: "Берсерк", select: { kind: "from", chapter: "374" }, created_at: now() - 60_000 } }]
+      : [],
+  remote_command_report: ({ id, report }) => ((reports[id] = report), null),
 
   download_chapters: async ({ mangaTitle, chapters }) => {
     cancel = false;

@@ -1,6 +1,6 @@
 // Настройки (UI-SPEC § 5, макеты SettingsAccount/SettingsContent): слева
 // подразделы, справа кадры. Синхронизируемое — settings_patch (S1), папка —
-// на устройстве. Блоки S3/S4 скрыты, пока у бэкенда нет команд (§ 5.4).
+// на устройстве. Устройства и правило автоскачки — IPC S4-03.
 import { useQuery } from "@tanstack/react-query";
 import { getVersion } from "@tauri-apps/api/app";
 import clsx from "clsx";
@@ -15,7 +15,8 @@ import { Chip } from "../components/Chip";
 import { Switch } from "../components/Switch";
 import { TrayAutostart } from "../components/TrayAutostart";
 import { call, has, on } from "../ipc/api";
-import { useAuth, useBootstrap, useOutputRoot, usePatchSettings, useSettings } from "../ipc/queries";
+import { useAuth, useAutoRule, useBootstrap, useDevices, useOutputRoot, usePatchSettings, useSettings } from "../ipc/queries";
+import type { AutoMode, DeviceView } from "../ipc/types";
 import { ago } from "../lib/format";
 import { device } from "../state/device";
 import { NICK_RE } from "./onboarding/Onboarding";
@@ -188,6 +189,8 @@ function Account() {
         <span className="num text-[12px] text-dim">сервер: {a?.server}</span>
       </Card>
 
+      <Devices />
+
       <Card title="Импорт из v2" framed>
         <Row title="Старая библиотека" hint="Найти библиотеку v2 в папке и перенести прогресс, закладки, входы">
           <Button onClick={() => navigate("/welcome/import")}>Найти…</Button>
@@ -225,6 +228,36 @@ function Account() {
         </Dialog.Portal>
       </Dialog.Root>
     </>
+  );
+}
+
+const OS = (p: string) => ({ windows: "Windows", android: "Android", macos: "macOS", linux: "Linux", ios: "iOS" })[p.toLowerCase()] ?? p;
+
+/** Мои устройства (S4): ОС, версия, когда был, сколько глав, «Выйти на нём». */
+function Devices() {
+  const list = useDevices();
+  const revoke = async (d: DeviceView) => {
+    try {
+      await call("device_revoke", { id: d.id });
+      toast(`«${d.name}» выйдет из аккаунта при следующей связи`);
+      void queryClient.invalidateQueries({ queryKey: ["s4"] });
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+  if (!list.data?.length) return null;
+  return (
+    <Card title="Мои устройства" framed>
+      {list.data.map((d) => (
+        <Row
+          key={d.id}
+          title={d.name}
+          hint={[OS(d.platform), `v${d.app_version}`, d.this_device ? "сейчас" : `был ${ago(d.last_seen)}`, `${d.chapters.toLocaleString("ru-RU")} глав`].join(" · ")}
+        >
+          {d.this_device ? <Chip tone="ok">сейчас</Chip> : <Button onClick={() => void revoke(d)}>Выйти на нём</Button>}
+        </Row>
+      ))}
+    </Card>
   );
 }
 
@@ -402,8 +435,42 @@ function Download() {
           className="num w-20 border-2 border-rule-soft bg-bg-deep px-2 py-1 text-fg"
         />
       </Row>
+      <AutoRule />
       <TrayAutostart />
     </Card>
+  );
+}
+
+const RULES: [AutoMode, string][] = [
+  ["all", "Качать все"],
+  ["selected", "Только выбранные"],
+  ["notify", "Только уведомлять"],
+];
+
+/** Правило устройства для новых глав отслеживаемых (S4 §6, синкается). */
+function AutoRule() {
+  const rule = useAutoRule();
+  const set = async (mode: AutoMode) => {
+    queryClient.setQueryData(["s4", "rule"], mode);
+    await call("autodl_rule_set", { mode }).catch((e) => toast.error(String(e)));
+  };
+  return (
+    <Row title="Новые главы отслеживаемых" hint={rule.data === "selected" ? "Тайтлы отмечаются на их странице: «Качать новые на этом устройстве»" : "Что делать на этом ПК, когда трекер нашёл новое"}>
+      <div role="radiogroup" aria-label="Новые главы отслеживаемых" className="flex flex-wrap gap-1.5">
+        {RULES.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="radio"
+            aria-checked={rule.data === id}
+            onClick={() => void set(id)}
+            className={clsx("cursor-pointer border-2 px-3 py-1.5 text-[13px] font-semibold", rule.data === id ? "border-rule bg-fg text-bg" : "border-rule-soft text-fg-2")}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </Row>
   );
 }
 
@@ -480,7 +547,7 @@ function About() {
     <Card title="О программе">
       <Row
         title={`MangaDL ${u?.current ?? version.data ?? ""}`}
-        hint={[state, u?.checked_at ? `проверено ${ago(u.checked_at)}` : "", `сервер: ${auth.data?.server ?? "—"}`].filter(Boolean).join(" · ")}
+        hint={[state, u?.checked_at ? `проверено ${ago(u.checked_at * 1000)}` : "", `сервер: ${auth.data?.server ?? "—"}`].filter(Boolean).join(" · ")}
       >
         {u?.configured && (
           <span className="flex gap-2">

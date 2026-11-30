@@ -67,9 +67,26 @@ export interface Commands {
   history_remove: [{ kind: T.HistoryKind; key?: string }, null];
   settings_get: [void, T.SyncedSettings];
   settings_patch: [{ patch: T.SyncedSettings }, T.SyncedSettings];
-  // S3/S4 — предварительные формы, есть только в фейке (§ 5.4)
-  tracker_feed: [void, T.FeedItem[]];
-  inventory: [void, T.InventoryEntry[]];
+  // S4-03: устройства, инвентарь, автоскачка, удалённые команды
+  devices_list: [void, T.DeviceView[]];
+  device_revoke: [{ id: string }, null];
+  inventory_all: [void, Record<string, T.InvEntry[]>];
+  inventory_title: [{ uid: string }, T.InvDetail[]];
+  autodl_rule_get: [void, T.AutoMode];
+  autodl_rule_set: [{ mode: T.AutoMode }, null];
+  autodl_title_get: [{ uid: string }, boolean | null];
+  autodl_title_set: [{ uid: string; on: boolean | null }, null];
+  remote_download: [
+    { target: string; job: { uid: string; title: string; cover_url?: string; source_id: string; manga_id: string; branch_id?: string | null; select: T.Select } },
+    string,
+  ];
+  remote_commands_sent: [{ uid?: string }, T.Sent[]];
+  remote_command_cancel: [{ id: string }, null];
+  remote_commands_pending: [void, T.Incoming[]];
+  remote_command_report: [
+    { id: string; report: { state: "done" | "failed" | "cancelled"; done?: number; failed?: number; locked?: number; error?: string } },
+    null,
+  ];
   // S4: трей, автозапуск, уведомления, обновления (отчёт S4-02).
   tray_get: [void, boolean];
   tray_set: [{ enabled: boolean }, null];
@@ -91,7 +108,12 @@ export interface Events {
   "auth://done": T.AuthDone;
   "sync://done": T.SyncDone;
   "tray://check-now": unknown;
-  "notify://open": { route: string };
+  /** "title:<uid>" | "about" | свой маршрут "/…" (notify_show фронта) | null */
+  "notify://open": { route: string | null };
+  "remote://command": T.Incoming;
+  "remote://cancel": { id: string };
+  "remote://state": T.Sent;
+  "tracker://auto": T.AutoOutcome[];
   "update://available": { version: string };
   "update://progress": { downloaded: number; total?: number };
 }

@@ -6,7 +6,7 @@ import { Tooltip } from "radix-ui";
 import { Link, useLocation } from "wouter";
 import { Avatar } from "../components/Avatar";
 import { Bar } from "../components/Bar";
-import { useAuth, useFeed } from "../ipc/queries";
+import { useAuth, useAutoOutcomes } from "../ipc/queries";
 import { useDownloadsState } from "../state/downloads";
 import { useUi } from "../state/ui";
 import { downloads } from "./runtime";
@@ -38,9 +38,9 @@ function RailTip({ label, children }: { label: string; children: React.ReactNode
 
 export function Sidebar() {
   const [path] = useLocation();
-  const feed = useFeed();
+  const auto = useAutoOutcomes();
   const setUi = useUi((s) => s.set);
-  const fresh = feed.data?.length ?? 0;
+  const fresh = (auto.data ?? []).filter((o) => o.count > 0).length;
 
   return (
     <aside className="sticky top-0 flex h-screen w-[232px] shrink-0 flex-col gap-7 border-r-2 border-rule bg-bg-deep px-4 py-[22px] max-lg:w-16 max-lg:items-center max-lg:px-2">

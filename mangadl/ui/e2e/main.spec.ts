@@ -8,11 +8,13 @@ test.describe("Главная", () => {
     const hero = page.getByRole("article");
     await expect(hero.getByRole("heading", { name: "Берсерк" })).toBeVisible();
     await expect(hero.getByText("на ПК гл. 1–372")).toBeVisible();
-    await expect(hero.getByText(/телефон: стр\. 12 · 9 мин назад/)).toBeVisible();
+    await expect(hero.getByText("на телефоне гл. 360–374")).toBeVisible();
     await expect(page.getByText("трекер · проверено 14 мин назад")).toBeVisible();
     await expect(page.getByText("качается 1/2")).toBeVisible();
     await expect(page.getByRole("heading", { name: "Недавно смотрел" })).toBeVisible();
-    await expect(page.getByText("на телефоне 1–60")).toBeVisible();
+    // Итоги автоскачки S4 (tracker://auto): скачано и «только уведомить».
+    await expect(page.getByText("скачано", { exact: true })).toBeVisible();
+    await expect(page.getByText("только уведомить")).toBeVisible();
   });
 
   test("«Продолжить» ведёт в читалку на сохранённую страницу", async ({ page }) => {
@@ -80,8 +82,13 @@ test.describe("Каркас", () => {
   test("перезапуск сохраняет тему и папку", async ({ page }) => {
     await open(page);
     await expect(page.getByRole("heading", { name: "Главная" })).toBeVisible();
-    // Папку кладём «прошлым запуском»: до старта приложения.
-    await page.evaluate(() => localStorage.setItem("mangadl.device.v3", JSON.stringify({ outputRoot: "D:/Манга", theme: "dark" })));
+    // Папку кладём «прошлым запуском»: до старта приложения и один раз (живое
+    // приложение могло бы перезаписать localStorage своим состоянием).
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem("seeded")) return;
+      sessionStorage.setItem("seeded", "1");
+      localStorage.setItem("mangadl.device.v3", JSON.stringify({ outputRoot: "D:/Манга", theme: "dark" }));
+    });
     await page.reload();
     await expect(page.getByRole("heading", { name: "Главная" })).toBeVisible();
     await page.keyboard.press("Control+KeyK");
@@ -114,7 +121,7 @@ test.describe("Снимки", () => {
       await expect(page.getByText("качается 1/2")).toBeVisible();
       // Эталон — только готовый экран: герой загружен, а не «Смотрю библиотеку…».
       await expect(page.getByRole("article").getByText("том 42 · глава 372 · стр. 12 / 17")).toBeVisible();
-      await expect(page.getByText("на телефоне 1–60")).toBeVisible();
+      await expect(page.getByRole("article").getByText("на телефоне гл. 360–374")).toBeVisible();
       await expect(page).toHaveScreenshot(`main-${name}.png`, { mask: [page.locator("aside [role=progressbar]"), page.getByText(/^стр\. \d+ \/ \d+$/)] });
     });
   }

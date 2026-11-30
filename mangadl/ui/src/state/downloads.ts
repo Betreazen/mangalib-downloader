@@ -17,6 +17,8 @@ export interface Task {
   adult: boolean | null;
   /** Откуда задание: «трекер», «с телефона» (D19) — подпись в панели. */
   origin?: string;
+  /** id удалённой команды S4: итог уходит отправителю (remote_command_report). */
+  remoteId?: string;
 }
 
 export interface Job extends Task {

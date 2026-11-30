@@ -10,7 +10,7 @@ import { queryClient } from "../app/runtime";
 import { Chip } from "../components/Chip";
 import { Cover } from "../components/Cover";
 import { call, has } from "../ipc/api";
-import { useBootstrap, useHistory, useInventory, useLibrary, useLibraryDetails, useRecent, useSettings } from "../ipc/queries";
+import { useBootstrap, useHistory, useLibrary, useLibraryDetails, useRecent, useSettings } from "../ipc/queries";
 import { Recent } from "./Main";
 import type { AggregatedTitle } from "../ipc/types";
 import { searchSources, visible } from "../lib/adult";
@@ -184,7 +184,6 @@ function Row({ t, first, q, ids }: { t: AggregatedTitle; first: boolean; q: stri
 function Empty() {
   const searches = useHistory<{ q: string }>("search");
   const lib = useLibraryDetails();
-  const inv = useInventory();
   const adult = useSettings().data?.adult ?? false;
   const [, navigate] = useLocation();
   const canRemove = has("history_remove");
@@ -221,7 +220,7 @@ function Empty() {
           <span className="text-[12px] text-dim">Общие для всех твоих устройств</span>
         </section>
       )}
-      <Recent library={lib.items} inventory={inv.data ?? []} adult={adult} />
+      <Recent library={lib.items} adult={adult} />
       <p className="m-0 text-[13px] text-dim">
         Совет: <kbd className="num border-[1.5px] border-rule-soft px-1.5">Ctrl K</kbd> открывает поиск с любого экрана.
       </p>

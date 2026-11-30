@@ -4,8 +4,8 @@ import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { queryClient } from "../app/runtime";
 import { device, useDevice } from "../state/device";
-import { call, has } from "./api";
-import type { HistoryKind, LibraryTitleDetail, RecentValue, SyncedSettings, HistoryItem } from "./types";
+import { call } from "./api";
+import type { AutoOutcome, HistoryKind, LibraryTitleDetail, RecentValue, SyncedSettings, HistoryItem } from "./types";
 
 export const useBootstrap = () =>
   useQuery({ queryKey: ["bootstrap"], queryFn: () => call("app_bootstrap"), staleTime: Infinity });
@@ -72,12 +72,25 @@ export function useLibraryDetails() {
 
 export const useTracker = () => useQuery({ queryKey: ["tracker", "status"], queryFn: () => call("tracker_status") });
 
-/** Лента серверного трекера (S3) — только где команда есть (§ 5.4). */
-export const useFeed = () =>
-  useQuery({ queryKey: ["tracker", "feed"], queryFn: () => call("tracker_feed"), enabled: has("tracker_feed") });
+/** Итоги автоскачки за сессию (копит background.ts из tracker://auto). */
+export const useAutoOutcomes = () =>
+  useQuery<AutoOutcome[]>({ queryKey: ["auto-outcomes"], queryFn: () => [], staleTime: Infinity });
 
-export const useInventory = () =>
-  useQuery({ queryKey: ["inventory"], queryFn: () => call("inventory"), enabled: has("inventory") });
+// ---- S4: устройства и инвентарь (обновляются после синка, см. background.ts) ----
+
+export const useDevices = () => useQuery({ queryKey: ["s4", "devices"], queryFn: () => call("devices_list") });
+
+/** Сводка по всем тайтлам: uid → устройства. */
+export const useInventoryAll = () => useQuery({ queryKey: ["s4", "inventory"], queryFn: () => call("inventory_all") });
+
+export const useInventoryTitle = (uid: string | undefined) =>
+  useQuery({ queryKey: ["s4", "inventory", uid], queryFn: () => call("inventory_title", { uid: uid! }), enabled: !!uid });
+
+export const useAutoRule = () => useQuery({ queryKey: ["s4", "rule"], queryFn: () => call("autodl_rule_get") });
+
+/** Мои команды «скачать на другом устройстве» по тайтлу. */
+export const useSent = (uid: string | undefined) =>
+  useQuery({ queryKey: ["s4", "sent", uid], queryFn: () => call("remote_commands_sent", { uid }), enabled: !!uid });
 
 export function useHistory<V = Record<string, unknown>>(kind: HistoryKind) {
   return useQuery({

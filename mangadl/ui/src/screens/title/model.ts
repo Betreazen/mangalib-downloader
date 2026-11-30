@@ -69,6 +69,8 @@ export function useTitleModel(dirParam: string | null, normParam: string | null)
   const localKeys = new Set((local.data?.chapters ?? []).map((c) => c.key));
   return {
     dir,
+    /** uid тайтла (S1) — есть только у тайтлов библиотеки; нужен командам S4. */
+    uid: local.data?.meta?.uid || undefined,
     // Из поиска (norm) приходит нормализованное имя — показываем найденное.
     name: local.data?.meta?.title ?? agg.data?.key_title ?? name,
     local: local.data,

@@ -9,8 +9,9 @@ import { Button } from "../components/Button";
 import { Chip } from "../components/Chip";
 import { Cover } from "../components/Cover";
 import { call } from "../ipc/api";
-import { useFeed, useInventory, useLibraryDetails, useOutputRoot, useRecent, useSettings, useTracker } from "../ipc/queries";
-import type { FeedItem, InventoryEntry, LibraryTitle, LibraryTitleDetail, RecentValue, TrackReport } from "../ipc/types";
+import { useAutoOutcomes, useDevices, useInventoryAll, useLibraryDetails, useOutputRoot, useRecent, useSettings, useTracker } from "../ipc/queries";
+import type { DeviceView, FeedItem, InvEntry, LibraryTitle, LibraryTitleDetail, RecentValue, TrackReport } from "../ipc/types";
+import { onDevice } from "../lib/remote";
 import { visible } from "../lib/adult";
 import { ago, plural, range } from "../lib/format";
 import { useDownloadsState } from "../state/downloads";
@@ -22,7 +23,6 @@ const sources = (id: string) => ({ mangalib: "MangaLib", remanga: "ReManga", sen
 export function Main() {
   const tracker = useTracker();
   const lib = useLibraryDetails();
-  const inv = useInventory();
   const adult = useSettings().data?.adult ?? false;
   const items = visible(
     lib.items.map((i) => ({ ...i, adult: i.title.adult })),
@@ -40,21 +40,31 @@ export function Main() {
       </header>
 
       <section className="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-7 max-[1180px]:grid-cols-1">
-        <Continue items={items} inventory={inv.data ?? []} pending={lib.pending} />
-        <NewChapters reports={tracker.data?.reports ?? []} adult={adult} />
+        <Continue items={items} pending={lib.pending} />
+        <NewChapters items={items} reports={tracker.data?.reports ?? []} adult={adult} />
       </section>
 
-      <Recent library={items.map((i) => i)} inventory={inv.data ?? []} adult={adult} />
+      <Recent library={items} adult={adult} />
     </div>
   );
 }
 
-function Continue({ items, inventory, pending }: { items: Item[]; inventory: InventoryEntry[]; pending: boolean }) {
+/** Главы тайтла на других устройствах (inventory_all S4). */
+function useElsewhere(uid: string | undefined): { entry: InvEntry; device?: DeviceView }[] {
+  const inv = useInventoryAll();
+  const devices = useDevices();
+  return (uid ? (inv.data?.[uid] ?? []) : [])
+    .filter((e) => !e.this_device && e.count > 0)
+    .map((entry) => ({ entry, device: devices.data?.find((d) => d.id === entry.device_id) }));
+}
+
+function Continue({ items, pending }: { items: Item[]; pending: boolean }) {
   const [, navigate] = useLocation();
   const cur = items
     .filter((i) => i.detail.state.progress)
     .sort((a, b) => b.detail.state.progress!.updated_at - a.detail.state.progress!.updated_at)[0];
 
+  const elsewhere = useElsewhere(cur?.detail.meta?.uid);
   if (!cur) {
     return (
       <article className="rise flex flex-col justify-center gap-3 border-2 border-rule bg-panel p-[22px]">
@@ -73,7 +83,6 @@ function Continue({ items, inventory, pending }: { items: Item[]; inventory: Inv
   const p = d.state.progress!;
   const ch = d.chapters.find((c) => c.key === p.chapter);
   const nums = d.chapters.map((c) => Number(c.number)).filter(Number.isFinite);
-  const other = inventory.find((e) => e.title_key === t.dir && !e.this_device && e.progress);
   const pageOf = ch ? `стр. ${p.page + 1} / ${ch.pages}` : `стр. ${p.page + 1}`;
   const where = ch ? [ch.volume && `том ${ch.volume}`, `глава ${ch.number}`].filter(Boolean).join(" · ") : p.chapter;
   const read = `/read?dir=${encodeURIComponent(t.dir)}&ch=${encodeURIComponent(ch?.dir ?? "")}&p=${p.page}`;
@@ -90,11 +99,11 @@ function Continue({ items, inventory, pending }: { items: Item[]; inventory: Inv
         <Bar value={ch ? (p.page + 1) / ch.pages : 0} label="Прочитано в главе" className="w-full max-w-[340px]" />
         <span className="flex flex-wrap gap-2">
           {nums.length > 0 && <Chip tone="ok">на ПК гл. {range(Math.min(...nums), Math.max(...nums))}</Chip>}
-          {other?.progress && (
-            <Chip>
-              {other.device}: стр. {other.progress.page + 1} · {ago(other.progress.at)}
+          {elsewhere.map(({ entry, device }) => (
+            <Chip key={entry.device_id} tone="other">
+              {onDevice(device)} {entry.label}
             </Chip>
-          )}
+          ))}
         </span>
         <span className="mt-auto flex flex-wrap gap-2.5">
           <Button variant="primary" onClick={() => navigate(read)}>
@@ -107,24 +116,36 @@ function Continue({ items, inventory, pending }: { items: Item[]; inventory: Inv
   );
 }
 
-/** Лента S3 там, где она есть; иначе — отчёты клиентского трекера v2. */
-function useNewChapters(reports: TrackReport[]): FeedItem[] {
-  const feed = useFeed();
-  if (feed.data) return feed.data;
-  return reports
-    .filter((r) => r.new_chapters > 0)
+/**
+ * Итоги автоскачки за сессию (tracker://auto S4: сервер подсказал или клиентский
+ * таймер нашёл) + отчёты ручной проверки «Проверить сейчас» из трея.
+ */
+function useNewChapters(items: Item[], reports: TrackReport[]): FeedItem[] {
+  const auto = useAutoOutcomes();
+  const fromAuto: FeedItem[] = (auto.data ?? [])
+    .filter((o) => o.count > 0)
+    .flatMap((o) => {
+      const it = items.find((i) => i.detail.meta?.uid === o.uid);
+      if (!it) return [];
+      const status: FeedItem["status"] = o.action === "download" ? "downloaded" : "notify";
+      return [{ dir: it.title.dir, title: o.title || it.title.title, cover_url: it.title.cover_url, source_id: Object.keys(it.detail.meta?.sources ?? {})[0] ?? "", chapters_label: `+${plural(o.count, ["глава", "главы", "глав"])}`, status, adult: it.title.adult ?? undefined }];
+    });
+  const fromReports: FeedItem[] = reports
+    .filter((r) => r.new_chapters > 0 && !fromAuto.some((f) => f.dir === r.dir))
     .map((r) => ({
       dir: r.dir,
       title: r.title,
       cover_url: "",
-      source_id: "",
+      source_id: Object.keys(items.find((i) => i.title.dir === r.dir)?.detail.meta?.sources ?? {})[0] ?? "",
       chapters_label: `+${plural(r.new_chapters, ["глава", "главы", "глав"])}`,
       status: r.downloaded >= r.new_chapters ? "downloaded" : "pending",
     }));
+  const order = { downloaded: 0, pending: 1, notify: 2 } as const;
+  return [...fromAuto, ...fromReports].sort((a, b) => order[a.status] - order[b.status]);
 }
 
-function NewChapters({ reports, adult }: { reports: TrackReport[]; adult: boolean }) {
-  const list = visible(useNewChapters(reports), adult);
+function NewChapters({ items, reports, adult }: { items: Item[]; reports: TrackReport[]; adult: boolean }) {
+  const list = visible(useNewChapters(items, reports), adult);
   return (
     <section className="rise flex min-w-0 flex-col" style={{ ["--i" as string]: 1 }}>
       <div className="flex items-baseline justify-between border-b-2 border-rule pb-2">
@@ -180,19 +201,20 @@ function FeedStatus({ item }: { item: FeedItem }) {
   );
 }
 
-function recentCaption(v: RecentValue, lib: Item | undefined, inv: InventoryEntry | undefined): string {
+function recentCaption(v: RecentValue, lib: Item | undefined, other: { entry: InvEntry; device?: DeviceView } | undefined): string {
   if (lib && lib.title.chapters > 0) {
     const total = v.chapters ?? lib.title.chapters;
     const readAll = lib.title.chapters > 0 && Object.keys(lib.detail.state.read).length >= total;
     return readAll ? "прочитано" : `на ПК ${lib.title.chapters} / ${total}`;
   }
-  const r = inv?.ranges[0];
-  if (inv && r) return `на ${inv.device === "телефон" ? "телефоне" : inv.device} ${range(r[0], r[1])}`;
+  if (other) return `${onDevice(other.device)} ${other.entry.label}`;
   return v.chapters ? `не скачано · ${v.chapters} гл.` : "не скачано";
 }
 
-export function Recent({ library, inventory, adult }: { library: Item[]; inventory: InventoryEntry[]; adult: boolean }) {
+export function Recent({ library, adult }: { library: Item[]; adult: boolean }) {
   const recent = useRecent();
+  const inv = useInventoryAll();
+  const devices = useDevices();
   const list = visible((recent.data ?? []).map((h) => ({ ...h, adult: h.value.adult })), adult).slice(0, 6);
   if (list.length === 0) return null;
   const href = (v: RecentValue, dir?: string) =>
@@ -207,12 +229,15 @@ export function Recent({ library, inventory, adult }: { library: Item[]; invento
       <div className="grid grid-cols-6 gap-4">
         {list.map(({ key, value: v }) => {
           const l = library.find((i) => i.title.title === v.title);
-          const inv = inventory.find((e) => e.title_key === v.title && !e.this_device);
+          // uid есть только у тайтлов библиотеки: чужое без папки здесь не найти.
+          const uid = l?.detail.meta?.uid;
+          const e = uid ? inv.data?.[uid]?.find((x) => !x.this_device && x.count > 0) : undefined;
+          const other = e && { entry: e, device: devices.data?.find((d) => d.id === e.device_id) };
           return (
             <Link key={key} href={href(v, l?.title.dir)} className="group flex flex-col gap-1.5 text-fg no-underline">
               <Cover title={v.title} src={v.cover_url} className="[@media(hover:hover)]:group-hover:shadow-[4px_4px_0_var(--accent)]" />
               <span className="text-[13px] leading-tight font-semibold">{v.title}</span>
-              <span className="num text-[11px] text-dim">{recentCaption(v, l, inv)}</span>
+              <span className="num text-[11px] text-dim">{recentCaption(v, l, other)}</span>
             </Link>
           );
         })}

@@ -4,11 +4,12 @@ import clsx from "clsx";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "../../components/Button";
 import { Chip } from "../../components/Chip";
-import { useInventory } from "../../ipc/queries";
+import { useDevices, useInventoryTitle } from "../../ipc/queries";
 import type { ChapterInfo, SourceMatch } from "../../ipc/types";
 import { branches, byVolume, inRange, keyOf, missing, parseRange, visibleChapters } from "../../lib/chapters";
-import { DevicePicker, sourceName, useEnqueue } from "./Title";
-import { has } from "../../ipc/api";
+import { sourceName, useEnqueue } from "./Title";
+import { canonKey, onDevice } from "../../lib/remote";
+import { DevicePicker, HERE, keysOf, useSend } from "./remote";
 import { useChapters, type TitleModel } from "./model";
 
 const AUTH = /авториз|вход|токен|login/i;
@@ -23,6 +24,8 @@ export function More({ m }: { m: TitleModel }) {
   const [picked, setPicked] = useState<{ key: string; ids: Set<string> } | null>(null);
   const scope = `${src?.result.source_id}:${branch}`;
   const enqueue = useEnqueue(m);
+  const send = useSend(m);
+  const [target, setTarget] = useState(HERE);
 
   const list = useMemo(() => visibleChapters(chapters.data ?? [], branch), [chapters.data, branch]);
   const shown = list.filter((c) => inRange(c, parseRange(filter)));
@@ -105,8 +108,17 @@ export function More({ m }: { m: TitleModel }) {
           <b className="text-[18px] text-fg">{chosen.length}</b> гл. выбрано{avg > 0 && chosen.length > 0 && ` · ~${mb} МБ`}{src && ` · ${sourceName(src.result.source_id)}, ${branchLabel}`}
         </span>
         <span className="flex items-center gap-2.5">
-          {has("inventory") && <DevicePicker />}
-          <Button variant="primary" disabled={!src || chosen.length === 0} onClick={() => src && enqueue(src.result.source_id, src.result.manga_id, chosen)}>
+          <DevicePicker m={m} value={target} onChange={setTarget} />
+          <Button
+            variant="primary"
+            disabled={!src || chosen.length === 0}
+            onClick={() => {
+              if (!src) return;
+              const { source_id, manga_id } = src.result;
+              if (target === HERE) enqueue(source_id, manga_id, chosen);
+              else void send(target, source_id, manga_id, keysOf(chosen), branch === "auto" ? null : branch || null);
+            }}
+          >
             Скачать выбранное
           </Button>
         </span>
@@ -162,20 +174,20 @@ type Row = { kind: "vol"; volume: string } | { kind: "ch"; c: ChapterInfo };
 
 /** Главы по томам; список виртуальный (тайтлы бывают на 1000+ глав). */
 function ChapterList({ m, chapters, ids, onToggle }: { m: TitleModel; chapters: ChapterInfo[]; ids: Set<string>; onToggle: (c: ChapterInfo) => void }) {
-  const inv = useInventory();
+  const inv = useInventoryTitle(m.uid);
+  const devices = useDevices();
   const parent = useRef<HTMLDivElement>(null);
   const rows: Row[] = byVolume(chapters).flatMap((g) => [{ kind: "vol" as const, volume: g.volume }, ...g.chapters.map((c) => ({ kind: "ch" as const, c }))]);
   const v = useVirtualizer({ count: rows.length, getScrollElement: () => parent.current, estimateSize: (i) => (rows[i]?.kind === "vol" ? 30 : 37), overscan: 12 });
   const maxLocal = Math.max(0, ...[...m.localKeys].map((k) => Number(k.split("-")[1]) || 0));
-  const phone = (inv.data ?? []).filter((e) => !e.this_device && e.title_key === (m.dir ?? m.name));
+  const others = (inv.data ?? []).filter((e) => !e.this_device).map((e) => ({ id: e.device_id, keys: new Set(e.keys) }));
 
   const status = (c: ChapterInfo) => {
-    const n = Number(c.number);
     if (c.paid) return <Chip tone="lock">платная</Chip>;
     if (m.localKeys.has(keyOf(c))) return <Chip tone="ok">на этом ПК</Chip>;
-    const dev = phone.find((e) => e.ranges.some(([a, b]) => n >= a && n <= b));
-    if (dev) return <Chip tone="other">на {dev.device === "телефон" ? "телефоне" : dev.device}</Chip>;
-    if (n > maxLocal && maxLocal > 0) return <Chip tone="go">новая</Chip>;
+    const dev = others.find((e) => e.keys.has(canonKey(c)));
+    if (dev) return <Chip tone="other">{onDevice(devices.data?.find((d) => d.id === dev.id))}</Chip>;
+    if (Number(c.number) > maxLocal && maxLocal > 0) return <Chip tone="go">новая</Chip>;
     return null;
   };
 

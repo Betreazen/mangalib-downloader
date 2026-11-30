@@ -107,6 +107,8 @@ export interface LibraryTitle {
 
 export interface MangaMeta {
   version: number;
+  /** Стабильный id тайтла v3 (S1): связь с аккаунтом и устройствами. */
+  uid?: string;
   title: string;
   norm_title: string;
   sources: Record<string, string>;
@@ -222,7 +224,7 @@ export interface UpdateStatus {
   current: string;
   available?: string | null;
   notes?: string | null;
-  /** мс */
+  /** unix-секунды */
   checked_at?: number | null;
   error?: string | null;
   /** false — сборка без ключа/адреса обновлений */
@@ -325,38 +327,99 @@ export interface SyncedSettings {
   reports?: boolean;
 }
 
-// ---- S3/S4: формы предварительные, есть только в фейке (спека § 5.4) ----
+// ---- S4: устройства, инвентарь, автоскачка, удалённые команды (S4-03) ----
 
-/** Новые главы от серверного трекера (S3). */
+/** Строка «Мои устройства»; last_seen/created_at — мс. */
+export interface DeviceView {
+  id: string;
+  name: string;
+  platform: string;
+  app_version: string;
+  created_at: number;
+  last_seen: number;
+  current: boolean;
+  this_device: boolean;
+  chapters: number;
+}
+
+/** Главы тайтла на устройстве: label — «гл. 1–2». */
+export interface InvEntry {
+  device_id: string;
+  this_device: boolean;
+  count: number;
+  label: string;
+}
+
+export interface InvDetail extends InvEntry {
+  /** Отрезки номеров глав [с, по] — полосы «Где лежит». */
+  segments: [number, number][];
+  /** Канонические ключи «том-номер». */
+  keys: string[];
+}
+
+export type AutoMode = "all" | "selected" | "notify";
+
+export type Select = { kind: "all" } | { kind: "from"; chapter: string } | { kind: "keys"; keys: string[] };
+
+export interface RemoteCommand {
+  target: string;
+  from: string;
+  uid: string;
+  title: string;
+  cover_url: string;
+  source_id: string;
+  manga_id: string;
+  branch_id?: string | null;
+  select: Select;
+  created_at: number;
+}
+
+export type CommandState = "accepted" | "done" | "failed" | "cancelled" | "expired";
+
+export interface CommandStatus {
+  state: CommandState;
+  done?: number;
+  failed?: number;
+  locked?: number;
+  error?: string;
+  at: number;
+}
+
+export interface Incoming {
+  id: string;
+  command: RemoteCommand;
+}
+
+export interface Sent extends Incoming {
+  status: CommandStatus | null;
+}
+
+/** Итог автоскачки по тайтлу (событие tracker://auto). */
+export interface AutoOutcome {
+  uid: string;
+  title: string;
+  action: "download" | "notify";
+  count: number;
+}
+
+// ---- предварительно: команды пока нет ----
+
+/** Строка «Вышли новые главы» (вид, собранный фронтом). */
 export interface FeedItem {
   dir: string;
   title: string;
   cover_url: string;
   source_id: string;
-  /** Метка диапазона: «гл. 271–272». */
+  /** «+2 главы» */
   chapters_label: string;
-  /** Что сделало устройство по правилам автоскачки (D19). */
   status: "downloaded" | "pending" | "notify";
   adult?: boolean;
 }
 
-/** Где лежат главы тайтла по устройствам (S4, D22). */
-/** Описание тайтла с сайта (предварительно: метода в ядре пока нет). */
+/** Описание тайтла с сайта (метода в ядре пока нет). */
 export interface TitleDetails {
   genres: string[];
   status: string;
   author: string;
   description: string;
-}
-
-export interface InventoryEntry {
-  /** dir тайтла в библиотеке этого ПК или norm_title */
-  title_key: string;
-  device: string;
-  platform: "pc" | "phone";
-  this_device: boolean;
-  /** Отрезки номеров глав [с, по]. */
-  ranges: [number, number][];
-  /** Последний прогресс чтения на этом устройстве. */
-  progress?: { page: number; at: number };
 }

@@ -129,3 +129,15 @@ test("S1: «общий» вход с «Войти своим», маска email
   await page.getByLabel("Ник").fill("kuro");
   await expect(page.getByText(/свободен/)).toBeVisible();
 });
+
+test.describe("Удалённые команды (S4)", () => {
+  test("команда с телефона: в очередь с подписью, итог уходит отправителю", async ({ page }) => {
+    await page.goto("/?fake=remote#/");
+    await page.getByRole("button", { name: /Загрузки/ }).first().click();
+    const sheet = page.getByRole("dialog", { name: "Загрузки" });
+    await expect(sheet.getByText("с телефона")).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as { __fakeReports: Record<string, unknown> }).__fakeReports["in-1"]), { timeout: 20_000 })
+      .toEqual({ state: "done", done: 1, failed: 0, locked: 0 });
+  });
+});

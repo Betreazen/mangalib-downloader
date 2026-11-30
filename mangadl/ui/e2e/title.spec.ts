@@ -73,3 +73,24 @@ for (const theme of ["dark", "light"]) {
     expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
   });
 }
+
+test("«на телефоне ▾» → «Скачать всё» шлёт команду; статус в «Где лежит»", async ({ page }) => {
+  await page.goto(BERSERK);
+  await expect(page.getByRole("img", { name: "Телефон: главы 360–374" })).toBeVisible();
+  await page.getByLabel("Куда скачать").selectOption({ label: "на телефоне" });
+  // «Недостающее» — относительно телефона: у него только 360–374.
+  await expect(page.getByRole("button", { name: /Недостающее · 359 гл\./ })).toBeVisible();
+  await page.getByRole("button", { name: /Скачать всё/ }).click();
+  await expect(page.getByText(/Отправлено на телефоне/)).toBeVisible();
+  const sent = page.getByRole("list", { name: "Отправлено на другие устройства" });
+  await expect(sent.getByText("готово · 3 главы")).toBeVisible();
+});
+
+test("правило «Только выбранные» показывает галочку тайтла", async ({ page }) => {
+  await page.goto("/?fake=default#/settings/download");
+  await page.getByRole("radiogroup", { name: "Новые главы отслеживаемых" }).getByRole("radio", { name: "Только выбранные" }).click();
+  // Без перезагрузки: состояние фейка живёт до reload.
+  await page.evaluate((h) => (location.hash = h), new URL(BERSERK, "http://x").hash);
+  const sw = page.getByRole("switch", { name: "Качать новые на этом устройстве" });
+  await expect(sw).toBeVisible();
+});

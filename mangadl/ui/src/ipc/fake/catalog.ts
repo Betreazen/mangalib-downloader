@@ -5,7 +5,7 @@ import type * as T from "../types";
 const NAMES: Record<number, string> = {
   374: "Пламя у ног", 373: "Тень над Эльфхеймом", 372: "Возвращение", 363: "Ранний доступ",
 };
-const vol = (n: number) => String(Math.min(42, Math.ceil(n / 9)));
+export const vol = (n: number) => String(Math.min(42, Math.ceil(n / 9)));
 
 function chapters(from: number, to: number, branch: string | null, team: string, paid: number[] = []): T.ChapterInfo[] {
   const out: T.ChapterInfo[] = [];

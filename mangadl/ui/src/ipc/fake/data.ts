@@ -2,6 +2,7 @@
 // поэтому под page.clock скриншоты детерминированы. FAKE_ROOT — признак фейка
 // для гейта сборки e2e/no-fake.mjs: в dist/ его быть не должно.
 import type * as T from "../types";
+import { vol } from "./catalog";
 
 export const FAKE_ROOT = "C:\\Users\\kuro\\Downloads\\MangaDL";
 
@@ -99,26 +100,38 @@ export function recent(now: number): T.HistoryItem<T.RecentValue>[] {
   }));
 }
 
-export function feed(): T.FeedItem[] {
-  return [
-    { dir: "Магическая битва", title: "Магическая битва", cover_url: "", source_id: "remanga", chapters_label: "гл. 271–272", status: "downloaded" },
-    { dir: "Дандадан", title: "Дандадан", cover_url: "", source_id: "mangalib", chapters_label: "гл. 171–172", status: "pending" },
-    { dir: "Человек-бензопила", title: "Человек-бензопила", cover_url: "", source_id: "senkuro", chapters_label: "гл. 219", status: "pending" },
-    { dir: "Ван-Пис", title: "Ван-Пис", cover_url: "", source_id: "mangalib", chapters_label: "гл. 1167", status: "notify" },
-    { dir: "Бродяга", title: "Бродяга", cover_url: "", source_id: "mangalib", chapters_label: "гл. 328", status: "notify" },
-  ];
-}
+/** uid тайтла фейка — стабильный по названию. */
+export const uidOf = (title: string) => `uid-${title}`;
 
-export function inventory(now: number): T.InventoryEntry[] {
-  return [
-    {
-      title_key: "Берсерк",
-      device: "телефон",
-      platform: "phone",
-      this_device: false,
-      ranges: [[360, 374]],
-      progress: { page: 11, at: now - 9 * 60 * S },
-    },
-    { title_key: "Бродяга", device: "телефон", platform: "phone", this_device: false, ranges: [[1, 60]] },
-  ];
-}
+/** Итоги автоскачки при старте (tracker://auto): скачано / только уведомить. */
+export const autoOutcomes = (): T.AutoOutcome[] => [
+  { uid: uidOf("Магическая битва"), title: "Магическая битва", action: "download", count: 2 },
+  { uid: uidOf("Ван-Пис"), title: "Ван-Пис", action: "notify", count: 1 },
+];
+
+/** Ручная проверка из трея нашла, но не докачала (кнопка «Скачать»). */
+export const trackReports = (): T.TrackReport[] => [
+  { dir: "Дандадан", title: "Дандадан", new_chapters: 2, downloaded: 0, errors: [] },
+  { dir: "Человек-бензопила", title: "Человек-бензопила", new_chapters: 1, downloaded: 0, errors: [] },
+];
+
+export const devices = (now: number): T.DeviceView[] => [
+  { id: "dev-pc", name: "Этот ПК", platform: "windows", app_version: "3.0.0", created_at: now - 90 * 86400_000, last_seen: now, current: true, this_device: true, chapters: 6120 },
+  { id: "dev-laptop", name: "Ноутбук", platform: "windows", app_version: "3.0.0", created_at: now - 60 * 86400_000, last_seen: now - 3 * 3600_000, current: false, this_device: false, chapters: 1830 },
+  { id: "dev-phone", name: "Телефон", platform: "android", app_version: "3.0.0", created_at: now - 30 * 86400_000, last_seen: now - 26 * 3600_000, current: false, this_device: false, chapters: 410 },
+];
+
+const seg = (device_id: string, from: number, to: number): T.InvDetail => ({
+  device_id,
+  this_device: false,
+  count: to - from + 1,
+  label: `гл. ${from}–${to}`,
+  segments: [[from, to]],
+  keys: Array.from({ length: to - from + 1 }, (_, i) => `${vol(from + i)}-${from + i}`),
+});
+
+/** Главы на других устройствах: uid → записи. */
+export const inventory = (): Record<string, T.InvDetail[]> => ({
+  [uidOf("Берсерк")]: [seg("dev-phone", 360, 374)],
+  [uidOf("Провожающая в последний путь Фрирен")]: [seg("dev-phone", 1, 60)],
+});

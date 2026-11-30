@@ -6,7 +6,7 @@ import type { Adapter, Cmd } from "./api";
 
 // ponytail: у бэкенда пока нет этих команд — блоки на экранах скрыты (§ 5.4).
 // Убрать имя отсюда, когда владелец добавит команду.
-const MISSING = new Set<Cmd>(["tracker_feed", "inventory", "title_details"]);
+const MISSING = new Set<Cmd>(["title_details"]);
 
 export const tauriAdapter: Adapter = {
   call: (cmd, args) => invoke(cmd, (args ?? {}) as Record<string, unknown>),

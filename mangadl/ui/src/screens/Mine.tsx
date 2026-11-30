@@ -12,10 +12,11 @@ import { Bar } from "../components/Bar";
 import { Button } from "../components/Button";
 import { Cover } from "../components/Cover";
 import { call } from "../ipc/api";
-import { useFeed, useInventory, useLibraryDetails, useOutputRoot, useSettings, useTracker } from "../ipc/queries";
-import type { InventoryEntry, LibraryTitle, LibraryTitleDetail, RestoreJob } from "../ipc/types";
+import { useAutoOutcomes, useDevices, useInventoryAll, useLibraryDetails, useOutputRoot, useSettings, useTracker } from "../ipc/queries";
+import type { DeviceView, InvEntry, LibraryTitle, LibraryTitleDetail, RestoreJob } from "../ipc/types";
+import { onDevice } from "../lib/remote";
 import { visible } from "../lib/adult";
-import { ago, plural, range } from "../lib/format";
+import { ago, plural } from "../lib/format";
 import { missingKeys, needsRestore } from "../lib/restore";
 import { useUi } from "../state/ui";
 
@@ -24,8 +25,8 @@ interface Item {
   title: string;
   cover: string;
   lib?: { title: LibraryTitle; detail: LibraryTitleDetail };
-  /** Только на других устройствах (S4). */
-  remote?: InventoryEntry;
+  /** На этом ПК глав нет, а на другом устройстве есть (S4). */
+  remote?: { entry: InvEntry; device?: DeviceView };
   adult?: boolean | null;
 }
 
@@ -58,21 +59,28 @@ export function Mine() {
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"recent" | "name" | "progress">("recent");
   const lib = useLibraryDetails();
-  const inv = useInventory();
-  const feed = useFeed();
+  const inv = useInventoryAll();
+  const devices = useDevices();
+  const auto = useAutoOutcomes();
   const adult = useSettings().data?.adult ?? false;
 
-  const local: Item[] = lib.items.map((x) => ({ key: x.title.dir, title: x.title.title, cover: x.detail.meta?.cover_url || x.title.cover_url, lib: x, adult: x.title.adult }));
-  const remote: Item[] = (inv.data ?? [])
-    .filter((e) => !e.this_device && !local.some((l) => l.key === e.title_key))
-    .map((e) => ({ key: `remote:${e.title_key}`, title: e.title_key, cover: "", remote: e }));
-  const all = visible([...local, ...remote], adult);
-  // +N новых глав из ленты трекера: «гл. 271–272» → 2, «гл. 219» → 1.
-  const badge = (i: Item) => {
-    const f = feed.data?.find((x) => x.dir === i.key && x.status !== "notify");
-    const m = f?.chapters_label.match(/(\d+)(?:–(\d+))?/);
-    return m ? (m[2] ? Number(m[2]) - Number(m[1]) + 1 : 1) : 0;
-  };
+  // ponytail: тайтлы только с других устройств не показываем — у inventory_all
+  // нет названий (просьба к S4: title/cover_url в InvEntry).
+  const local: Item[] = lib.items.map((x) => {
+    const uid = x.detail.meta?.uid;
+    const e = x.detail.chapters.length === 0 && uid ? inv.data?.[uid]?.find((v) => !v.this_device && v.count > 0) : undefined;
+    return {
+      key: x.title.dir,
+      title: x.title.title,
+      cover: x.detail.meta?.cover_url || x.title.cover_url,
+      lib: x,
+      adult: x.title.adult,
+      remote: e && { entry: e, device: devices.data?.find((d) => d.id === e.device_id) },
+    };
+  });
+  const all = visible(local, adult);
+  // +N новых глав из итогов автоскачки (tracker://auto).
+  const badge = (i: Item) => (auto.data ?? []).find((o) => o.uid === i.lib?.detail.meta?.uid && o.action === "download")?.count ?? 0;
 
   const shown = all
     .filter(test[filter])
@@ -169,9 +177,8 @@ function Tile({ i, badge }: { i: Item; badge: number }) {
   const r = readCount(i);
   const p = i.lib?.detail.state.progress;
   const away = !!i.remote || t === 0;
-  const range0 = i.remote?.ranges[0];
   const cap = i.remote
-    ? `на ${i.remote.device === "телефон" ? "телефоне" : i.remote.device}${range0 ? ` ${range(range0[0], range0[1])}` : ""}`
+    ? `${onDevice(i.remote.device)} ${i.remote.entry.label}`
     : t === 0
       ? "не скачано · из v2"
       : isDone(i)

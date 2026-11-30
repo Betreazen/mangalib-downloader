@@ -11,15 +11,17 @@ import { Chip } from "../../components/Chip";
 import { Cover } from "../../components/Cover";
 import { InventoryStrip, toRanges } from "../../components/InventoryStrip";
 import { Switch } from "../../components/Switch";
-import { call, has } from "../../ipc/api";
-import { useInventory, useOutputRoot } from "../../ipc/queries";
+import { call } from "../../ipc/api";
+import { useDevices, useInventoryTitle, useOutputRoot } from "../../ipc/queries";
 import { queryClient } from "../../app/runtime";
-import type { ChapterInfo, TitleState } from "../../ipc/types";
+import type { ChapterInfo, Select, TitleState } from "../../ipc/types";
+import { canonKey } from "../../lib/remote";
 import { missing, visibleChapters } from "../../lib/chapters";
 import { plural } from "../../lib/format";
 import { useUi } from "../../state/ui";
 import { More } from "./More";
 import { useChapters, useTitleModel, type TitleModel } from "./model";
+import { AutodlSwitch, DevicePicker, HERE, keysOf, SentList, useSend } from "./remote";
 
 const byNumber = (a: ChapterInfo, b: ChapterInfo) => Number(a.number) - Number(b.number);
 
@@ -107,8 +109,19 @@ function Hero({ m }: { m: TitleModel }) {
   const best = m.best;
   const chapters = useChapters(best?.result.source_id, best?.result.manga_id);
   const all = visibleChapters(chapters.data ?? [], "auto");
-  const lack = missing(all, m.localKeys).filter((c) => !c.paid);
+  const [target, setTarget] = useState(HERE);
+  const remote = useInventoryTitle(m.uid);
+  // «Недостающее» — относительно выбранного устройства (его ключи из инвентаря).
+  const theirKeys = new Set(remote.data?.find((e) => e.device_id === target)?.keys ?? []);
+  const lack = (target === HERE ? missing(all, m.localKeys) : all.filter((c) => !theirKeys.has(canonKey(c)))).filter((c) => !c.paid);
   const enqueue = useEnqueue(m);
+  const send = useSend(m);
+  const go = (chapters: ChapterInfo[], select: Select) => {
+    if (!best) return;
+    const { source_id, manga_id } = best.result;
+    if (target === HERE) enqueue(source_id, manga_id, chapters);
+    else void send(target, source_id, manga_id, select);
+  };
   const d = m.details;
   const alt = [...new Set(m.title?.matches.flatMap((x) => x.result.alt_titles) ?? [])].filter((a) => a !== m.name);
   const searching = m.agg.isPending || (!!m.agg.data && !m.title);
@@ -133,18 +146,18 @@ function Hero({ m }: { m: TitleModel }) {
             variant="primary"
             disabled={!best || all.length === 0}
             sub={best ? `лучший источник: ${sourceName(best.result.source_id)}` : searching ? "ищу источники…" : "источник не найден"}
-            onClick={() => best && enqueue(best.result.source_id, best.result.manga_id, all)}
+            onClick={() => go(all, { kind: "all" })}
           >
             Скачать всё{all.length > 0 && ` · ${all.length} гл.`}
           </Button>
-          <Button disabled={!best || lack.length === 0} onClick={() => best && enqueue(best.result.source_id, best.result.manga_id, lack)}>
+          <Button disabled={!best || lack.length === 0} onClick={() => go(lack, keysOf(lack))}>
             Недостающее · {lack.length} гл.
           </Button>
           <FromChapter
             disabled={!best || all.length === 0}
-            onPick={(n) => best && enqueue(best.result.source_id, best.result.manga_id, all.filter((c) => Number(c.number) >= n))}
+            onPick={(n) => go(all.filter((c) => Number(c.number) >= n), { kind: "from", chapter: String(n) })}
           />
-          {has("inventory") && <DevicePicker />}
+          <DevicePicker m={m} value={target} onChange={setTarget} />
         </div>
         <Reading m={m} />
       </div>
@@ -200,31 +213,6 @@ export function sourceName(id: string): string {
   return s?.find((x) => x.id === id)?.name ?? id;
 }
 
-/** Куда качать (D19): удалённая скачка — команды S4; сейчас только этот ПК. */
-export function DevicePicker() {
-  const inv = useInventory();
-  const devices = [...new Set((inv.data ?? []).filter((e) => !e.this_device).map((e) => e.device))];
-  return (
-    <label className="relative">
-      <span className="sr-only">Куда скачать</span>
-      <select
-        defaultValue="pc"
-        onChange={(e) => {
-          if (e.target.value !== "pc") toast(`Скачать на «${e.target.value}» можно будет, когда появится удалённая скачка (S4)`);
-          e.target.value = "pc";
-        }}
-        className="cursor-pointer appearance-none border-2 border-rule-soft bg-bg py-[11px] pr-9 pl-[18px] text-sm font-semibold text-fg"
-      >
-        <option value="pc">на этот ПК</option>
-        {devices.map((d) => (
-          <option key={d}>{d}</option>
-        ))}
-      </select>
-      <ChevronDown size={14} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2" />
-    </label>
-  );
-}
-
 function Reading({ m }: { m: TitleModel }) {
   const root = useOutputRoot();
   if (!m.local || !m.dir) return null;
@@ -249,16 +237,19 @@ function Reading({ m }: { m: TitleModel }) {
         </Link>
       )}
       <Switch checked={tracked} onChange={(v) => void setTracked(v)} label="Отслеживать новые главы" />
+      {tracked && <AutodlSwitch m={m} />}
     </div>
   );
 }
 
 function Where({ m }: { m: TitleModel }) {
-  const inv = useInventory();
-  const total = Math.max(m.best?.chapters_count ?? 0, ...(m.local?.chapters ?? []).map((c) => Number(c.number) || 0));
+  const inv = useInventoryTitle(m.uid);
+  const devices = useDevices();
+  const total0 = Math.max(m.best?.chapters_count ?? 0, ...(m.local?.chapters ?? []).map((c) => Number(c.number) || 0));
   const here = toRanges((m.local?.chapters ?? []).map((c) => Number(c.number)));
-  const others = (inv.data ?? []).filter((e) => !e.this_device && e.title_key === (m.dir ?? m.name));
-  if (total === 0 || (here.length === 0 && others.length === 0)) return null;
+  const others = (inv.data ?? []).filter((e) => !e.this_device && e.count > 0);
+  const total = Math.max(total0, ...others.flatMap((e) => e.segments.map((r) => r[1])));
+  if (total === 0 || (here.length === 0 && others.length === 0)) return <SentList uid={m.uid} />;
   return (
     <section className="rise flex flex-col gap-3 border-2 border-rule p-4" style={{ ["--i" as string]: 1 }}>
       <div className="flex items-baseline justify-between">
@@ -267,8 +258,9 @@ function Where({ m }: { m: TitleModel }) {
       </div>
       {here.length > 0 && <InventoryStrip device="Этот ПК" ranges={here} total={total} thisDevice />}
       {others.map((e) => (
-        <InventoryStrip key={e.device} device={e.device[0]!.toUpperCase() + e.device.slice(1)} ranges={e.ranges} total={total} thisDevice={false} />
+        <InventoryStrip key={e.device_id} device={devices.data?.find((d) => d.id === e.device_id)?.name ?? "Устройство"} ranges={e.segments} total={total} thisDevice={false} />
       ))}
+      <SentList uid={m.uid} />
     </section>
   );
 }

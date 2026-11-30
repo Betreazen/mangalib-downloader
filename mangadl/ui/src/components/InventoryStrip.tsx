@@ -13,13 +13,14 @@ interface Props {
 }
 
 export function InventoryStrip({ device, ranges, total, thisDevice, note }: Props) {
-  const label = note ?? ranges.map(([a, b]) => range(a, b)).join(", ");
+  const spans = ranges.map(([a, b]) => range(a, b)).join(", ");
+  const label = note ?? spans;
   return (
     <div className="grid grid-cols-[120px_minmax(0,1fr)_120px] items-center gap-3.5 text-[14px]">
       <span>{device}</span>
       <span
         role="img"
-        aria-label={`${device}: главы ${label}`}
+        aria-label={`${device}: главы ${spans}`}
         className="relative h-3.5 border-[1.5px] border-rule bg-bg-deep [background-image:repeating-linear-gradient(90deg,transparent_0_9px,var(--hover)_9px_10px)]"
       >
         {ranges.map(([a, b]) => (
