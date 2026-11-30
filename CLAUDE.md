@@ -4,29 +4,31 @@
 
 ## Что это
 
-**MangaDL** — мультисорс-загрузчик манги на Rust + Tauri 2 + Svelte 5
+**MangaDL** — мультисорс-загрузчик манги на Rust + Tauri 2 + React 19
 (Windows + Android): поиск по многим сайтам сразу, скачивание с того, где
 перевод самый актуальный (больше всего уникальных глав). Python-версия
 (исходный MangaLib-загрузчик и эталон паритета) удалена — вся разработка
 идёт в `mangadl/`.
 
-## v3 — в работе (с 2026-11-29)
+## v3 — ветка `v3` (с 2026-11-29)
 
-Аккаунты через Google и ник, свой сервер Rust/axum + SQLite,
-local-first синхронизация прогресса, историй, настроек и логинов сайтов.
-Фронт переписывается со Svelte на **React 19 + shadcn/ui + Tailwind v4**
-(стиль — эволюция «туши и растра»). Сначала ПК, потом Android.
+Аккаунты через Google и ник, свой сервер Rust/axum + SQLite
+(`https://193-181-219-218.sslip.io`, tidewill), local-first синхронизация
+прогресса, историй, настроек и логинов сайтов; серверный трекер + SSE;
+устройства, инвентарь, удалённая скачка, трей, автообновление. Фронт — **React
+19 + Tailwind v4** (эволюция «туши и растра»). Сначала ПК, потом Android.
 
-- Указатель: [docs/v3/README.md](docs/v3/README.md). Решения D1–D43 и
-  открытые вопросы — `docs/v3/DISCUSSION.md` (дополнять после каждого
-  обсуждения). Спеки — `docs/superpowers/specs/2026-11-29-v3-*`, интерфейс —
-  `docs/v3/UI-SPEC.md`, макеты — `docs/v3/mockups/`.
-- Статус: спека S1 и макеты одобрены, **код не начат**. Первый шаг — план
-  S1 через writing-plans.
-- Пока v3 не влит, раздел «Ключевые решения» ниже описывает v2 as-built.
-  Отличия v3: состояние уходит из `state.json` в БД аккаунта, у тайтла
-  появляется `uid`, экспорт/импорт и `MDLKEYS1` убираются из UI, окно
-  входа на сайты попадает в релиз.
+- Указатель: [docs/v3/README.md](docs/v3/README.md). Решения D1–D60 —
+  `docs/v3/DISCUSSION.md` (номера D выдаёт оркестратор). Спеки S1–S5 —
+  `docs/superpowers/specs/2026-11-29-v3-*`, интерфейс — `docs/v3/UI-SPEC.md`.
+- Статус (2026-11-30): S1–S4 закрыты в коде, релиз 0.3.0 → приёмка на двух
+  ПК по `docs/v3/ACCEPTANCE.md` (D37). S5 (Android) — задел готов.
+- Работали 5 параллельных сессий + оркестратор: `docs/v3/ORCHESTRATION.md`
+  (ветки `v3-sN` в `.worktrees/sN`, в `v3` сливает только оркестратор),
+  доска и отложенное — `docs/v3/STATUS.md`.
+- Состояние тайтлов в v3 — в БД аккаунта (`mangadl-account`), не в
+  `state.json`; у тайтла `uid` в `manga.json`. Без входа state/tokens
+  работают по-старому (v2).
 
 ## Карта кода
 
@@ -67,8 +69,11 @@ mangadl/
   scripts/release.ps1     подписанный релиз + latest.json (docs/RELEASE.md)
 docs/                     ARCHITECTURE, SITES, ANDROID-BUILD, AVIF-BUILD,
                           perf-log (журнал оптимизаций)
-  v3/                     README, DISCUSSION (решения), UI-SPEC, mockups/
-  superpowers/specs/      спеки v3 (обзор, S1)
+  v3/                     README, DISCUSSION (решения), UI-SPEC, ACCEPTANCE, STATUS,
+                          ORCHESTRATION, GOOGLE-OAUTH, reports/ (отчёты сессий)
+  superpowers/specs|plans/ спеки и планы v3 (S1–S5)
+  RELEASE.md              выпуск: подпись, latest.json, выкладка на tidewill
+mangadl/deploy/           сервер: musl-сборка, systemd, Caddy, бэкап, откат, status.sh
 ```
 
 ## Как запускать
@@ -86,7 +91,10 @@ cargo bench -p mangadl-core --bench hot_paths -- --baseline before  # горяч
 ./scripts/android-apk.sh                    # APK в эмулятор (x86_64); aarch64 — телефон
 emulator -avd mangadl                       # эмулятор Pixel 6 / Android 14
 # QA-окно: $env:MANGADL_MODE="site-test"; cargo run -p mangadl-tauri  (или Ctrl+Shift+D)
-# Релиз без QA-панели: cargo tauri build --bundles nsis -- --no-default-features
+# Релиз (подпись ключом из ~/.mangadl-secrets, выкладка): pwsh scripts/release.ps1 -Notes "…" -Publish
+# Релиз-кандидат на стенде: pwsh tools/e2e/release-rc.ps1
+# Сервер локально: cargo run -p mangadl-server -- serve  (env — deploy/server.env.example)
+# Стенд: node tools/e2e/build.mjs && node tools/e2e/run.mjs smoke   (набор: regress.mjs)
 # Логи: RUST_LOG=mangadl_core=debug (stderr; по умолчанию warn)
 ```
 
@@ -149,10 +157,21 @@ emulator -avd mangadl                       # эмулятор Pixel 6 / Android
 - Тесты `mangadl-tauri` не должны вызывать код, линкующий API окна
   (`WebviewWindow::close` в Drop и т.п.): тестовому exe без манифеста
   comctl v6 Windows не даёт стартовать (`0xc0000139`) — падают ВСЕ его тесты.
+  Сюда же относится `AppHandle` в общей структуре с `Default` в тестах: его
+  drop-glue тянет оконный API (так было с `AccountHub`).
+- У `tauri::Builder` **один** `setup` и **один** `on_window_event`: второй
+  вызов молча заменяет первый. Трей (закрытие в трей) и синк по фокусу живут
+  в одном замыкании в `desktop_plugins`, setup — один `setup_app`.
+- `cargo tauri build` отказывается при расхождении минора Rust `tauri` и
+  `@tauri-apps/api` во фронте (D57: фронт пинит `~2.12`); и сам находит не
+  тот фронт (`tools/e2e/package.json`) — скрипты задают `TAURI_FRONTEND_PATH=ui`.
+- Лимитер (`governor`) — только на `MonotonicClock`: по умолчанию он считает
+  время по TSC, а в виртуалке (эмулятор Android) TSC скачет между vCPU, и
+  `until_ready()` засыпал навсегда — скачка вставала без ошибок.
 - Обход каталогов — `DirEntry::file_type()`, не `path.is_file()/is_dir()`:
   на Windows это stat на каждый файл (скан библиотеки был 5.8 с вместо 0.5).
 - **Тосты Windows молча теряются,** если exe не установлен и лежит не в
-  `targetdebug|release` (`targete2e`, свой `CARGO_TARGET_DIR`): плагин
+  `target/debug|release` (`target/e2e`, свой `CARGO_TARGET_DIR`): плагин
   ставит AUMID = identifier, а ярлыка «Пуск» с ним нет. Проверять тосты
   только на установленной сборке (`tools/e2e/installed-e2e.ps1`).
 - Под `MANGADL_HOME` (стенд E2E) `single-instance` выключен (стенд запускает
