@@ -16,7 +16,7 @@ pub mod session_store;
 
 /// Команды IPC S1 (таблица «Формы IPC S1» в плане S1). Сверяется с
 /// регистрацией контракт-тестом `s1_commands_are_registered`.
-pub const S1_COMMANDS: [&str; 18] = [
+pub const S1_COMMANDS: [&str; 22] = [
     "auth_status",
     "auth_login",
     "auth_cancel",
@@ -35,6 +35,10 @@ pub const S1_COMMANDS: [&str; 18] = [
     "settings_get",
     "settings_patch",
     "token_sources",
+    "state_by_uid",
+    "titles_without_dir",
+    "state_patch_uid",
+    "remove_bookmark_uid",
 ];
 
 /// Чистый desktop-Chrome UA для вебвью логина и headless-моста. UA по умолчанию
@@ -259,6 +263,7 @@ macro_rules! handler {
             commands::tokens_export_blob,
             commands::tokens_import_blob,
             commands::default_output_dir,
+            commands::disk_free,
             commands::pick_output_dir,
             commands::library_list,
             commands::library_title,
@@ -273,7 +278,6 @@ macro_rules! handler {
             commands::plan_restore,
             commands::top_get,
             commands::top_refresh,
-            commands::disk_free,
             token_capture::login_sources,
             token_capture::open_login,
             token_capture::token_found,
@@ -295,6 +299,10 @@ macro_rules! handler {
             commands_s1::settings_get,
             commands_s1::settings_patch,
             commands_s1::token_sources,
+            commands_s1::state_by_uid,
+            commands_s1::titles_without_dir,
+            commands_s1::state_patch_uid,
+            commands_s1::remove_bookmark_uid,
             tray::tray_get,
             tray::tray_set,
             tray::tray_status,

@@ -1,7 +1,7 @@
 # ARCHITECTURE.md — как устроен MangaDL
 
 Актуальная (as-built) архитектура Rust-версии. Cargo workspace `mangadl/`:
-три крейта + Svelte-фронт.
+крейты + React-фронт (S2).
 
 ## Слои
 
@@ -214,34 +214,77 @@ app external files dir), `app_bootstrap`; библиотека и v2-модул�
 Формы JSON закреплены IPC-контракт-тестами (`tests/ipc_contract.rs`) — фронт и
 ядро не разъедутся.
 
-## Фронт (`ui/`, Svelte 5 + Vite)
+## Фронт (`ui/`, React 19 + Vite + Tailwind v4) — as-built (S2)
 
-- **Поиск** — карточки сгруппированных тайтлов («⭐ лучший: N гл.», разворот по
-  сайтам, дедуп изданий по source_id, ошибки источников свёрнуты).
-- **Тайтл** — мастер-деталь: switcher источника, фильтр ветки перевода
-  («авто» = уникальные главы), выбор глав, свой `VirtualList` без зависимостей;
-  «Скачать» всегда доступна — ставит задачу в очередь.
-- **Библиотека** — сетка обложек локальных тайтлов → список глав → читалка.
-- **Читалка** — постранично или вертикальный скролл (автовыбор по
-  `detect_webtoon` + ручной тумблер), RTL и зеркало, предзагрузка ±2, позиция
-  пишется в `state.json` на каждом перелистывании, конец главы → автопереход
-  и отметка read, кнопка-закладка.
-- **Кабинет** — «читаю сейчас» с прогрессом и «Продолжить», тумблер
-  «отслеживать», бейджи новых глав, закладки, статистика, экспорт/импорт и
-  «Скачать всё недостающее» (двухшагово: сначала план «N заданий, M глав»,
-  очередь — только по подтверждению).
-- **Топ-100** — место, обложка, сводный балл, оценки по сайтам, время
-  обновления кэша и кнопка «обновить».
-- **Загрузки** — очередь: одна активная задача с прогрессом главы/страницы,
-  ожидающие (удаляемы), завершённые с отчётами. Очередь живёт во фронте
-  (`App.svelte`): массив задач + воркер-цикл, зовущий `download_chapters` по
-  одной; отмена активной не убивает очередь, следующая стартует. Очередь
-  в памяти — перезапуск её теряет, повторная постановка дешёвая из-за
-  skip-existing.
-- **Настройки** — папка, CBZ/convert/skip-existing (localStorage), интервал
-  трекера, токены + кнопки «🔓 войти» (dev-сборка).
+Спека — docs/superpowers/specs/2026-11-29-v3-s2-react-frontend-design.md,
+интерфейс — v3/UI-SPEC.md и макеты v3/mockups/. Отчёты этапов — v3/reports/S2-*.
+
+- **Слой IPC** (`src/ipc/`): один типизированный список команд и событий
+  (`api.ts`: `Commands` = [аргументы, ответ], `Events`), адаптер Tauri
+  (`tauri.ts`: только `invoke`/`listen`) и фейк со сценариями (`fake/`,
+  `?fake=default|new-user|empty|offline|site-errors|slow|downloading|remote`,
+  `&still` — замереть, `&theme=light`; `npm run dev:fake`). Фейк грузится
+  только в `--mode fake` и в прод-сборку не попадает (гейт `postbuild`
+  `e2e/no-fake.mjs`). `has(cmd)` прячет блоки, чьих команд нет у бэкенда:
+  сейчас это только `title_details` (метода описания в ядре нет).
+  DTO — зеркало Rust в `types.ts`; формы закреплены `tests/ipc_contract.rs`.
+- **Данные** — TanStack Query. Ключ запроса = все входы, поэтому поздний ответ
+  старого источника, тайтла или главы не подменяет текущий (вместо ручных
+  защит v2). Группы ключей: `["library", root, …]`, `["auth"]`, `["settings"]`,
+  `["s4", …]` (устройства, инвентарь, правила, отправленные команды —
+  сбрасываются по `sync://done`), `["auto-outcomes"]` (итоги `tracker://auto`
+  за сессию). Состояние тайтла — `library_title` / `state_patch` поверх БД
+  аккаунта S1. Синхронизируемые настройки — `settings_get/patch`; настройки
+  устройства (папка, тема первого кадра, тур) — Zustand `state/device.ts`
+  в localStorage, читаются синхронно до первой записи.
+- **Очередь загрузок** — Zustand `state/downloads.ts`: в памяти, FIFO, одна
+  задача за раз, пауза после текущей, перестановка. Задача помнит `origin`
+  («трекер», «с телефона») и `remoteId` команды S4.
+- **Фон** (`app/background.ts`): Wake Lock на время скачки; трей («Проверить
+  сейчас» → `tracker_check_now`, подсказка `tray_status`); уведомление о
+  готовой задаче; `notify://open` (`title:<uid>` → `/title?dir=…` по uid из
+  `library_title`, `about` → `/settings/about`); `auth://nick` → свежий
+  `auth_status`. **Команды с других устройств:** `remote_commands_pending`
+  после входа + `remote://command` → главы спрашиваются у сайта сейчас и
+  выбираются `lib/remote.ts::selectChapters` (зеркало
+  `remote.rs::select_chapters`, канон ключей как `chapter_key`) → задача
+  очереди; итог задачи → `remote_command_report`; `remote://cancel` убирает
+  не начатую. Клиентский трекер по таймеру фронт **не** крутит — это
+  `autodl.rs` по правилам устройства.
+- **Экраны** (`src/screens/`): Главная, Поиск, Тайтл (+ «Точнее»; устройства —
+  `title/remote.tsx`), Читалка, Моё (Библиотека + Кабинет v2), Топ-100,
+  Онбординг, Настройки (аккаунт и устройства, сайты и 18+, скачивание и
+  правило автоскачки, читалка, приватность, о программе), QA-панель
+  (ленивый чанк, только devtools). Загрузки — выдвижная панель, палитра Ctrl K.
+  Без входа или ника `Shell` уводит в онбординг.
+- **Роутер** — wouter со своим hash-хуком (`app/hashLocation.ts`): query живёт
+  внутри hash (`#/title?dir=…`), путь всегда с ведущим «/», каждый экран
+  открывается по адресу.
+- **Стиль** — токены «Тушь»/«Бумага» в CSS-переменных, Tailwind v4 через
+  `@theme inline`; контраст токенов проверяет `lib/contrast.test.ts`;
+  читалка всегда тёмная (`.dark-reader`). Компоненты — свои поверх Radix.
+- **Тесты:** Vitest (логика), Playwright против vite + фейк (сценарии, axe,
+  эталоны снимков, склейка «макет | приложение» — `e2e/compare.mjs`), стенд
+  S5 на .exe (`tools/e2e`; общие шаги и вход без Google — `lib/flows.mjs`;
+  сценарии S2 — `smoke`, `v2-regression`, `s2-shell`, `s2-onboarding`,
+  `s2-remote` с device-sim).
 - `ui/dist` вшивается в бинарь при компиляции крейта: после правок фронта —
   `npm --prefix ui run build` и `touch crates/mangadl-tauri/src/lib.rs`.
+
+Грабли фронта:
+
+- Фейк, который **мутирует** объект, уже отданный в кэш, «не обновляет» экран:
+  structural sharing TanStack Query сравнивает новый ответ со старым тем же
+  объектом и оставляет прежние данные. Отдавать новые объекты.
+- E2E, который пишет localStorage живому приложению, гоняется с его же
+  записями: засевать «прошлый запуск» через `addInitScript` (до старта, один
+  раз).
+- Git Bash превращает аргумент «/» в путь Windows: маршруты скриптам
+  `shots.mjs`/`compare.mjs` — без ведущего «/».
+- Playwright `clock.install` подвешивает цепочки таймеров фейка — для снимков
+  `setFixedTime`.
+- `@tauri-apps/api` держать на минорной версии Rust-крейта `tauri` (`~2.12`),
+  иначе `cargo tauri build` отказывается собирать (D57).
 
 ## Платформы
 
@@ -303,37 +346,54 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
 - **Токены:** `accounts/<user>/tokens.json` + синхронизация с сервером
   (AES-GCM на сервере, мастер-аккаунт для JWT-сайтов). `token_capture`
   выходит из-под `devtools`.
-- **Фронт:** Svelte → React 19 + shadcn/ui + Tailwind v4
-  ([v3/UI-SPEC.md](v3/UI-SPEC.md)). IPC-контракт ядра сохраняется.
+- **Фронт:** Svelte → React 19 + Tailwind v4 — **сделано (S2)**, см. раздел
+  «Фронт» выше; Svelte удалён.
 
-## Устройства, трей, обновления (v3, S4) — as-built клиентской части
+## Устройства, трей, обновления (v3, S4) — as-built
 
-Спека — [superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md](superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md).
-Серверная часть (`/v1/devices`, `/v1/update/*`) и записи синка подключаются
-после каркаса S1.
+Спека — [superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md](superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md),
+отчёты — `v3/reports/S4-*`. Всё общее между устройствами — **обычные
+записи синка S1** с одним писателем на запись: `inventory` / `autodl` /
+`autodl_rule` (пишет само устройство, key = его id), `command` (пишет
+отправитель), `command_state` (получатель или сервер). Своего протокола
+доставки нет: офлайн и повторы даёт outbox S1, мгновенность — SSE S3.
 
-- **Ядро, чистая логика:** `inventory.rs` (главы тайтла на диске в компактных
-  отрезках по томам: значение записи `inventory`; `label`/`segments` для
-  «Где лежит»; правило автоскачки `decide`) и `remote.rs` (команда «скачать
-  на другом устройстве»: что получателю делать с записью — `next_action`,
-  какие главы качать — `select_chapters`). Тестируются без окна.
-- **`mangadl-tauri`:** `device_config.rs` (`device.json`: `install_id`, трей,
-  флаги подсказок; корень — `$MANGADL_HOME/config` или `app_config_dir`),
-  `tray.rs` (значок, меню, крестик → трей, выход с вопросом при скачке,
-  автозапуск с `--autostart`), `notify.rs` (все тосты + диагностика AUMID),
-  `updater.rs` (проверка 10 с после старта и раз в сутки, установка в один
-  клик). На мобиле те же команды отдаёт `pc_stubs.rs`.
+- **Ядро, чистая логика:** `inventory.rs` (главы тайтла отрезками по томам —
+  значение записи `inventory`; `label`/`segments` для «Где лежит»;
+  `decide` → `tracker::TrackAction`) и `remote.rs` (команда: `next_action`
+  получателя, `select_chapters` по свежему списку сайта).
+- **`mangadl-account/src/devices.rs`** (файл S4): то же поверх БД аккаунта —
+  `publish` (диск → `inventory`, tombstones пропавших), `process` /
+  `pending` / `sent` / `finished_unseen`, правила, `plan_hint` (подсказка
+  трекера → Skip / Notify / Download). Зовут Tauri и `tools/device-sim`.
+- **Сервер:** `devices.rs` — `GET /v1/devices`, `DELETE /v1/devices/{id}` и
+  хук `on_device_revoked` (logout, «Выйти на нём», `admin revoke`):
+  tombstones записей устройства + `cancelled` у не принятых им команд,
+  `device = "server"`. `update.rs` — `/v1/update/*` = `ServeDir` из
+  `MANGADL_RELEASES` (по умолчанию `releases` в рабочей папке), публично.
+- **`mangadl-tauri`:** `devices.rs` (IPC устройств/инвентаря/правил/команд;
+  после каждого `sync://done` разбирает команды → `remote://command|cancel`,
+  тост отправителю), `autodl.rs` (`tracker://hints` → `plan_hint` → докачка
+  только с сайта подсказки или тост; клиентский таймер раз в `trackerHours`,
+  сайты из `TrackerStatus::covered()` пропускаются), `device_config.rs`
+  (`device.json`: трей и флаги подсказок), `tray.rs`, `notify.rs` (все
+  тосты + диагностика AUMID), `updater.rs` (10 с после старта и раз в сутки;
+  перед установкой `hub().flush()`). На мобиле команды ПК — из `pc_stubs.rs`.
+  Инвентарь публикуется из `library_list` и после `download_chapters`.
 - **Порядок плагинов:** `single-instance` первым (под `MANGADL_HOME` только
   с `MANGADL_SINGLE_INSTANCE=1`), затем autostart, notification, updater,
-  dialog. `setup` один — `setup_app` в `lib.rs`.
+  opener, dialog. `setup` один — `setup_app`; обработчик окна один (синк по
+  фокусу S1 + трей S4).
 - **Фоновые часы — в Rust** (`tokio::time`): скрытый WebView2 тормозит
-  JS-таймеры. Фронт будят события (`tray://check-now`, `notify://open`,
-  `update://available|progress`).
+  JS-таймеры. Фронт будят события.
 - **Окно стартует скрытым** на Windows (`tauri.windows.conf.json`), его
   показывает `tray::setup`, если запуск не из автозапуска.
-- **Релизы:** `scripts/release.ps1` → каталог `latest.json` + `files/`
-  (та же раскладка у сервера и у `tools/e2e/lib/serve-releases.mjs`). Порядок выпуска и
-  ключ — [RELEASE.md](RELEASE.md). E2E — `tools/e2e/` (сценарии tray, notify, updater, installed-e2e.ps1).
+- **Релизы:** `scripts/release.ps1` → `latest.json` + `files/` (та же
+  раскладка у сервера и у `tools/e2e/lib/serve-releases.mjs`), выкладка на
+  tidewill и ключ — [RELEASE.md](RELEASE.md).
+- **E2E:** `tools/e2e/scenarios/` (tray, notify, updater, updater-badsig,
+  s4-remote), `installed-e2e.ps1` (установленная сборка + обновление),
+  `remote-sim.mjs` (сервер + два device-sim).
 
 ### Сервер v3 (`mangadl-server`) — as-built, каркас
 
@@ -358,23 +418,71 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
   `srv.set_now(ms)`. Пример — `crates/mangadl-server/tests/skeleton.rs`.
 - **CLI:** `mangadl-server serve | admin …`; `admin dev-session` — только при
   `MANGADL_DEV=1`, печатает токен сессии.
-- **SSE (`events.rs`, S3):** `GET /v1/events` — `hello {seq}`, `records
-  {seq, device}` (из `Event::RecordsChanged`, кроме своего устройства),
-  `resync` при отставании; heartbeat `: ping` 25 с; раз в 60 с проверка, что
-  у устройства есть живые сессии (иначе поток закрывается). В `testkit`
-  интервалы 300 мс.
-- **Трекер (`tracker/`, S3, D15/D33):** тик раз в 30 с. Цели `(source_id,
-  manga_id)` пересобираются из записей `tracked` + `title` (дедуп),
-  очередь на сайт с паузой ≥ 1 с, интервал 2 ч ± 20 %. Результат —
-  записи `kind=tracker` подписчикам через `sync::store::write_as_server`.
-  Здоровье сайтов: 3 × 403/429 → `down` 6 ч → проба → ×2 до 24 ч,
-  `NotImplemented` → `client`. `GET /v1/tracker/status`, `admin tracker`.
-  ENV `MANGADL_TRACKER=0`, `MANGADL_TRACKER_INTERVAL_MIN`, `_GAP_MS`,
-  `_BATCH`. Логика тика — `tracker::tick(&st, &make, &cfg)`, тесты и
-  симулятор (`tests/tracker_sim.rs`, 50 × 100 подписок, сутки виртуального
-  времени) зовут его с фейковыми сайтами.
-- **Деплой** — `deploy/` (README): musl в Docker, systemd на 127.0.0.1:8788,
-  блок в Caddy rustcraft-web на tidewill, домен `193-181-219-218.sslip.io`.
+- **Трекер и SSE (S3)** — отдельный раздел «Серверный трекер и SSE» ниже.
+
+### Серверный трекер и SSE — as-built (S3)
+
+Спека — `docs/superpowers/specs/2026-11-29-v3-s3-tracker-sse-design.md`
+(D15, D16, D33). Путь новой главы:
+
+```text
+records tracked+title ─► tracker::tick ─► get_chapters (1 опрос на цель)
+   ─► новые ключи ─► sync::store::write_as_server (kind=tracker, device "server")
+   ─► Event::RecordsChanged ─► GET /v1/events «records» ─► клиент: sync_soon
+   ─► синк ─► tracker_hints::take_hints ─► событие tracker://hints (S4/S2)
+```
+
+**Сервер** (`mangadl-server`):
+
+- **`tracker/`** — модуль после `sync` в `modules()`; фоновая задача
+  `start` → `tick` раз в 30 с. `targets.rs`: цели `(source_id, manga_id)`
+  и подписчики `(user, uid)` пересчитываются из записей на каждом тике
+  (дедуп без второй копии), отписка → tombstone, новый подписчик опрошенной
+  цели → базовая запись без опроса; токен — мастер (D32) → личный
+  подписчика → анонимно. `poll.rs`: очередь на сайт (пауза ≥ `gap` 1 с,
+  ≤ `batch` 30 за тик), сайты параллельно, следующий опрос через 2 ч ± 20 %,
+  первые опросы размазаны по интервалу. `schedule.rs` (чистые функции):
+  3 × 403/429 → `down` на 6 ч → проба → ×2 до 24 ч; `NotImplemented` →
+  `client`; сеть/404/AuthRequired — беда цели, сайт не трогают.
+- Запись `tracker`: scope = uid, key = source_id, value `{manga_id, count,
+  last, new[≤50], changed_at}`; пишется при первом опросе и при новых
+  главах, не на каждом опросе. Клиентский push этого kind сервер отбрасывает.
+- Таблицы: `tracker_targets` (ключи глав, next_at, fails), `tracker_sites`
+  (state, strikes, until, down_ms).
+- `GET /v1/tracker/status` → `{interval_ms, sites: {id: {state, until?,
+  last_ok_at?}}}`; `admin tracker` — таблица сайтов и целей.
+- **`events.rs`** — `GET /v1/events`: `hello {seq}`, `records {seq, device}`
+  (кроме своего устройства), `resync` при отставании broadcast; heartbeat
+  `: ping` 25 с; раз в 60 с проверка живых сессий устройства (отзыв
+  закрывает поток). В `testkit` интервалы 300 мс.
+- ENV: `MANGADL_TRACKER=0` (выкл.), `_INTERVAL_MIN`, `_GAP_MS`, `_BATCH`;
+  для E2E `_TICK_MS`, `_INTERVAL_MS`.
+
+**Клиент** (`mangadl-account`, `mangadl-tauri`):
+
+- `events::listen` — поток `/v1/events` со своим HTTP-клиентом
+  (`read_timeout` 60 с вместо общего таймаута), `Remote` на
+  `records`/`resync`/`hello` с seq впереди курсора, переподключение 1 → 30 с
+  ± 20 %, остановка на 401/426. `AccountHub::spawn_events` держит его для
+  активного аккаунта, `Remote` → `sync_soon()`.
+- `tracker_hints::take_hints` после каждого синка → `tracker://hints`
+  `[{uid, source_id, manga_id, new}]`; первая встреча записи только ставит
+  отметку `meta["tracker_seen:…"]`, подсказка выдаётся один раз.
+- `fetch_status` + `TrackerStatus::covered()` — сайты, которые проверяет
+  сервер (`ok`); клиентский таймер пропускает их через `TrackOpts.only`,
+  остальные (не опрошенные, `down`, `client`, нет связи) проверяет сам.
+- Ядро: `tracker::TrackOpts { action: Download | Notify, only }`,
+  `pending_from_hint` — новые главы по подсказке без похода на сайт.
+
+**Проверки:** `mangadl-server/tests/{tracker,events,tracker_sim}.rs`
+(симулятор: 50 × 100 подписок, сутки виртуального времени),
+`mangadl-account/tests/{events,tracker_covered}.rs`, E2E
+`tools/e2e/scenarios/tracker.mjs` (протокол) и `tracker-gui.mjs` (.exe).
+
+**Деплой** — `deploy/README.md`: musl в Docker из `git archive` проверенной
+ревизии v3, systemd на 127.0.0.1:8788, блок Caddy rustcraft-web на tidewill,
+бэкап БД прежним бинарём перед заменой, `.prev` для отката, мониторинг —
+`deploy/status.sh` (+ обёртка `mangadl-status` по узкому sudo-правилу).
 
 ### Аккаунт и синхронизация v3 — as-built (S1)
 

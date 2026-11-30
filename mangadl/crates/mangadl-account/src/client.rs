@@ -30,6 +30,8 @@ pub struct SyncOutcome {
     pub pushed: usize,
     pub pulled: usize,
     pub aliases: Vec<Alias>,
+    /// Ник сменился на сервере (другое устройство сделало set_nick).
+    pub nick_changed: Option<String>,
 }
 
 fn http_err(e: reqwest::Error) -> AccountError {
@@ -154,6 +156,12 @@ impl SyncClient {
                 acc.merge_in(rec, false)?;
             }
             acc.meta_set("cursor", &r.cursor.to_string())?;
+            if let Some(n) = &r.nick {
+                if acc.meta_get("nick")?.as_deref() != Some(n.as_str()) {
+                    acc.meta_set("nick", n)?;
+                    out.nick_changed = Some(n.clone());
+                }
+            }
             out.pushed += push.len();
             out.pulled += r.pull.len();
             // Склейка переносит записи на новый uid и кладёт их в outbox —

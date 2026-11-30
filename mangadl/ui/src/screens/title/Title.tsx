@@ -1,0 +1,330 @@
+// Тайтл (UI-SPEC § 5, D29; макеты Title/TitleMore): главная кнопка «Скачать
+// всё» с лучшего источника, тонкая настройка спрятана в «Точнее».
+import { ChevronDown } from "lucide-react";
+import { Popover } from "radix-ui";
+import { useState } from "react";
+import { toast } from "sonner";
+import { Link, useSearch } from "wouter";
+import { downloads } from "../../app/runtime";
+import { Button } from "../../components/Button";
+import { Chip } from "../../components/Chip";
+import { Cover } from "../../components/Cover";
+import { InventoryStrip, toRanges } from "../../components/InventoryStrip";
+import { Switch } from "../../components/Switch";
+import { call } from "../../ipc/api";
+import { useDevices, useInventoryTitle, useOutputRoot } from "../../ipc/queries";
+import { queryClient } from "../../app/runtime";
+import type { ChapterInfo, Select, TitleState } from "../../ipc/types";
+import { canonKey } from "../../lib/remote";
+import { missing, visibleChapters } from "../../lib/chapters";
+import { plural } from "../../lib/format";
+import { useUi } from "../../state/ui";
+import { More } from "./More";
+import { useChapters, useTitleModel, type TitleModel } from "./model";
+import { AutodlSwitch, DevicePicker, HERE, keysOf, SentList, useSend } from "./remote";
+
+const byNumber = (a: ChapterInfo, b: ChapterInfo) => Number(a.number) - Number(b.number);
+
+/** Поставить главы в очередь и открыть панель загрузок (как в v2). */
+export function useEnqueue(m: TitleModel) {
+  const root = useOutputRoot();
+  const setUi = useUi((s) => s.set);
+  return (sourceId: string, mangaId: string, chapters: ChapterInfo[]) => {
+    const ok = chapters.filter((c) => !c.paid).sort(byNumber);
+    if (ok.length === 0) return toast("Нечего скачивать");
+    downloads.enqueue([
+      { outputRoot: root, title: m.name, sourceId, mangaId, cover: m.cover || null, chapters: ok, adult: m.adultTitle || null },
+    ]);
+    setUi({ downloads: true });
+  };
+}
+
+export function Title() {
+  const params = new URLSearchParams(useSearch());
+  const m = useTitleModel(params.get("dir"), params.get("norm"), params.get("uid"));
+  const from = params.get("from");
+  const [more, setMore] = useState(params.get("more") === "1");
+
+  if (!m.name) return <p className="px-9 pt-7 text-dim">Открываю тайтл…</p>;
+
+  return (
+    <div className="flex flex-col gap-7 px-9 pt-6 pb-9">
+      {from ? (
+        <Link href={`/search?q=${encodeURIComponent(from)}`} className="self-start text-[14px] text-link">
+          ← Поиск: «{from}»{m.sources.length > 0 && ` · ${plural(m.sources.length, ["сайт", "сайта", "сайтов"])}`}
+        </Link>
+      ) : (
+        <button type="button" onClick={() => history.back()} className="cursor-pointer self-start text-[14px] text-link">
+          ← Назад
+        </button>
+      )}
+      {more ? (
+        <>
+          <Compact m={m} onClose={() => setMore(false)} />
+          <More m={m} />
+        </>
+      ) : (
+        <>
+          <Hero m={m} />
+          <Where m={m} />
+          <button
+            type="button"
+            aria-expanded={false}
+            onClick={() => setMore(true)}
+            className="flex cursor-pointer items-center justify-between border-2 border-rule-soft px-5 py-4 text-left [@media(hover:hover)]:hover:border-fg"
+          >
+            <span className="flex items-baseline gap-3">
+              <span className="font-display text-[20px]">Точнее</span>
+              <span className="text-[13px] text-dim">источник, перевод, выбор глав</span>
+            </span>
+            <ChevronDown size={18} aria-hidden="true" />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Шапка в режиме «Точнее» (макет TitleMore): герой сворачивается. */
+function Compact({ m, onClose }: { m: TitleModel; onClose: () => void }) {
+  const here = m.local?.chapters.length ?? 0;
+  const total = m.best?.chapters_count;
+  return (
+    <header className="flex items-center gap-4">
+      <Cover title={m.name} src={m.cover} label={0} className="w-16" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <h1 className="font-display m-0 truncate text-[30px] leading-none font-normal">{m.name}</h1>
+        <span className="num text-[12px] text-dim">
+          {m.sources.length} источников{here > 0 && ` · на этом ПК ${here}${total ? ` из ${total}` : ""}`}
+        </span>
+      </div>
+      <Button aria-expanded onClick={onClose}>
+        Точнее <ChevronDown size={14} aria-hidden="true" className="rotate-180" />
+      </Button>
+    </header>
+  );
+}
+
+function Hero({ m }: { m: TitleModel }) {
+  const best = m.best;
+  const chapters = useChapters(best?.result.source_id, best?.result.manga_id);
+  const all = visibleChapters(chapters.data ?? [], "auto");
+  const [target, setTarget] = useState(HERE);
+  const remote = useInventoryTitle(m.uid);
+  // «Недостающее» — относительно выбранного устройства (его ключи из инвентаря).
+  const theirKeys = new Set(remote.data?.find((e) => e.device_id === target)?.keys ?? []);
+  const lack = (target === HERE ? missing(all, m.localKeys) : all.filter((c) => !theirKeys.has(canonKey(c)))).filter((c) => !c.paid);
+  const enqueue = useEnqueue(m);
+  const send = useSend(m);
+  const go = (chapters: ChapterInfo[], select: Select) => {
+    if (!best) return;
+    const { source_id, manga_id } = best.result;
+    if (target === HERE) enqueue(source_id, manga_id, chapters);
+    else void send(target, source_id, manga_id, select);
+  };
+  const d = m.details;
+  const alt = [...new Set(m.title?.matches.flatMap((x) => x.result.alt_titles) ?? [])].filter((a) => a !== m.name);
+  const searching = m.agg.isPending || (!!m.agg.data && !m.title);
+
+
+  return (
+    <section className="rise grid grid-cols-[250px_minmax(0,1fr)] gap-9">
+      <Cover title={m.name} src={m.cover} label={34} className="w-[250px] shadow-[8px_8px_0_var(--accent-2)]" />
+      <div className="flex min-w-0 flex-col gap-3.5">
+        <div className="flex flex-wrap gap-2">
+          {d?.genres.map((g) => <Chip key={g}>{g}</Chip>)}
+          {d?.status && <Chip>{d.status}</Chip>}
+          {d?.author && <Chip>{d.author}</Chip>}
+          {m.adultTitle && <Chip tone="adult">18+</Chip>}
+        </div>
+        <h1 className="font-display m-0 text-[56px] leading-[1.02] font-normal">{m.name}</h1>
+        {alt.length > 0 && <span className="text-[15px] text-fg-2">{alt.join(" · ")}</span>}
+        {d?.description && <p className="m-0 max-w-[62ch] text-[15px] text-fg-2">{d.description}</p>}
+
+        <div className="mt-2 flex flex-wrap items-start gap-2.5">
+          <Button
+            variant="primary"
+            disabled={!best || all.length === 0}
+            sub={best ? `лучший источник: ${sourceName(best.result.source_id)}` : searching ? "ищу источники…" : "источник не найден"}
+            onClick={() => go(all, { kind: "all" })}
+          >
+            Скачать всё{all.length > 0 && ` · ${all.length} гл.`}
+          </Button>
+          <Button disabled={!best || lack.length === 0} onClick={() => go(lack, keysOf(lack))}>
+            Недостающее · {lack.length} гл.
+          </Button>
+          <FromChapter
+            disabled={!best || all.length === 0}
+            onPick={(n) => go(all.filter((c) => Number(c.number) >= n), { kind: "from", chapter: String(n) })}
+          />
+          <DevicePicker m={m} value={target} onChange={setTarget} />
+        </div>
+        <Reading m={m} />
+      </div>
+    </section>
+  );
+}
+
+/** «С главы…»: поповер с номером главы. */
+function FromChapter({ disabled, onPick }: { disabled: boolean; onPick: (n: number) => void }) {
+  const [n, setN] = useState("");
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger asChild>
+        <Button disabled={disabled}>С главы…</Button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content sideOffset={6} align="start" className="z-50 border-2 border-rule bg-panel p-3 shadow-[4px_4px_0_var(--accent)]">
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const v = Number(n);
+              if (Number.isFinite(v) && v > 0) {
+                setOpen(false);
+                onPick(v);
+              }
+            }}
+          >
+            <label className="num text-[13px] text-dim" htmlFor="from-ch">
+              гл.
+            </label>
+            <input
+              id="from-ch"
+              autoFocus
+              inputMode="numeric"
+              value={n}
+              onChange={(e) => setN(e.target.value)}
+              className="num w-24 border-2 border-rule-soft bg-bg-deep px-2 py-1.5 text-fg"
+            />
+            <Button type="submit" variant="primary" size="sm">
+              Скачать
+            </Button>
+          </form>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+
+export function sourceName(id: string): string {
+  const s = queryClient.getQueryData<{ sources: { id: string; name: string }[] }>(["bootstrap"])?.sources;
+  return s?.find((x) => x.id === id)?.name ?? id;
+}
+
+function Reading({ m }: { m: TitleModel }) {
+  const root = useOutputRoot();
+  if (m.account) return <NoDirReading m={m} />;
+  if (!m.local || !m.dir) return null;
+  const st = m.local.state;
+  const p = st.progress;
+  const ch = p ? m.local.chapters.find((c) => c.key === p.chapter) : m.local.chapters[0];
+  const tracked = st.tracked?.value ?? false;
+  const setTracked = async (value: boolean) => {
+    const state: TitleState = await call("state_patch", {
+      outputRoot: root,
+      dir: m.dir!,
+      patch: { tracked: { value, updated_at: Math.floor(Date.now() / 1000) } },
+    });
+    queryClient.setQueryData(["library", root, "title", m.dir], { ...m.local!, state });
+  };
+  const href = ch ? `/read?dir=${encodeURIComponent(m.dir)}&ch=${encodeURIComponent(ch.dir)}&p=${p?.page ?? 0}` : null;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-6">
+      {href && (
+        <Link href={href} className="text-[15px] font-semibold text-link">
+          ▶ {p ? `Продолжить: гл. ${ch?.number}, стр. ${p.page + 1}` : "Читать с начала"}
+        </Link>
+      )}
+      <Switch checked={tracked} onChange={(v) => void setTracked(v)} label="Отслеживать новые главы" />
+      {tracked && <AutodlSwitch m={m} />}
+    </div>
+  );
+}
+
+const chapterOf = (key: string) => key.slice(key.indexOf("-") + 1);
+
+/**
+ * Тайтл без папки на этом ПК (S1, D60): где остановился и закладки — с других
+ * устройств; читалки нет, пока главы не скачаны. «Отслеживать» — по uid.
+ */
+function NoDirReading({ m }: { m: TitleModel }) {
+  const a = m.account!;
+  const st = a.state;
+  const p = st.progress;
+  const marks = Object.entries(st.bookmarks);
+  const tracked = st.tracked?.value ?? false;
+  const setTracked = async (value: boolean) => {
+    try {
+      const state = await call("state_patch_uid", { uid: a.uid, patch: { tracked: { value, updated_at: Math.floor(Date.now() / 1000) } } });
+      queryClient.setQueryData(["uid-state", a.uid], { ...a, state });
+      void queryClient.invalidateQueries({ queryKey: ["library"] });
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+  const unmark = async (key: string) => {
+    try {
+      const state = await call("remove_bookmark_uid", { uid: a.uid, key });
+      queryClient.setQueryData(["uid-state", a.uid], { ...a, state });
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+  return (
+    <div className="mt-1 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-6">
+        <span className="text-[15px] text-fg-2">
+          {p ? `Остановились: гл. ${chapterOf(p.chapter)}, стр. ${p.page + 1}` : "Ещё не читали"}
+          <span className="text-dim"> · на этом ПК глав нет — скачайте, чтобы читать</span>
+        </span>
+        <Switch checked={tracked} onChange={(v) => void setTracked(v)} label="Отслеживать новые главы" />
+        {tracked && <AutodlSwitch m={m} />}
+      </div>
+      {marks.length > 0 && (
+        <ul aria-label="Закладки" className="m-0 flex list-none flex-wrap gap-2 p-0">
+          {marks.slice(0, 6).map(([key, b]) => (
+            <li key={key} className="flex items-center">
+              <Chip>
+                гл. {chapterOf(b.chapter)}, стр. {b.page + 1}
+                {b.note && ` · ${b.note}`}
+              </Chip>
+              <button
+                type="button"
+                aria-label={`Удалить закладку: гл. ${chapterOf(b.chapter)}, стр. ${b.page + 1}`}
+                onClick={() => void unmark(key)}
+                className="cursor-pointer px-1.5 text-dim [@media(hover:hover)]:hover:text-fg"
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function Where({ m }: { m: TitleModel }) {
+  const inv = useInventoryTitle(m.uid);
+  const devices = useDevices();
+  const total0 = Math.max(m.best?.chapters_count ?? 0, ...(m.local?.chapters ?? []).map((c) => Number(c.number) || 0));
+  const here = toRanges((m.local?.chapters ?? []).map((c) => Number(c.number)));
+  const others = (inv.data ?? []).filter((e) => !e.this_device && e.count > 0);
+  const total = Math.max(total0, ...others.flatMap((e) => e.segments.map((r) => r[1])));
+  if (total === 0 || (here.length === 0 && others.length === 0)) return <SentList uid={m.uid} />;
+  return (
+    <section className="rise flex flex-col gap-3 border-2 border-rule p-4" style={{ ["--i" as string]: 1 }}>
+      <div className="flex items-baseline justify-between">
+        <h2 className="font-display m-0 text-[20px] font-normal">Где лежит</h2>
+        <span className="num text-[12px] text-dim">шкала: главы 1 → {total}</span>
+      </div>
+      {here.length > 0 && <InventoryStrip device="Этот ПК" ranges={here} total={total} thisDevice />}
+      {others.map((e) => (
+        <InventoryStrip key={e.device_id} device={devices.data?.find((d) => d.id === e.device_id)?.name ?? "Устройство"} ranges={e.segments} total={total} thisDevice={false} />
+      ))}
+      <SentList uid={m.uid} />
+    </section>
+  );
+}

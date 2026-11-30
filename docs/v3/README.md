@@ -12,6 +12,16 @@ Android.
 сессия закончит оптимизацию v2. Затем — план S1 (skill writing-plans) и
 кликабельный React-прототип.
 
+**S3 — серверный трекер и SSE (2026-11-30): готово.** Сервер работает на
+tidewill — `https://193-181-219-218.sslip.io` (D52; деплой — [deploy/](../../deploy/README.md)).
+Трекер опрашивает сайты по tracked-тайтлам всех пользователей (один опрос на
+тайтл, 2 ч ± 20 %, ≥ 1 с между запросами к сайту, 3 × 403/429 → «серверу
+недоступен»), результат приходит клиентам записями синка, SSE `/v1/events`
+делает доставку мгновенной. В приложении — приёмник SSE, подсказки
+`tracker://hints` и `covered` для клиентского таймера; уведомления по ним
+подключает S4. Отчёты — `reports/S3-01…S3-06`, as-built — [ARCHITECTURE.md](../ARCHITECTURE.md)
+«Серверный трекер и SSE».
+
 ## Документы
 
 | Файл | Что внутри |
@@ -20,11 +30,13 @@ Android.
 | [../superpowers/specs/2026-11-29-v3-overview-design.md](../superpowers/specs/2026-11-29-v3-overview-design.md) | обзорная спека: целевая картина, кто чем владеет, подпроекты S1–S5 |
 | [../superpowers/specs/2026-11-29-v3-s1-server-auth-sync-design.md](../superpowers/specs/2026-11-29-v3-s1-server-auth-sync-design.md) | S1: сервер, вход через Google, синхронизация (одобрена) |
 | [../superpowers/specs/2026-11-29-v3-s2-react-frontend-design.md](../superpowers/specs/2026-11-29-v3-s2-react-frontend-design.md) | S2: React-архитектура, IPC с фейком, паритет v2, тестирование (ждёт одобрения) |
+| [../superpowers/specs/2026-11-29-v3-s3-tracker-sse-design.md](../superpowers/specs/2026-11-29-v3-s3-tracker-sse-design.md) | S3: серверный трекер, SSE, деплой (одобрена, D53) |
 | [../superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md](../superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md) | S4: устройства, инвентарь, удалённая скачка, трей, уведомления, обновления (одобрена, D46) |
 | [UI-SPEC.md](UI-SPEC.md) | интерфейс: направление, токены, компоненты, все экраны, движение, инструменты |
 | [mockups/](mockups/) | исходники макетов с холста |
 | [GOOGLE-OAUTH.md](GOOGLE-OAUTH.md) | как создать OAuth client в Google Cloud |
 | [ORCHESTRATION.md](ORCHESTRATION.md) · [STATUS.md](STATUS.md) | параллельная работа S1–S5: ветки, зоны, отчёты, правила; доска статуса |
+| [ACCEPTANCE.md](ACCEPTANCE.md) · [S1-SIM.md](S1-SIM.md) | приёмка ПК-фазы на двух ПК (D37); ручные прогоны синка и входа через Google |
 
 ## Подпроекты (D35)
 
@@ -51,6 +63,6 @@ Text + JetBrains Mono. Главный сценарий — одна кнопка
 
 ## Открытые вопросы
 
-- **Q-SRV-1** — Казахстан или Европа (webdock): замер `mangadl-cli doctor`
-  и пинга из РФ перед деплоем. Тогда же домен и HTTPS.
+- ~~Q-SRV-1~~ → D52: tidewill (Европа), `193-181-219-218.sslip.io`, TLS от
+  Caddy; замер — [reports/S3-01-servers.md](reports/S3-01-servers.md).
 - Вопросы React-архитектуры S2 — [UI-SPEC.md § 8](UI-SPEC.md).

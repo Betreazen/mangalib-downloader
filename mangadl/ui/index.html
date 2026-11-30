@@ -1,15 +1,20 @@
 <!doctype html>
-<html lang="ru">
+<html lang="ru" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <!-- viewport-fit=cover: контент под вырезом/жестовой полосой Android,
-         отступы делает env(safe-area-inset-*) в theme.css -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="dark light" />
     <title>MangaDL</title>
+    <script>
+      // Тема до первого кадра: без вспышки «Туши» у тех, кто выбрал «Бумагу».
+      try {
+        var t = JSON.parse(localStorage.getItem("mangadl.device.v3") || "{}").theme;
+        if (t === "light" || t === "dark") document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
   </head>
   <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.js"></script>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
