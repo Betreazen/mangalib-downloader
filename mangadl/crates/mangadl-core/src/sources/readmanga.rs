@@ -1,4 +1,4 @@
-//! Адаптер readmanga.ru / mintmanga (движок GroupLE) — детали источника
+//! Адаптер ReadManga (зеркало a.zazaza.me) / mintmanga (движок GroupLE) — детали источника
 //! в docs/SITES.md. Селекторы/алгоритм читалки сверены по
 //! keiyoushi/extensions-source `GroupLe.kt`. JSON API нет — HTML-скрап + разбор
 //! JS-массива картинок `rm_h.readerInit(...)`. Поток:
@@ -6,9 +6,9 @@
 //! chapters: /{slug} (строки `tr.item-row`, номер = data-num/10, том из href);
 //! pages: /{chapter_href}?d={user_hash}&mtr=true (массив в `rm_h.readerInit`).
 //!
-//! ВНИМАНИЕ: за сайтом DDoS-Guard + сессия — все запросы обязаны нести Cookie из
-//! tokens.json[readmanga] (иначе 404). Офлайн-тесты parse_* на фикстурах; live —
-//! только с реальной кукой. Статус Unverified до live-прогона.
+//! За сайтом DDoS-Guard; Cookie из tokens.json[readmanga] шлём всегда (вход,
+//! 18+). Зеркало a.zazaza.me 2026-11-30 отдаёт поиск/тайтл/главу и без куки.
+//! Офлайн-тесты parse_* на фикстурах; live — `test-source readmanga`.
 
 use std::collections::HashSet;
 
@@ -24,8 +24,10 @@ use super::{base_client, referer_headers};
 
 pub const ID: &str = "readmanga";
 pub const NAME: &str = "ReadManga / MintManga";
-// Домен ротируется (.live/.io/.me); .ru — актуальный рабочий под кукой.
-pub const BASE_URL: &str = "https://readmanga.ru";
+// Домен ротируется. 2026-11-30 рабочее зеркало — `a.zazaza.me` (GroupLe
+// siteId=1, так его подписывает grouple.co); `readmanga.ru` → `1.readmanga.club`
+// (siteId=13) отвечает NOT FOUND на всё, кроме `/internal/auth`.
+pub const BASE_URL: &str = "https://a.zazaza.me";
 pub const NOTES: &str = "GroupLE HTML; DDoS-Guard + сессия (Cookie обязателен).";
 
 fn selector(css: &str) -> Selector {
@@ -421,10 +423,10 @@ mod tests {
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].manga_id, "berserk");
         assert_eq!(out[0].title, "Берсерк");
-        assert_eq!(out[0].url, "https://readmanga.ru/berserk");
+        assert_eq!(out[0].url, "https://a.zazaza.me/berserk"); // ссылка — на текущее зеркало
         assert_eq!(out[0].cover, "https://t1.zazaza.me/posters/berserk.jpg");
         assert_eq!(out[1].manga_id, "vinland-saga");
-        assert_eq!(out[1].cover, "https://readmanga.ru/static/posters/vs.png");
+        assert_eq!(out[1].cover, "https://a.zazaza.me/static/posters/vs.png");
     }
 
     #[test]
@@ -474,12 +476,12 @@ mod tests {
             vec![
                 "https://t7.one-way.work/auto/12/0.jpg", // one-way.work: query срезан
                 "https://h5.zazaza.me/auto/1.jpg",       // protocol-relative + //resh->//h
-                "https://readmanga.ru/static/manga/2.jpg", // /static/ от base
+                "https://a.zazaza.me/static/manga/2.jpg", // /static/ от base
                 "https://t3.zazaza.me/auto/3.jpg",       // p1 .../manga/ -> p0+p2
             ]
         );
         assert_eq!(pages[0].index, 1);
-        assert_eq!(pages[0].headers["Referer"], "https://readmanga.ru/");
+        assert_eq!(pages[0].headers["Referer"], "https://a.zazaza.me/");
     }
 
     #[test]

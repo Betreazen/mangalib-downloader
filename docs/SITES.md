@@ -16,7 +16,7 @@
 | InkStory / manga.ovh | `inkstory` | JSON `api.inkstory.net` v2 | unverified | — | **DNS + Anubis, 2026-11-29** (см. ниже); вне «поиска по всем» и doctor (D55), адресно и в QA — да |
 | MangaHub.ru | `mangahub` | HTML-скрапинг | verified | — | главы рендерит JS → **headless-мост (GUI)** |
 | MangaDex | `mangadex` | REST v5 `api.mangadex.org` | unverified | — | нужен НЕ-браузерный UA; ветка = команда; офиц. главы недоступны (лицензия); гео-блок из части сетей |
-| ReadManga / MintManga | `readmanga` | GroupLE HTML | unverified | **Cookie обязателен** (DDoS-Guard) | домен ротируется: `.ru` 301 → `1.readmanga.club`, тот 2026-11-30 отвечает «NOT FOUND» (см. ниже) |
+| ReadManga / MintManga | `readmanga` | GroupLE HTML | unverified | **Cookie обязателен** (DDoS-Guard) | домен ротируется: рабочее зеркало `a.zazaza.me`; `.ru` → `1.readmanga.club` мёртв (NOT FOUND, см. ниже) |
 | MangaBuff | `mangabuff` | HTML-скрапинг | unverified | — | всё в серверном HTML; CDN-slug ≠ site-slug |
 | MangaPoisk | `mangapoisk` | Laravel+Inertia (JSON в `data-page`) | unverified | — | HTML-unescape `data-page`; главы per_page=50 |
 | Com-x.life | `comx` | DLE HTML | unverified | **логин обязателен** (Cookie) | глава = **ZIP-архив** (распаковка в download.rs); CDN троттлит бандлы 20+ МБ |
@@ -50,13 +50,22 @@ mangahub — через мост в GUI. Пометка `unverified` у рабо
 - **mangapoisk**: канонический хост `mangapoisk.me` (`.live` 301-редиректит);
   нужен явный `Accept`-заголовок.
 - **readmanga**: сессионный Cookie ловится окном логина; из-под VPN может не
-  резолвиться DNS (у сайта анти-VPN на уровне DNS). 2026-11-30: `readmanga.ru`
-  301 → `1.readmanga.club`, а тот на любой путь отвечает `404 NOT FOUND`
-  (text/plain, и напрямую, и через VPN; браузерный UA не помогает) — сайт
-  с этой машины недоступен целиком. Окно входа открывает SSO GroupLe
-  `https://3.grouple.co/internal/auth/login?siteId=13` («Вход на сайт
-  ReadManga.ru») — форма есть, но после входа SSO уводит на тот же
-  `1.readmanga.club`; нужна перепроверка из другой сети.
+  резолвиться DNS (у сайта анти-VPN на уровне DNS). **Рабочее зеркало с
+  2026-11-30 — `a.zazaza.me`** (так ReadManga подписан на главной grouple.co;
+  в SSO это `siteId=1`): поиск, тайтл и глава отдаются и без куки.
+  `readmanga.ru` 301 → `1.readmanga.club` (`siteId=13`) отвечает
+  `404 NOT FOUND` (nginx, text/plain) на всё, кроме `/internal/auth`, — с
+  любой сети и UA. Цепочка входа (curl): `a.zazaza.me/internal/auth` → 302
+  `3.grouple.co/internal/auth/sso?siteId=1` → 302
+  `/internal/auth/login?siteId=1&targetUri=/login/continueSso?siteId=1…`
+  (форма POST `/login/authenticate`, кука GroupLe `JSESSIONID`); после входа
+  `continueSso` возвращает на зеркало, и уже **зеркало** ставит свою сессию.
+  Кука GroupLe зеркалу не годится. Если окно осталось на профиле GroupLe
+  (пользователь был залогинен там раньше), окно входа само один раз
+  переходит на `a.zazaza.me/internal/auth` — SSO узнаёт сессию и сразу
+  возвращает на зеркало (`token_capture.rs`, `session_step`). Хост окна
+  меряем по SLD (`1.grouple.co` → `grouple`), куки GroupLe в jar не берём.
+  Как выглядит URL завершения SSO на зеркале, без пароля не проверить.
 - **comx**: `/engine/ajax/…/chapters/download` → `{data:"//…zip"}`; Cloudflare
   `cf_clearance` + сессия — только с залогиненным Cookie.
 - **remanga** (API v2 с 2026-11, старый `/api/...` отдаёт 404): списки — в
@@ -111,8 +120,8 @@ Dev-путь: окно логина в приложении (захват JWT/co
 (старая кука `token` — не вход); Com-x — на главной ссылка `action=logout`
 и `login__name`, заглушка `/_c` = протух; ReadManga — у гостя в шапке
 `href='/internal/auth'` (зеркало узнаём редиректом: reqwest снимает Cookie
-при смене хоста). Окно входа ReadManga открывает `readmanga.ru/internal/auth`:
-главная уводит на `1.readmanga.club//` → NOT FOUND.
+при смене хоста). Окно входа ReadManga открывает `a.zazaza.me/internal/auth`
+(старый `readmanga.ru` уводит на мёртвый `1.readmanga.club`).
 
 **Прод-подход (предпочтительный):** один мастер-аккаунт на сайт, его токен
 подставляется для всех пользователей — не заставляем каждого регистрироваться.

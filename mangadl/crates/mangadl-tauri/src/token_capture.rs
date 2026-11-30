@@ -24,9 +24,11 @@ pub const LOGIN_URLS: &[(&str, &str)] = &[
     ("inkstory", "https://inkstory.net/"),
     ("mangahub", "https://mangahub.ru/"),
     ("mangadex", "https://mangadex.org/"),
-    // Главная `readmanga.ru/` уводит на `1.readmanga.club//` — NOT FOUND (D65);
-    // `/internal/auth` ведёт прямо на вход grouple и обратно на зеркало.
-    ("readmanga", "https://readmanga.ru/internal/auth"),
+    // Рабочее зеркало ReadManga — `a.zazaza.me` (siteId=1 в SSO GroupLe);
+    // `readmanga.ru` → `1.readmanga.club` (siteId=13) отвечает NOT FOUND на всё,
+    // кроме входа, — SSO вело на мёртвый сайт. `/internal/auth` → вход GroupLe
+    // → `continueSso` обратно на зеркало (см. docs/SITES.md).
+    ("readmanga", "https://a.zazaza.me/internal/auth"),
     ("mangabuff", "https://mangabuff.ru/"),
     ("mangapoisk", "https://mangapoisk.live/"),
     ("comx", "https://com-x.life/"),
@@ -45,6 +47,14 @@ const COOKIE_TOKEN_SOURCES: &[(&str, &str, &str)] = &[
     ("senkuro", "access_token", "senkuro"),
 ];
 
+/// Сайты, чей вход идёт через общий SSO-домен: (id источника, метка домена SSO).
+/// Сессия SSO-домена зеркалу не годится — нужна кука самого зеркала, которую
+/// оно ставит в конце SSO.
+const SSO_HOSTS: &[(&str, &str)] = &[("readmanga", "grouple")];
+
+/// Пути SSO-домена, где вход ещё идёт (форма, `continueSso`, OAuth) — тут ждём.
+const SSO_AUTH_PATHS: &[&str] = &["/internal/auth", "/login", "/oauth2"];
+
 /// Метка единственного окна логина (одна активная вкладка на приложение).
 const LOGIN_LABEL: &str = "login";
 
@@ -59,6 +69,10 @@ static CURRENT_SOURCE: Mutex<String> = Mutex::new(String::new());
 /// Сессии Rails/PHP ротируются каждые ~1.5с — без гарда сохраняли бы на каждый
 /// тик. Сбрасывается в `open_login` (переоткрытие = свежий захват).
 static SESSION_CAPTURED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Окно уже уводили с SSO-домена обратно на вход зеркала (раз на открытие окна:
+/// если SSO сломано, не гоняем окно по кругу). Сброс — в `open_login`.
+static SSO_RESUMED: Mutex<bool> = Mutex::new(false);
 
 /// JS-опросчик хранилища: ищет `eyJ…`-JWT в localStorage/sessionStorage/cookie
 /// и зовёт `token_found`. Источник-агностичный (принадлежность — на стороне Rust).
@@ -160,6 +174,7 @@ pub async fn open_login(app: tauri::AppHandle, source_id: String) -> Result<(), 
         .expect("mutex не отравлен")
         .retain(|s| s != &source_id);
     *LAST_CAPTURE.lock().expect("mutex не отравлен") = None;
+    *SSO_RESUMED.lock().expect("mutex не отравлен") = false;
 
     // Одна активная вкладка: если окно уже есть — просто ведём его на новый сайт
     // (инъектированный скрипт перезапускается на каждой загрузке страницы).
@@ -177,6 +192,13 @@ pub async fn open_login(app: tauri::AppHandle, source_id: String) -> Result<(), 
         .inner_size(1100.0, 820.0)
         .user_agent(crate::LOGIN_USER_AGENT)
         .initialization_script(CAPTURE_SCRIPT)
+        // Вход на SSO-домене закончился профилем, а не возвратом на зеркало
+        // (пользователь уже был залогинен в GroupLe) — доводим SSO сами.
+        .on_page_load(|w, payload| {
+            if payload.event() == tauri::webview::PageLoadEvent::Finished {
+                resume_sso_if_stuck(w, payload.url());
+            }
+        })
         // Канал 2 захвата: скрипт кладёт токен в document.title (без IPC), читаем
         // здесь. Надёжнее IPC — у remote-страницы моста Tauri может не быть.
         .on_document_title_changed(|w, title| {
@@ -318,6 +340,76 @@ fn sld_label(host: &str) -> String {
     }
 }
 
+/// Что делать с окном входа сессионного сайта на текущем URL.
+#[derive(Debug, PartialEq, Eq)]
+enum SessionStep {
+    /// Собрать cookie-jar доменов с этими метками.
+    Collect(Vec<String>),
+    /// Окно на SSO-домене под входом, но до зеркала не вернулось — довести SSO.
+    ResumeSso,
+    /// Ждать: идёт вход на SSO-домене или URL окна неизвестен.
+    Wait,
+}
+
+/// Чистое решение по URL окна: собирать куки, доводить SSO или ждать. Куки
+/// SSO-домена в jar не берём — там своя `JSESSIONID`, она перетёрла бы куку
+/// зеркала с тем же именем, а зеркалу чужая сессия не годится.
+fn session_step(source_id: &str, window_url: Option<&tauri::Url>) -> SessionStep {
+    let host_label = window_url
+        .and_then(|u| u.host_str())
+        .map(sld_label)
+        .unwrap_or_default();
+    let on_sso = SSO_HOSTS
+        .iter()
+        .any(|(id, l)| *id == source_id && !host_label.is_empty() && *l == host_label);
+    if on_sso {
+        let path = window_url.map(|u| u.path()).unwrap_or("");
+        return if SSO_AUTH_PATHS.iter().any(|p| path.starts_with(p)) {
+            SessionStep::Wait
+        } else {
+            SessionStep::ResumeSso
+        };
+    }
+    // Домены фильтра: из login-URL И текущий домен окна — логин мог увести на
+    // другой домен, сессия оседает там.
+    let mut labels = Vec::new();
+    for l in [source_domain_label(source_id), host_label] {
+        if !l.is_empty() && !labels.contains(&l) {
+            labels.push(l);
+        }
+    }
+    if labels.is_empty() {
+        SessionStep::Wait
+    } else {
+        SessionStep::Collect(labels)
+    }
+}
+
+/// Окно застряло на SSO-домене под входом — один раз на открытие ведём его на
+/// вход зеркала: SSO узнаёт сессию и сразу возвращает на зеркало с его кукой.
+fn resume_sso_if_stuck(win: tauri::WebviewWindow, url: &tauri::Url) {
+    let source_id = CURRENT_SOURCE.lock().expect("mutex не отравлен").clone();
+    if session_step(&source_id, Some(url)) != SessionStep::ResumeSso {
+        return;
+    }
+    {
+        let mut resumed = SSO_RESUMED.lock().expect("mutex не отравлен");
+        if *resumed {
+            return;
+        }
+        *resumed = true;
+    }
+    let Some(target) = login_url(&source_id).and_then(|u| u.parse::<tauri::Url>().ok()) else {
+        return;
+    };
+    tracing::info!(source = %source_id, from = %url, "вход на SSO есть, довожу до зеркала");
+    let _ = win.set_title(&format!("Вход: {source_id} — возвращаю на сайт…"));
+    // Не из колбэка загрузки страницы: навигация вне обработчика WebView2.
+    tauri::async_runtime::spawn(async move {
+        let _ = win.navigate(target);
+    });
+}
+
 /// Метка домена сайта из его login-URL (для фильтра кук).
 fn source_domain_label(source_id: &str) -> String {
     login_url(source_id)
@@ -347,7 +439,6 @@ fn handle_login_cookies(app: tauri::AppHandle) {
         .iter()
         .find(|(id, _, _)| *id == source_id)
         .copied();
-    let label = source_domain_label(&source_id);
     tauri::async_runtime::spawn(async move {
         let Some(win) = app.get_webview_window(LOGIN_LABEL) else {
             return;
@@ -378,28 +469,11 @@ fn handle_login_cookies(app: tauri::AppHandle) {
         {
             return;
         }
-        // Домены фильтра: из login-URL И текущий домен окна — логин мог увести на
-        // другой домен (readmanga → a.zazaza.me), сессия оседает там.
-        let mut labels: Vec<String> = Vec::new();
-        if !label.is_empty() {
-            labels.push(label.clone());
-        }
-        if let Ok(u) = win.url() {
-            if let Some(h) = u.host_str() {
-                let l = h
-                    .trim_start_matches("www.")
-                    .split('.')
-                    .next()
-                    .unwrap_or("")
-                    .to_string();
-                if !l.is_empty() && !labels.contains(&l) {
-                    labels.push(l);
-                }
-            }
-        }
-        if labels.is_empty() {
-            return;
-        }
+        // Метка домена окна — по SLD (`1.grouple.co` → `grouple`; раньше брался
+        // первый лейбл «1», и в jar попадал любой домен с единицей).
+        let SessionStep::Collect(labels) = session_step(&source_id, win.url().ok().as_ref()) else {
+            return; // окно на SSO-домене — куки зеркала ещё не выданы
+        };
         // Cookie-jar домена (без аналитики), дедуп по имени: "name=val; name=val".
         let mut jar: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
         for c in &cookies {
@@ -438,4 +512,83 @@ pub fn token_found(app: tauri::AppHandle, token: String) -> Result<(), String> {
     tracing::info!("token_found (IPC): вызов дошёл до Rust");
     store_captured_token(&app, &token);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn url(s: &str) -> tauri::Url {
+        s.parse().expect("валидный URL")
+    }
+
+    #[test]
+    fn sld_label_ignores_numeric_subdomains() {
+        assert_eq!(sld_label("1.grouple.co"), "grouple");
+        assert_eq!(sld_label("a.zazaza.me"), "zazaza");
+        assert_eq!(sld_label("www.webtoons.com"), "webtoons");
+        assert_eq!(sld_label("localhost"), "localhost");
+    }
+
+    #[test]
+    fn readmanga_logs_in_on_live_mirror() {
+        assert_eq!(source_domain_label("readmanga"), "zazaza");
+    }
+
+    #[test]
+    fn readmanga_on_grouple_profile_resumes_sso() {
+        for u in [
+            "https://1.grouple.co/user/axelokosto",
+            "https://3.grouple.co/",
+            "https://3.grouple.co/private/index",
+        ] {
+            assert_eq!(
+                session_step("readmanga", Some(&url(u))),
+                SessionStep::ResumeSso,
+                "{u}"
+            );
+        }
+    }
+
+    #[test]
+    fn readmanga_waits_while_grouple_login_in_progress() {
+        for u in [
+            "https://3.grouple.co/internal/auth/login?siteId=1",
+            "https://3.grouple.co/internal/auth/sso?siteId=1",
+            "https://3.grouple.co/login/continueSso?siteId=1&targetUri=",
+            "https://3.grouple.co/oauth2/telegram/callback",
+        ] {
+            assert_eq!(
+                session_step("readmanga", Some(&url(u))),
+                SessionStep::Wait,
+                "{u}"
+            );
+        }
+    }
+
+    #[test]
+    fn readmanga_on_mirror_collects_only_mirror_cookies() {
+        assert_eq!(
+            session_step("readmanga", Some(&url("https://a.zazaza.me/"))),
+            SessionStep::Collect(vec!["zazaza".into()])
+        );
+    }
+
+    #[test]
+    fn other_sites_collect_login_and_window_domains() {
+        // grouple — SSO только для readmanga; у comx свой путь без SSO.
+        assert_eq!(
+            session_step("comx", Some(&url("https://com-x.life/"))),
+            SessionStep::Collect(vec!["com-x".into()])
+        );
+        assert_eq!(
+            session_step("mangabuff", Some(&url("https://1.other.ru/x"))),
+            SessionStep::Collect(vec!["mangabuff".into(), "other".into()])
+        );
+        assert_eq!(
+            session_step("mangabuff", None),
+            SessionStep::Collect(vec!["mangabuff".into()])
+        );
+        assert_eq!(session_step("нет-такого", None), SessionStep::Wait);
+    }
 }
