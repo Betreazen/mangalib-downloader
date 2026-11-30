@@ -35,7 +35,7 @@ describe("routeOf", () => {
   const dirs = (uid: string) => (uid === "u1" ? "Берсерк" : undefined);
   it("переводит маршруты S4 в адреса экранов", () => {
     expect(routeOf("title:u1", dirs)).toBe("/title?dir=%D0%91%D0%B5%D1%80%D1%81%D0%B5%D1%80%D0%BA");
-    expect(routeOf("title:нет", dirs)).toBe("/mine");
+    expect(routeOf("title:нет", dirs)).toBe("/title?uid=%D0%BD%D0%B5%D1%82");
     expect(routeOf("about", dirs)).toBe("/settings/about");
     expect(routeOf("/title?dir=x", dirs)).toBe("/title?dir=x");
     expect(routeOf(null, dirs)).toBeNull();
