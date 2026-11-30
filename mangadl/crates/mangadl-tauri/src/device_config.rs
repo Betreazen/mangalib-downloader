@@ -12,8 +12,6 @@ pub const FILE: &str = "device.json";
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DeviceConfig {
-    /// Стабильный id установки: повторный вход не плодит устройства (D46/Q-S4-2).
-    pub install_id: String,
     /// Закрытие окна уводит в трей (по умолчанию вкл., D43).
     pub tray: bool,
     /// Подсказка «MangaDL работает в трее» уже показана.
@@ -25,7 +23,6 @@ pub struct DeviceConfig {
 impl Default for DeviceConfig {
     fn default() -> Self {
         Self {
-            install_id: String::new(),
             tray: true,
             tray_hint_shown: false,
             update_notified: String::new(),
@@ -41,20 +38,13 @@ pub fn path(app_config_dir: Option<PathBuf>) -> Option<PathBuf> {
         .map(|d| d.join(FILE))
 }
 
-/// Битый или отсутствующий файл → умолчания; пустой `install_id` выдаётся и
-/// сразу сохраняется.
+/// Битый или отсутствующий файл → умолчания. (install_id — у S1:
+/// `<config>/install_id`, account_hub.)
 pub fn load_or_init(path: &Path) -> DeviceConfig {
-    let mut cfg: DeviceConfig = std::fs::read_to_string(path)
+    std::fs::read_to_string(path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_default();
-    if cfg.install_id.is_empty() {
-        cfg.install_id = uuid::Uuid::new_v4().to_string();
-        if let Err(e) = save(path, &cfg) {
-            tracing::warn!(error = %e, path = %path.display(), "device.json не записан");
-        }
-    }
-    cfg
+        .unwrap_or_default()
 }
 
 /// Атомарная запись: tmp + rename.
@@ -101,18 +91,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn missing_or_broken_file_gives_defaults_and_install_id() {
+    fn missing_or_broken_file_gives_defaults() {
         let tmp = tempfile::tempdir().unwrap();
         let p = tmp.path().join("cfg").join(FILE);
-        let a = load_or_init(&p);
-        assert!(a.tray, "трей по умолчанию включён (D43)");
-        assert_eq!(a.install_id.len(), 36);
-        assert_eq!(
-            load_or_init(&p).install_id,
-            a.install_id,
-            "id сохранён и стабилен"
-        );
-
+        assert!(load_or_init(&p).tray, "трей по умолчанию включён (D43)");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(&p, b"{broken").unwrap();
         assert!(load_or_init(&p).tray);
     }
