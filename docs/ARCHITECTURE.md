@@ -214,29 +214,77 @@ app external files dir), `app_bootstrap`; библиотека и v2-модул�
 Формы JSON закреплены IPC-контракт-тестами (`tests/ipc_contract.rs`) — фронт и
 ядро не разъедутся.
 
-## Фронт (`ui/`, React 19 + Vite + Tailwind v4)
+## Фронт (`ui/`, React 19 + Vite + Tailwind v4) — as-built (S2)
 
-Спека — docs/superpowers/specs/2026-11-29-v3-s2-react-frontend-design.md.
+Спека — docs/superpowers/specs/2026-11-29-v3-s2-react-frontend-design.md,
+интерфейс — v3/UI-SPEC.md и макеты v3/mockups/. Отчёты этапов — v3/reports/S2-*.
 
 - **Слой IPC** (`src/ipc/`): один типизированный список команд и событий
-  (`api.ts`), адаптер Tauri (`tauri.ts`) и фейк со сценариями (`fake/`,
-  `?fake=new-user|downloading|offline|…`, `npm run dev:fake`). Фейк в
-  прод-сборку не попадает (гейт `postbuild`). Блоки, чьих команд ещё нет у
-  бэкенда, скрыты через `has(cmd)`.
-- **Данные** — TanStack Query: ключ запроса = все входы, поэтому поздний ответ
+  (`api.ts`: `Commands` = [аргументы, ответ], `Events`), адаптер Tauri
+  (`tauri.ts`: только `invoke`/`listen`) и фейк со сценариями (`fake/`,
+  `?fake=default|new-user|empty|offline|site-errors|slow|downloading|remote`,
+  `&still` — замереть, `&theme=light`; `npm run dev:fake`). Фейк грузится
+  только в `--mode fake` и в прод-сборку не попадает (гейт `postbuild`
+  `e2e/no-fake.mjs`). `has(cmd)` прячет блоки, чьих команд нет у бэкенда:
+  сейчас это только `title_details` (метода описания в ядре нет).
+  DTO — зеркало Rust в `types.ts`; формы закреплены `tests/ipc_contract.rs`.
+- **Данные** — TanStack Query. Ключ запроса = все входы, поэтому поздний ответ
   старого источника, тайтла или главы не подменяет текущий (вместо ручных
-  защит v2). Очередь загрузок — Zustand (`state/downloads.ts`): в памяти,
-  FIFO, одна задача за раз, пауза после текущей, перестановка.
-- **Экраны** (`src/screens/`): Главная, Поиск, Тайтл (+ «Точнее»), Читалка,
-  Моё (Библиотека + Кабинет v2), Топ-100, Онбординг, Настройки, QA-панель
+  защит v2). Группы ключей: `["library", root, …]`, `["auth"]`, `["settings"]`,
+  `["s4", …]` (устройства, инвентарь, правила, отправленные команды —
+  сбрасываются по `sync://done`), `["auto-outcomes"]` (итоги `tracker://auto`
+  за сессию). Состояние тайтла — `library_title` / `state_patch` поверх БД
+  аккаунта S1. Синхронизируемые настройки — `settings_get/patch`; настройки
+  устройства (папка, тема первого кадра, тур) — Zustand `state/device.ts`
+  в localStorage, читаются синхронно до первой записи.
+- **Очередь загрузок** — Zustand `state/downloads.ts`: в памяти, FIFO, одна
+  задача за раз, пауза после текущей, перестановка. Задача помнит `origin`
+  («трекер», «с телефона») и `remoteId` команды S4.
+- **Фон** (`app/background.ts`): Wake Lock на время скачки; трей («Проверить
+  сейчас» → `tracker_check_now`, подсказка `tray_status`); уведомление о
+  готовой задаче; `notify://open` (`title:<uid>` → `/title?dir=…` по uid из
+  `library_title`, `about` → `/settings/about`); `auth://nick` → свежий
+  `auth_status`. **Команды с других устройств:** `remote_commands_pending`
+  после входа + `remote://command` → главы спрашиваются у сайта сейчас и
+  выбираются `lib/remote.ts::selectChapters` (зеркало
+  `remote.rs::select_chapters`, канон ключей как `chapter_key`) → задача
+  очереди; итог задачи → `remote_command_report`; `remote://cancel` убирает
+  не начатую. Клиентский трекер по таймеру фронт **не** крутит — это
+  `autodl.rs` по правилам устройства.
+- **Экраны** (`src/screens/`): Главная, Поиск, Тайтл (+ «Точнее»; устройства —
+  `title/remote.tsx`), Читалка, Моё (Библиотека + Кабинет v2), Топ-100,
+  Онбординг, Настройки (аккаунт и устройства, сайты и 18+, скачивание и
+  правило автоскачки, читалка, приватность, о программе), QA-панель
   (ленивый чанк, только devtools). Загрузки — выдвижная панель, палитра Ctrl K.
-- **Роутер** — wouter со своим hash-хуком: query живёт внутри hash
-  (`#/title?dir=…`), каждый экран открывается по адресу.
+  Без входа или ника `Shell` уводит в онбординг.
+- **Роутер** — wouter со своим hash-хуком (`app/hashLocation.ts`): query живёт
+  внутри hash (`#/title?dir=…`), путь всегда с ведущим «/», каждый экран
+  открывается по адресу.
+- **Стиль** — токены «Тушь»/«Бумага» в CSS-переменных, Tailwind v4 через
+  `@theme inline`; контраст токенов проверяет `lib/contrast.test.ts`;
+  читалка всегда тёмная (`.dark-reader`). Компоненты — свои поверх Radix.
 - **Тесты:** Vitest (логика), Playwright против vite + фейк (сценарии, axe,
   эталоны снимков, склейка «макет | приложение» — `e2e/compare.mjs`), стенд
-  S5 на .exe (`tools/e2e`, общие шаги — `lib/flows.mjs`).
+  S5 на .exe (`tools/e2e`; общие шаги и вход без Google — `lib/flows.mjs`;
+  сценарии S2 — `smoke`, `v2-regression`, `s2-shell`, `s2-onboarding`,
+  `s2-remote` с device-sim).
 - `ui/dist` вшивается в бинарь при компиляции крейта: после правок фронта —
   `npm --prefix ui run build` и `touch crates/mangadl-tauri/src/lib.rs`.
+
+Грабли фронта:
+
+- Фейк, который **мутирует** объект, уже отданный в кэш, «не обновляет» экран:
+  structural sharing TanStack Query сравнивает новый ответ со старым тем же
+  объектом и оставляет прежние данные. Отдавать новые объекты.
+- E2E, который пишет localStorage живому приложению, гоняется с его же
+  записями: засевать «прошлый запуск» через `addInitScript` (до старта, один
+  раз).
+- Git Bash превращает аргумент «/» в путь Windows: маршруты скриптам
+  `shots.mjs`/`compare.mjs` — без ведущего «/».
+- Playwright `clock.install` подвешивает цепочки таймеров фейка — для снимков
+  `setFixedTime`.
+- `@tauri-apps/api` держать на минорной версии Rust-крейта `tauri` (`~2.12`),
+  иначе `cargo tauri build` отказывается собирать (D57).
 
 ## Платформы
 
@@ -298,8 +346,8 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
 - **Токены:** `accounts/<user>/tokens.json` + синхронизация с сервером
   (AES-GCM на сервере, мастер-аккаунт для JWT-сайтов). `token_capture`
   выходит из-под `devtools`.
-- **Фронт:** Svelte → React 19 + shadcn/ui + Tailwind v4
-  ([v3/UI-SPEC.md](v3/UI-SPEC.md)). IPC-контракт ядра сохраняется.
+- **Фронт:** Svelte → React 19 + Tailwind v4 — **сделано (S2)**, см. раздел
+  «Фронт» выше; Svelte удалён.
 
 ## Устройства, трей, обновления (v3, S4) — as-built клиентской части
 
