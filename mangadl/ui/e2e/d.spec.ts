@@ -110,3 +110,27 @@ test.describe("Топ-100", () => {
     expect(await axe(page)).toEqual([]);
   });
 });
+
+test.describe("Тайтлы без папки на этом ПК (S1, D60)", () => {
+  test("«Моё» → «Не на этом ПК»: тайтл из аккаунта, переход в тайтл по uid", async ({ page }) => {
+    await page.goto("/?fake=default#/mine?f=away");
+    await expect(page.getByText("в аккаунте · не скачано")).toBeVisible();
+    await page.getByRole("link", { name: /Бродяга/ }).click();
+    await expect(page).toHaveURL(/#\/title\?uid=/);
+    await expect(page.getByRole("heading", { level: 1, name: "Бродяга" })).toBeVisible();
+  });
+
+  test("Тайтл по uid: где остановился, закладки и «отслеживать» без глав на ПК", async ({ page }) => {
+    await page.goto("/?fake=default#/title?uid=uid-%D0%91%D1%80%D0%BE%D0%B4%D1%8F%D0%B3%D0%B0");
+    await expect(page.getByText("Остановились: гл. 120, стр. 5")).toBeVisible();
+    await expect(page.getByText(/на этом ПК глав нет/)).toBeVisible();
+    const marks = page.getByRole("list", { name: "Закладки" });
+    await expect(marks.getByText("гл. 118, стр. 10 · дуэль")).toBeVisible();
+    await marks.getByRole("button", { name: "Удалить закладку: гл. 118, стр. 10" }).click();
+    await expect(marks).toHaveCount(0);
+    const tracked = page.getByRole("switch", { name: "Отслеживать новые главы" });
+    await expect(tracked).toBeChecked();
+    await tracked.click();
+    await expect(tracked).not.toBeChecked();
+  });
+});

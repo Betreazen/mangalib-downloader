@@ -99,6 +99,22 @@ const inv = emptyLib ? {} : D.inventory();
 const rule: { mode: T.AutoMode } = { mode: "all" };
 const flags = new Map<string, boolean>();
 const sent: T.Sent[] = [];
+// S1 (D60): тайтлы аккаунта без папки на этом ПК — uid → состояние
+const noDir = new Map(
+  (emptyLib ? [] : D.noDir()).map((t) => {
+    const uid = D.uidOf(t.title);
+    const state: T.TitleState = {
+      version: 1,
+      tracked: t.tracked ? { value: true, updated_at: D.sec(now()) - 86400 } : null,
+      progress: t.progress ? { chapter: t.progress.chapter, page: t.progress.page, updated_at: D.sec(now() - t.progress.agoMin * 60_000) } : null,
+      read: {},
+      bookmarks: Object.fromEntries(t.bookmarks.map(([chapter, page, note]) => [`${chapter}:${page}`, { chapter, page, note, updated_at: D.sec(now()) - 3600 }])),
+      reader: null,
+    };
+    const row: { uid: string; title: string; cover_url: string; adult: boolean; state: T.TitleState; updated_at: number } = { uid, title: t.title, cover_url: "", adult: t.adult ?? false, state, updated_at: now() - (t.progress?.agoMin ?? 600) * 60_000 };
+    return [uid, row] as const;
+  }),
+);
 /** Итоги команд, присланных «с других устройств» (смотрит e2e). */
 export const reports: Record<string, unknown> = {};
 (window as unknown as { __fakeReports: typeof reports }).__fakeReports = reports;
@@ -275,6 +291,25 @@ const handlers: Handlers = {
   history_remove: ({ kind, key }) => {
     history[kind] = key ? history[kind].filter((h) => h.key !== key) : [];
     return null;
+  },
+  // S1 (D60): тайтлы аккаунта без папки
+  titles_without_dir: () =>
+    [...noDir.values()].map(({ uid, title, cover_url, adult, state, updated_at }) => ({ uid, title, cover_url, adult, tracked: !!state.tracked?.value, progress: state.progress, updated_at })),
+  state_by_uid: ({ uid }) => {
+    const t = noDir.get(uid);
+    if (!t) throw "тайтл не найден";
+    return { uid, meta: { title: t.title, cover_url: t.cover_url, adult: t.adult, sources: {} }, state: t.state };
+  },
+  state_patch_uid: ({ uid, patch }) => {
+    const t = noDir.get(uid)!;
+    t.state = { ...t.state, ...patch };
+    return t.state;
+  },
+  remove_bookmark_uid: ({ uid, key }) => {
+    const t = noDir.get(uid)!;
+    const { [key]: _gone, ...bookmarks } = t.state.bookmarks;
+    t.state = { ...t.state, bookmarks };
+    return t.state;
   },
   // S4-03
   devices_list: () => (signedIn ? D.devices(now()).filter((d) => !revoked.has(d.id)) : []),

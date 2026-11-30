@@ -122,6 +122,12 @@ test.describe("Снимки", () => {
       // Эталон — только готовый экран: герой загружен, а не «Смотрю библиотеку…».
       await expect(page.getByRole("article").getByText("том 42 · глава 372 · стр. 12 / 17")).toBeVisible();
       await expect(page.getByRole("article").getByText("на телефоне гл. 360–374")).toBeVisible();
+      // Лента собирается в два шага (отчёты трекера, затем tracker://auto). Анимации
+      // появления (.rise) должны закончиться сами: если их доматывает Playwright,
+      // композитные слои другие и ряд «Недавно смотрел» съезжает на 1 px.
+      await expect(page.getByText("только уведомить")).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
       await expect(page).toHaveScreenshot(`main-${name}.png`, { mask: [page.locator("aside [role=progressbar]"), page.getByText(/^стр\. \d+ \/ \d+$/)] });
     });
   }

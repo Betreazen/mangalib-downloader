@@ -67,6 +67,11 @@ export interface Commands {
   history_remove: [{ kind: T.HistoryKind; key?: string }, null];
   settings_get: [void, T.SyncedSettings];
   settings_patch: [{ patch: T.SyncedSettings }, T.SyncedSettings];
+  // S1 (D60): состояние тайтла по uid — для тайтлов без папки на этом ПК
+  state_by_uid: [{ uid: string }, T.UidState];
+  titles_without_dir: [{ outputRoot: string }, T.NoDirTitle[]];
+  state_patch_uid: [{ uid: string; patch: Partial<T.TitleState> }, T.TitleState];
+  remove_bookmark_uid: [{ uid: string; key: string }, T.TitleState];
   // S4-03: устройства, инвентарь, автоскачка, удалённые команды
   devices_list: [void, T.DeviceView[]];
   device_revoke: [{ id: string }, null];
