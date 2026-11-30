@@ -27,3 +27,12 @@ export function plural(n: number, [one, few, many]: [string, string, string]): s
   const w = d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
   return `${n} ${w}`;
 }
+
+/** Размер на диске: «10.2 ГБ», «340 МБ», «12 КБ». */
+export function size(bytes: number): string {
+  const units: [number, string][] = [[1024 ** 3, "ГБ"], [1024 ** 2, "МБ"], [1024, "КБ"]];
+  for (const [u, name] of units) {
+    if (bytes >= u) return `${(bytes / u).toFixed(bytes >= 10 * u ? 0 : 1).replace(/\.0$/, "")} ${name}`;
+  }
+  return `${bytes} Б`;
+}

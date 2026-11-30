@@ -52,6 +52,14 @@ fn output_root() -> String {
         .unwrap_or_else(crate::commands::default_output_dir_data)
 }
 
+/// Библиотека переезжает (library_move): не пишем в неё, ждём конца переноса
+/// (подсказки не теряются, докачка просто откладывается).
+async fn wait_library_move() {
+    while crate::library_move::moving() {
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+}
+
 /// «Новые главы: Берсерк +2, Ван-Пис +1 и ещё 3» + что сделано.
 pub fn note_text(outs: &[Outcome]) -> Option<(String, String)> {
     let shown: Vec<&Outcome> = outs.iter().filter(|o| o.count > 0).collect();
@@ -112,6 +120,7 @@ async fn check(
 }
 
 async fn on_hints(app: AppHandle, hints: Vec<HintIn>) {
+    wait_library_move().await;
     let Some(a) = hub().active() else { return };
     let root = output_root();
     let lib = Library::new(&root);
@@ -160,6 +169,7 @@ async fn on_hints(app: AppHandle, hints: Vec<HintIn>) {
 /// Проход клиентского трекера: tracked-тайтлы аккаунта, сайты вне покрытия
 /// сервера; действие — по правилу устройства для каждого тайтла.
 async fn client_pass(app: &AppHandle) {
+    wait_library_move().await;
     let Some(a) = hub().active() else { return };
     let covered: HashSet<String> = match mangadl_account::tracker_hints::fetch_status(&a.client)
         .await

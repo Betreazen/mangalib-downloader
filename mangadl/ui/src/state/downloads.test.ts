@@ -43,6 +43,15 @@ describe("очередь загрузок", () => {
     expect(d.store.getState().history[0]!.status).toBe("done");
   });
 
+  it("retarget: ожидающие задания старой папки — в новую", () => {
+    const m = manualRunner();
+    const d = createDownloads(m.runner);
+    d.setPaused(true);
+    d.enqueue([task("A"), { ...task("B"), outputRoot: "Other" }]);
+    d.retarget("R", "E:/Manga");
+    expect(d.store.getState().queue.map((t) => t.outputRoot)).toEqual(["E:/Manga", "Other"]);
+  });
+
   it("прогресс применяется только к идущей задаче", async () => {
     const m = manualRunner();
     const d = createDownloads(m.runner);

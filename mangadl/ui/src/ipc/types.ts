@@ -469,3 +469,39 @@ export interface TitleDetails {
   author: string;
   description: string;
 }
+
+// ---- перенос библиотеки при смене папки (library_move) ----
+
+/** library_move_plan: что переедет и хватит ли места. */
+export interface MovePlan {
+  titles: number;
+  files: number;
+  bytes: number;
+  /** Нужно копирование (другой диск или слияние) — тогда важно место. */
+  needs_copy: boolean;
+  free_bytes: number | null;
+}
+
+/** Событие library://move. */
+export interface MoveProgress {
+  done_bytes: number;
+  total_bytes: number;
+  done_files: number;
+  total_files: number;
+  /** Текущий файл от Library/ (пусто — rename/финал). */
+  current: string;
+}
+
+/** Итог library_move. */
+export interface MoveReport {
+  renamed: boolean;
+  titles: number;
+  files: number;
+  bytes: number;
+  skipped: number;
+  /** Файлы другого размера в новом месте — не перезаписаны. */
+  conflicts: string[];
+  /** Папки тайтлов, оставшиеся на старом месте из-за конфликтов. */
+  kept: string[];
+  cleanup_errors: string[];
+}

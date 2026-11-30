@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, range, votes } from "./format";
+import { ago, range, size, votes } from "./format";
 
 describe("форматтеры", () => {
   it("ago", () => {
@@ -14,6 +14,13 @@ describe("форматтеры", () => {
     expect(votes(12_345)).toBe("12.3k");
     expect(votes(22_000)).toBe("22k"); // без «.0», как в макете Top
     expect(votes(123_456)).toBe("123k");
+  });
+  it("size", () => {
+    expect(size(10.2 * 1024 ** 3)).toBe("10 ГБ");
+    expect(size(1.5 * 1024 ** 3)).toBe("1.5 ГБ");
+    expect(size(340 * 1024 ** 2)).toBe("340 МБ");
+    expect(size(1024 ** 2)).toBe("1 МБ");
+    expect(size(500)).toBe("500 Б");
   });
   it("range", () => {
     expect(range(1, 374)).toBe("1–374");

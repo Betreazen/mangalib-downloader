@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Link, useLocation, useRoute } from "wouter";
 import { queryClient } from "../app/runtime";
+import { MoveBar, moveLabel, moveLibrary, useMove } from "../app/libraryMove";
 import { Avatar } from "../components/Avatar";
 import { Button } from "../components/Button";
 import { Chip } from "../components/Chip";
@@ -16,8 +17,8 @@ import { Switch } from "../components/Switch";
 import { TrayAutostart } from "../components/TrayAutostart";
 import { call, has, on } from "../ipc/api";
 import { useAuth, useAutoRule, useBootstrap, useDevices, useOutputRoot, usePatchSettings, useSettings } from "../ipc/queries";
-import type { AuthStatus, AutoMode, DeviceView, LoginRow } from "../ipc/types";
-import { ago } from "../lib/format";
+import type { AuthStatus, AutoMode, DeviceView, LoginRow, MovePlan } from "../ipc/types";
+import { ago, plural, size } from "../lib/format";
 import { device } from "../state/device";
 import { NICK_RE } from "./onboarding/Onboarding";
 
@@ -462,15 +463,55 @@ function Download() {
   const root = useOutputRoot();
   const boot = useBootstrap();
   const free = useQuery({ queryKey: ["disk-free", root], queryFn: () => call("disk_free", { path: root }), enabled: !!root, retry: false });
+  const moving = useMove((m) => m.active);
+  const progress = useMove((m) => m.progress);
+  const target = useMove((m) => m.to);
+  const [ask, setAsk] = useState<{ to: string; plan: MovePlan } | null>(null);
+  // Новая папка: есть что переносить — спрашиваем; пустая библиотека — просто смена пути.
   const pick = async () => {
     const dir = await call("pick_output_dir");
-    if (dir) device.setState({ outputRoot: dir });
+    if (!dir || dir === root) return;
+    try {
+      const plan = await call("library_move_plan", { from: root, to: dir });
+      if (plan.titles === 0 && plan.files === 0) device.setState({ outputRoot: dir });
+      else setAsk({ to: dir, plan });
+    } catch (e) {
+      toast.error(String(e));
+    }
   };
   return (
     <Card title="Скачивание">
       <Row title="Папка на этом ПК" hint={`${root}${free.data != null ? ` · свободно ${Math.round(free.data / 1024 ** 3)} ГБ` : ""}`}>
-        {boot.data?.desktop !== false && <Button onClick={() => void pick()}>Изменить</Button>}
+        {boot.data?.desktop !== false && (
+          <Button onClick={() => void pick()} disabled={moving}>
+            Изменить
+          </Button>
+        )}
       </Row>
+      {moving && (
+        <div className="flex flex-col gap-1.5" aria-live="polite">
+          <b className="text-[14px]">Переношу библиотеку в {target}</b>
+          <MoveBar />
+          <span className="num truncate text-[12px] text-dim">
+            {moveLabel(progress)}
+            {progress?.current ? ` · ${progress.current}` : ""}
+          </span>
+        </div>
+      )}
+      <MoveDialog
+        ask={ask}
+        root={root}
+        onClose={() => setAsk(null)}
+        onMove={(to) => {
+          setAsk(null);
+          void moveLibrary(root, to);
+        }}
+        onSwitch={(to) => {
+          setAsk(null);
+          device.setState({ outputRoot: to });
+          toast("Папка сменена — старые файлы остались на прежнем месте");
+        }}
+      />
       <Row title="Пропускать скачанное" hint="Сверка по тому и номеру главы, а не по имени папки">
         <Switch checked={s.skipExisting ?? true} onChange={(v) => patch.mutate({ skipExisting: v })} label="Пропускать скачанное" hideLabel />
       </Row>
@@ -491,6 +532,52 @@ function Download() {
       <AutoRule />
       <TrayAutostart />
     </Card>
+  );
+}
+
+interface MoveDialogProps {
+  ask: { to: string; plan: MovePlan } | null;
+  root: string;
+  onClose: () => void;
+  onMove: (to: string) => void;
+  onSwitch: (to: string) => void;
+}
+
+/** «Перенести библиотеку (N тайтлов, X ГБ) в …?» — перенести / только сменить папку / отмена. */
+function MoveDialog({ ask, root, onClose, onMove, onSwitch }: MoveDialogProps) {
+  const p = ask?.plan;
+  const short = !!p && p.needs_copy && p.free_bytes != null && p.free_bytes < p.bytes;
+  return (
+    <Dialog.Root open={!!ask} onOpenChange={(o) => !o && onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55" />
+        <Dialog.Content className="fixed top-1/3 left-1/2 z-50 flex w-[480px] mob:w-[calc(100%-32px)] -translate-x-1/2 flex-col gap-4 border-2 border-rule bg-panel p-6 shadow-[6px_6px_0_var(--accent)]">
+          <Dialog.Title className="font-display m-0 text-[22px] font-normal">Перенести библиотеку?</Dialog.Title>
+          <Dialog.Description className="m-0 text-fg-2">
+            Перенести библиотеку ({plural(p?.titles ?? 0, ["тайтл", "тайтла", "тайтлов"])}, {size(p?.bytes ?? 0)}) в <b className="break-all">{ask?.to}</b>?
+          </Dialog.Description>
+          <p className="m-0 text-[13px] text-dim">
+            Сейчас: <span className="break-all">{root}</span>. {p?.needs_copy ? "Файлы скопируются со сверкой, старые удалятся после успешной копии." : "Тот же диск — перенос займёт секунды."} Скачка на время переноса встанет на паузу.
+          </p>
+          {short && p && (
+            <p role="alert" className="m-0 text-[13px] text-crit">
+              Не хватает места: нужно {size(p.bytes)}, свободно {size(p.free_bytes ?? 0)}. Освободите место или выберите другую папку.
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-2.5">
+            <Button variant="ghost" onClick={onClose}>
+              Отмена
+            </Button>
+            <Button onClick={() => ask && onSwitch(ask.to)} sub="старые файлы останутся">
+              Только сменить папку
+            </Button>
+            <Button variant="primary" disabled={short} onClick={() => ask && onMove(ask.to)}>
+              Перенести
+            </Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 

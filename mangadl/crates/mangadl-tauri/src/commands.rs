@@ -61,6 +61,8 @@ static PAUSE: AtomicBool = AtomicBool::new(false);
 /// дисциплина JS — второй параллельный вызов делил бы общий CANCEL и писал бы
 /// в те же папки глав (тот же принцип, что busy-флаг TRACKER).
 static DOWNLOAD_BUSY: AtomicBool = AtomicBool::new(false);
+/// Отказ скачки, пока библиотека переезжает (library_move держит её целиком).
+const MOVING_MSG: &str = "Идёт перенос библиотеки — повторите скачку после него.";
 
 /// Идёт ли ручная скачка — трей спрашивает перед выходом (S4).
 #[cfg_attr(not(desktop), allow(dead_code))]
@@ -147,6 +149,9 @@ pub async fn download_chapters(
     let token = crate::account_hub::tokens().get(&source_id).cloned();
     let src = registry::create_source(&source_id, token)
         .ok_or_else(|| format!("Неизвестный источник: {source_id}"))?;
+    if crate::library_move::moving() {
+        return Err(MOVING_MSG.into());
+    }
     if DOWNLOAD_BUSY.swap(true, Ordering::SeqCst) {
         return Err("Скачка уже идёт — дождитесь её или отмените.".into());
     }
@@ -205,6 +210,9 @@ pub async fn download_chapters(
         Some(&cancelled),
     )
     .await;
+    if report.busy && crate::library_move::moving() {
+        return Err(MOVING_MSG.into());
+    }
     if report.busy {
         // Тайтл докачивает трекер: «Отмена» его не останавливает.
         return Err("Этот тайтл сейчас докачивает трекер — повторите позже.".into());
