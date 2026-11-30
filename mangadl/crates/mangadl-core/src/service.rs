@@ -89,6 +89,29 @@ pub type JobProgressFn<'a> = dyn Fn(&str, usize, usize, usize, usize) + Send + S
 static ACTIVE_TITLES: std::sync::Mutex<std::collections::BTreeSet<String>> =
     std::sync::Mutex::new(std::collections::BTreeSet::new());
 
+/// Ключ «библиотека занята целиком» (перенос, `library_move`): пока он в
+/// ACTIVE_TITLES, скачки и удаление тайтлов получают отказ. `\0` в начале —
+/// с путём папки не совпадёт.
+const EXCLUSIVE: &str = "\0library-move";
+
+/// Захват библиотеки целиком: `None`, если что-то качается прямо сейчас.
+/// Пока guard жив, ручная скачка и трекер получают `busy`.
+pub fn lock_library() -> Option<LibraryGuard> {
+    let mut a = ACTIVE_TITLES.lock().unwrap_or_else(|e| e.into_inner());
+    if !a.is_empty() {
+        return None;
+    }
+    a.insert(EXCLUSIVE.into());
+    Some(LibraryGuard {
+        _inner: TitleGuard(EXCLUSIVE.into()),
+    })
+}
+
+/// Guard [`lock_library`]: освобождает библиотеку при drop.
+pub struct LibraryGuard {
+    _inner: TitleGuard,
+}
+
 /// Drop-guard: тайтл освобождается при любом выходе, в т.ч. панике.
 struct TitleGuard(String);
 
@@ -126,7 +149,7 @@ pub async fn download_chapters(
             .to_string_lossy()
             .to_lowercase();
         let mut a = ACTIVE_TITLES.lock().unwrap_or_else(|e| e.into_inner());
-        if !a.insert(key.clone()) {
+        if a.contains(EXCLUSIVE) || !a.insert(key.clone()) {
             report.busy = true;
             return report;
         }
@@ -359,7 +382,7 @@ pub fn delete_title(library: &Library, dir: &str) -> std::io::Result<()> {
     let key = path.to_string_lossy().to_lowercase();
     let _guard = {
         let mut a = ACTIVE_TITLES.lock().unwrap_or_else(|e| e.into_inner());
-        if !a.insert(key.clone()) {
+        if a.contains(EXCLUSIVE) || !a.insert(key.clone()) {
             return Err(Error::new(
                 ErrorKind::ResourceBusy,
                 "Тайтл сейчас скачивается — дождитесь конца или отмените.",

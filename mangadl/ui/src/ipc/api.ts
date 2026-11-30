@@ -33,6 +33,10 @@ export interface Commands {
   library_title: [{ outputRoot: string; dir: string }, T.LibraryTitleDetail];
   /** D65 п.3: папка тайтла с диска; состояние аккаунта не трогает. */
   library_delete_title: [{ outputRoot: string; dir: string }, null];
+  /** План переноса Library/ в новую папку вывода (диалог подтверждения). */
+  library_move_plan: [{ from: string; to: string }, T.MovePlan];
+  /** Перенос Library/ (rename или копия со сверкой); прогресс — library://move. */
+  library_move: [{ from: string; to: string }, T.MoveReport];
   reader_pages: [{ outputRoot: string; dir: string; chapterDir: string }, T.ReaderPages];
   state_get: [{ outputRoot: string; dir: string }, T.TitleState];
   state_patch: [{ outputRoot: string; dir: string; patch: Partial<T.TitleState> }, T.TitleState];
@@ -136,6 +140,7 @@ export interface Events {
   "tracker://auto": T.AutoOutcome[];
   "update://available": { version: string };
   "update://progress": { downloaded: number; total?: number };
+  "library://move": T.MoveProgress;
 }
 
 export type Cmd = keyof Commands;

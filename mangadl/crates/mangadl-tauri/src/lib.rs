@@ -9,6 +9,8 @@ pub mod account_hub;
 pub mod auth;
 pub mod commands;
 pub mod commands_s1;
+// Перенос библиотеки при смене папки вывода — на всех платформах (чистая ФС).
+pub mod library_move;
 // Проверка входов на сайты (D65 п.4) — на всех платформах.
 pub mod logins;
 // Android: foreground-service на время скачки (S5 § 7).
@@ -276,6 +278,8 @@ macro_rules! handler {
             commands::library_list,
             commands::library_title,
             commands::library_delete_title,
+            library_move::library_move_plan,
+            library_move::library_move,
             commands::reader_pages,
             commands::state_get,
             commands::state_patch,

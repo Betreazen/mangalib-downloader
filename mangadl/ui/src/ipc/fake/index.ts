@@ -173,7 +173,8 @@ type Handlers = { [K in Cmd]?: (a: Args<K>) => Ret<K> | Promise<Ret<K>> };
 const handlers: Handlers = {
   app_bootstrap: () => ({ mode: "", devtools: true, desktop: true, sources: D.SOURCES }),
   default_output_dir: () => D.FAKE_ROOT,
-  pick_output_dir: () => D.FAKE_ROOT,
+  // e2e подменяет выбор папки через `__fakePick` (смена папки → перенос библиотеки).
+  pick_output_dir: () => (window as unknown as { __fakePick?: string }).__fakePick ?? D.FAKE_ROOT,
   set_output_root: () => null,
   disk_free: () => 412 * 1024 ** 3,
   tray_get: () => prefs.tray,
@@ -217,6 +218,31 @@ const handlers: Handlers = {
     };
   },
   // D65 п.3: папка уходит, состояние остаётся в аккаунте — тайтл в «Не на этом ПК».
+  // Перенос библиотеки: размер — из сида; e2e задаёт `__fakeMoveFail`, чтобы проверить ошибку.
+  library_move_plan: ({ from, to }) => {
+    const norm = (p: string) => p.replace(/[\\/]+$/, "").toLowerCase();
+    if (norm(from) === norm(to)) throw "Новая папка совпадает с текущей.";
+    if (norm(to).startsWith(`${norm(from)}\\library`)) throw `Нельзя перенести библиотеку внутрь неё самой (и наоборот): ${to}`;
+    const all = [...library.values()].flatMap(chaptersOf);
+    return { titles: library.size, files: all.reduce((n, c) => n + c.pages, 0), bytes: all.reduce((n, c) => n + c.bytes, 0), needs_copy: true, free_bytes: 412 * 1024 ** 3 };
+  },
+  library_move: async (args) => {
+    const plan = handlers.library_move_plan!(args) as T.MovePlan;
+    const steps = 5;
+    for (let i = 1; i <= steps; i++) {
+      await delay(250);
+      if (i === 3 && (window as unknown as { __fakeMoveFail?: string }).__fakeMoveFail)
+        throw (window as unknown as { __fakeMoveFail: string }).__fakeMoveFail;
+      emit("library://move", {
+        done_bytes: Math.round((plan.bytes * i) / steps),
+        total_bytes: plan.bytes,
+        done_files: Math.round((plan.files * i) / steps),
+        total_files: plan.files,
+        current: i < steps ? `Берсерк\\Том 1 Глава ${i}\\001.jpg` : "",
+      });
+    }
+    return { renamed: false, titles: plan.titles, files: plan.files, bytes: plan.bytes, skipped: 0, conflicts: [], kept: [], cleanup_errors: [] };
+  },
   library_delete_title: async ({ dir }) => {
     await delay(120);
     const t = mustTitle(dir);

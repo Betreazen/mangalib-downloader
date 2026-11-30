@@ -801,3 +801,59 @@ fn login_row_shape_matches_frontend() {
         assert_eq!(r.state, LoginState::NotNeeded, "{}", r.source_id);
     }
 }
+
+/// Перенос библиотеки: `library_move_plan { from, to }` → план для диалога,
+/// `library_move` → отчёт, событие `library://move` — прогресс (types.ts).
+#[test]
+fn library_move_shapes_match_frontend() {
+    use mangadl_core::library_move::{MoveProgress, MoveReport};
+    let tmp = tempfile::tempdir().unwrap();
+    let from = tmp.path().join("old");
+    let page = from.join("Library").join("Берсерк").join("Глава 1");
+    std::fs::create_dir_all(&page).unwrap();
+    std::fs::write(page.join("001.jpg"), b"abc").unwrap();
+    let to = tmp.path().join("new").display().to_string();
+    let from = from.display().to_string();
+    let plan = mangadl_tauri_lib::library_move::plan_data(&from, &to).expect("план");
+    let v = serde_json::to_value(&plan).unwrap();
+    assert_eq!(
+        keys(&v),
+        ["titles", "files", "bytes", "needs_copy", "free_bytes"]
+    );
+    assert_eq!(
+        (v["titles"].as_u64(), v["bytes"].as_u64()),
+        (Some(1), Some(3))
+    );
+    assert!(v["free_bytes"].as_u64().is_some());
+    // Внутрь самой себя — понятная ошибка, а не паника.
+    let nested = format!("{from}/Library");
+    assert!(mangadl_tauri_lib::library_move::plan_data(&from, &nested)
+        .unwrap_err()
+        .contains("внутрь"));
+
+    let v = serde_json::to_value(MoveProgress::default()).unwrap();
+    assert_eq!(
+        keys(&v),
+        [
+            "done_bytes",
+            "total_bytes",
+            "done_files",
+            "total_files",
+            "current"
+        ]
+    );
+    let v = serde_json::to_value(MoveReport::default()).unwrap();
+    assert_eq!(
+        keys(&v),
+        [
+            "renamed",
+            "titles",
+            "files",
+            "bytes",
+            "skipped",
+            "conflicts",
+            "kept",
+            "cleanup_errors"
+        ]
+    );
+}

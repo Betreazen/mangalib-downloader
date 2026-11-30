@@ -91,6 +91,10 @@ export function createDownloads(runner: Runner) {
     cancelCurrent() {
       return runner.cancel();
     },
+    /** Библиотека переехала: ожидающие задания пишут уже в новую папку. */
+    retarget(from: string, to: string) {
+      set((s) => ({ queue: s.queue.map((t) => (t.outputRoot === from ? { ...t, outputRoot: to } : t)) }));
+    },
     setPaused(paused: boolean) {
       set({ paused });
       // Идущее задание (несколько глав одним вызовом) — стоп после текущей главы.

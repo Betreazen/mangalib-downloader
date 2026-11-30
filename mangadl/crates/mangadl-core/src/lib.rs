@@ -15,6 +15,7 @@ pub mod error;
 pub mod http;
 pub mod inventory;
 pub mod library;
+pub mod library_move;
 pub mod login;
 pub mod package;
 pub mod reader;
