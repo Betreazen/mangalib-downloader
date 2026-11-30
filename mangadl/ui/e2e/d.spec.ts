@@ -43,7 +43,7 @@ test.describe("Моё", () => {
 test.describe("Поиск", () => {
   test("результаты, 18+ скрыто, «в Моём», переход в тайтл с «← Поиск»", async ({ page }) => {
     await page.goto("/?fake=default#/search?q=%D0%B1%D0%B5%D1%80%D1%81%D0%B5%D1%80%D0%BA");
-    await expect(page.getByText(/3 тайтла · 12 из 12 сайтов ответили/)).toBeVisible();
+    await expect(page.getByText(/3 тайтла · 11 из 11 сайтов ответили/)).toBeVisible();
     await expect(page.getByText(/18\+ скрыто/)).toBeVisible();
     await expect(page.getByText("Берсерк страсти")).toHaveCount(0);
     await page.getByRole("link", { name: /^Берсерк в Моём/ }).click();

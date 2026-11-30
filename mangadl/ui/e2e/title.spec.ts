@@ -113,7 +113,7 @@ test("D65: «Отмена» в диалоге удаления ничего не
   await page.getByRole("button", { name: "Удалить с этого ПК…" }).click();
   await page.getByRole("button", { name: "Отмена" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByRole("img", { name: /Этот ПК: главы 1–372/ })).toBeVisible();
+  await expect(page.getByRole("img", { name: /Этот ПК · скачано гл. 1–372/ })).toBeVisible();
 });
 
 test("D65: карточка источника показывает название с сайта; «Перекачать» ставит в очередь", async ({ page }) => {

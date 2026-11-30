@@ -79,6 +79,7 @@ describe("очередь загрузок", () => {
     const d = createDownloads({
       download: async (t, opts) => (seen.push(opts.skip_existing), report(t.title)),
       cancel: async () => null,
+      pause: async () => null,
       opts: () => ({ make_cbz_files: false, skip_existing: true }),
     });
     d.enqueue([{ ...task("A"), overwrite: true }, task("B")]);
