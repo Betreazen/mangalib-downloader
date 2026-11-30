@@ -24,13 +24,9 @@ pub const LOGIN_URLS: &[(&str, &str)] = &[
     ("inkstory", "https://inkstory.net/"),
     ("mangahub", "https://mangahub.ru/"),
     ("mangadex", "https://mangadex.org/"),
-    // readmanga.ru 301 → 1.readmanga.club, а тот на любой путь отвечает
-    // «NOT FOUND» (2026-11-30, и напрямую, и через VPN). Вход — SSO GroupLe
-    // (siteId=13 = ReadManga): форма открывается, см. docs/SITES.md.
-    (
-        "readmanga",
-        "https://3.grouple.co/internal/auth/login?siteId=13",
-    ),
+    // Главная `readmanga.ru/` уводит на `1.readmanga.club//` — NOT FOUND (D65);
+    // `/internal/auth` ведёт прямо на вход grouple и обратно на зеркало.
+    ("readmanga", "https://readmanga.ru/internal/auth"),
     ("mangabuff", "https://mangabuff.ru/"),
     ("mangapoisk", "https://mangapoisk.live/"),
     ("comx", "https://com-x.life/"),
@@ -41,9 +37,11 @@ pub const LOGIN_URLS: &[(&str, &str)] = &[
 /// `document.cookie`-скрипт не ловит (не `eyJ…`, часто на другом поддомене).
 /// Формат: (id источника, имя куки с токеном, подстрока домена куки). Значение
 /// куки сохраняем как Bearer — адаптеры этих сайтов уже шлют `Authorization`.
-/// Выяснено диагностикой окна логина (`window.cookies()`).
+/// Выяснено диагностикой окна логина (`window.cookies()`). ReManga с 2026-11
+/// держит токен в куке `auth:token` (фронт шлёт её как `Bearer`); старая кука
+/// `token` — не вход, с ней `users/current` отвечает 401.
 const COOKIE_TOKEN_SOURCES: &[(&str, &str, &str)] = &[
-    ("remanga", "token", "remanga.org"),
+    ("remanga", "auth:token", "remanga.org"),
     ("senkuro", "access_token", "senkuro"),
 ];
 
@@ -161,6 +159,7 @@ pub async fn open_login(app: tauri::AppHandle, source_id: String) -> Result<(), 
         .lock()
         .expect("mutex не отравлен")
         .retain(|s| s != &source_id);
+    *LAST_CAPTURE.lock().expect("mutex не отравлен") = None;
 
     // Одна активная вкладка: если окно уже есть — просто ведём его на новый сайт
     // (инъектированный скрипт перезапускается на каждой загрузке страницы).
@@ -183,9 +182,9 @@ pub async fn open_login(app: tauri::AppHandle, source_id: String) -> Result<(), 
         .on_document_title_changed(|w, title| {
             if let Some(tok) = title.strip_prefix(TITLE_TOKEN_PREFIX) {
                 tracing::info!("token via document.title: канал 2 сработал");
-                store_captured_token(w.app_handle(), tok);
                 // Не оставляем токен в заголовке окна.
-                let _ = w.set_title("Вход — токен пойман");
+                let _ = w.set_title("Вход — проверяю…");
+                store_captured_token(w.app_handle(), tok);
             } else if let Some(diag) = title.strip_prefix(TITLE_DIAG_PREFIX) {
                 // JWT в хранилищах не найден — сайт может держать токен в куке.
                 tracing::debug!(storage = %diag, "JS-хранилища окна логина (нет JWT)");
@@ -233,26 +232,77 @@ fn store_captured_token(app: &tauri::AppHandle, token: &str) {
         tracing::debug!("токен пойман, но источник неизвестен (окно логина не открывали) — игнор");
         return;
     }
-    // Дедуп: cookie-путь дёргается на каждое изменение хранилищ — не сохраняем и
-    // не шумим в лог, если тот же токен уже лежит.
-    if crate::account_hub::tokens()
-        .get(&source_id)
-        .map(String::as_str)
-        == Some(token)
+    // Дедуп: оба канала и cookie-путь присылают один и тот же токен много раз —
+    // проверяем каждую пару (сайт, токен) один раз за открытие окна.
+    let pair = (source_id.clone(), token.to_string());
     {
+        let mut last = LAST_CAPTURE.lock().expect("mutex не отравлен");
+        if last.as_ref() == Some(&pair) {
+            return;
+        }
+        *last = Some(pair);
+    }
+    let (app, token) = (app.clone(), token.to_string());
+    tauri::async_runtime::spawn(async move { finish_capture(&app, &source_id, &token).await });
+}
+
+/// Последняя пара (сайт, токен), отданная на проверку. Сброс — в `open_login`.
+static LAST_CAPTURE: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+/// Через сколько закрыть окно входа после «вход действует» (видно, что сохранилось).
+const CLOSE_DELAY: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Проверить пойманный токен, сохранить и закрыть окно (D65: окно MangaLib
+/// висело на «Авторизация» — токен давно сохранён, а окно об этом молчало).
+/// Протухший токен (старый JWT в localStorage, гостевая сессия) не сохраняем —
+/// ждём настоящего входа.
+async fn finish_capture(app: &tauri::AppHandle, source_id: &str, token: &str) {
+    use mangadl_core::login::{check_login, LoginState};
+    let state = check_login(source_id, Some(token)).await;
+    if state == LoginState::Expired {
+        tracing::info!(source = %source_id, "пойман недействующий токен — жду вход");
+        if let Some(w) = app.get_webview_window(LOGIN_LABEL) {
+            let _ = w.set_title(&format!("Вход: {source_id} — войдите на сайте"));
+        }
         return;
     }
-    if let Err(e) = crate::account_hub::save_token(&source_id, token) {
-        tracing::warn!(source = %source_id, error = %e, "не удалось сохранить токен");
-        return;
+    let stored = crate::account_hub::tokens().get(source_id).cloned();
+    if stored.as_deref() != Some(token) {
+        if let Err(e) = crate::account_hub::save_token(source_id, token) {
+            tracing::warn!(source = %source_id, error = %e, "не удалось сохранить токен");
+            return;
+        }
+        tracing::info!(source = %source_id, "🔑 токен пойман и сохранён");
     }
-    tracing::info!(source = %source_id, "🔑 токен пойман и сохранён в tokens.json");
     // OAuth-попап отработал — закрываем, чтобы не висел поверх окна логина.
     if let Some(p) = app.get_webview_window(LOGIN_POPUP_LABEL) {
         let _ = p.close();
     }
+    let valid = matches!(state, LoginState::Valid { .. });
+    crate::logins::apply(
+        app,
+        vec![crate::logins::LoginRow {
+            source_id: source_id.to_string(),
+            state,
+            checked_at: crate::logins::now_ms(),
+        }],
+    );
     // Основной UI (Settings) обновит список сохранённых токенов.
-    let _ = app.emit("token://captured", &source_id);
+    let _ = app.emit("token://captured", source_id);
+    let Some(w) = app.get_webview_window(LOGIN_LABEL) else {
+        return;
+    };
+    if !valid {
+        // Проверить не вышло (сеть) — сохранили, но решать пользователю.
+        let _ = w.set_title("Вход сохранён — окно можно закрыть");
+        return;
+    }
+    let _ = w.set_title("Вход сохранён — окно закроется");
+    tokio::time::sleep(CLOSE_DELAY).await;
+    // Пока ждали, окно могли увести на другой сайт — тогда не закрываем.
+    if *CURRENT_SOURCE.lock().expect("mutex не отравлен") == source_id {
+        let _ = w.close();
+    }
 }
 
 /// Регистрируемая метка домена (SLD, предпоследний лейбл): `3.readmanga.ru` →
@@ -312,7 +362,8 @@ fn handle_login_cookies(app: tauri::AppHandle) {
         // Известный cookie-токен сайт — берём именованную куку как Bearer.
         if let Some((_, cookie_name, domain_sub)) = named {
             if let Some(c) = cookies.iter().find(|c| {
-                c.name() == cookie_name
+                // Имя куки может прийти URL-кодированным (`auth%3Atoken`).
+                c.name().replace("%3A", ":") == cookie_name
                     && c.domain().map(|d| d.contains(domain_sub)).unwrap_or(false)
             }) {
                 store_captured_token(&app, &format!("Bearer {}", c.value()));
@@ -364,10 +415,14 @@ fn handle_login_cookies(app: tauri::AppHandle) {
         if jar.is_empty() {
             return; // куки ещё не появились — попробуем на следующем тике
         }
-        SESSION_CAPTURED
-            .lock()
-            .expect("mutex не отравлен")
-            .push(source_id.clone());
+        // Сайтам с проверкой входа (readmanga/comx) гостевой jar не нужен:
+        // захват повторяется, пока проверка не скажет «вход действует».
+        if !mangadl_core::login::needs_login(&source_id) {
+            SESSION_CAPTURED
+                .lock()
+                .expect("mutex не отравлен")
+                .push(source_id.clone());
+        }
         let header = jar
             .iter()
             .map(|(k, v)| format!("{k}={v}"))

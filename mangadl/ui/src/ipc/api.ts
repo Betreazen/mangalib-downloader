@@ -45,6 +45,10 @@ export interface Commands {
   clear_token: [{ sourceId: string }, null];
   login_sources: [void, string[]];
   open_login: [{ sourceId: string }, null];
+  /** Проверить входы сейчас (без sources — все сайты); ответ — весь кэш. */
+  login_check: [{ sources?: string[] }, T.LoginRow[]];
+  /** Последние результаты проверки без сети. */
+  login_states: [void, T.LoginRow[]];
   // devtools (QA-панель, только сборка с фичей devtools)
   dev_run_site_test: [{ sourceId: string; query: string; useToken: boolean; opts: { stop_after: string; preview: boolean } }, T.SiteTestReport];
   dev_record: [{ sourceId: string; query: string; useToken: boolean }, { report: T.SiteTestReport; saved: string[]; error: string | null }];
@@ -114,6 +118,7 @@ export interface Events {
   "download://progress": T.DownloadProgress;
   "tracker://done": T.TrackReport[];
   "token://captured": string;
+  "login://state": T.LoginRow[];
   "auth://done": T.AuthDone;
   "sync://done": T.SyncDone;
   /** Ник сменили на другом устройстве; auth_status.nick уже новый (S1-05). */

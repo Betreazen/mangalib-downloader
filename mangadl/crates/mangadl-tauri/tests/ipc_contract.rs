@@ -736,3 +736,50 @@ fn d60_uid_shapes_match_frontend() {
                "progress": {"chapter": "1-3", "page": 7, "updated_at": 5}, "updated_at": 5000})
     );
 }
+
+/// D65: строка `login_check`/`login_states`/`login://state` — плоская, как
+/// `LoginRow` во фронте (ui/src/ipc/types.ts).
+#[test]
+fn login_row_shape_matches_frontend() {
+    use mangadl_core::login::{LoginState, LOGIN_SITES};
+    use mangadl_tauri_lib::logins::{login_states, LoginRow};
+    use serde_json::json;
+    let row = |state| LoginRow {
+        source_id: "mangalib".into(),
+        state,
+        checked_at: 5,
+    };
+    assert_eq!(
+        serde_json::to_value(row(LoginState::Valid {
+            account: Some("neko".into())
+        }))
+        .unwrap(),
+        json!({"source_id": "mangalib", "state": "valid", "account": "neko", "checked_at": 5})
+    );
+    assert_eq!(
+        serde_json::to_value(row(LoginState::Unknown {
+            reason: "сеть".into()
+        }))
+        .unwrap(),
+        json!({"source_id": "mangalib", "state": "unknown", "reason": "сеть", "checked_at": 5})
+    );
+    for (st, tag) in [
+        (LoginState::Expired, "expired"),
+        (LoginState::Missing, "missing"),
+        (LoginState::NotNeeded, "not_needed"),
+    ] {
+        let v = serde_json::to_value(row(st)).unwrap();
+        assert_eq!(v["state"], tag);
+        let back: LoginRow = serde_json::from_value(v).unwrap();
+        assert_eq!(back.checked_at, 5);
+    }
+    // Строка на каждый сайт реестра; сайтам без входа — not_needed сразу.
+    let all = login_states();
+    assert_eq!(all.len(), mangadl_core::registry::source_meta().len());
+    for r in all
+        .iter()
+        .filter(|r| !LOGIN_SITES.contains(&r.source_id.as_str()))
+    {
+        assert_eq!(r.state, LoginState::NotNeeded, "{}", r.source_id);
+    }
+}

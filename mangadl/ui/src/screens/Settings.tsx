@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { getVersion } from "@tauri-apps/api/app";
 import clsx from "clsx";
 import { Dialog } from "radix-ui";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Link, useLocation, useRoute } from "wouter";
 import { queryClient } from "../app/runtime";
@@ -16,7 +16,7 @@ import { Switch } from "../components/Switch";
 import { TrayAutostart } from "../components/TrayAutostart";
 import { call, has, on } from "../ipc/api";
 import { useAuth, useAutoRule, useBootstrap, useDevices, useOutputRoot, usePatchSettings, useSettings } from "../ipc/queries";
-import type { AutoMode, DeviceView } from "../ipc/types";
+import type { AutoMode, DeviceView, LoginRow } from "../ipc/types";
 import { ago } from "../lib/format";
 import { device } from "../state/device";
 import { NICK_RE } from "./onboarding/Onboarding";
@@ -99,14 +99,26 @@ function Account() {
   const [nick, setNick] = useState("");
   const [unsynced, setUnsynced] = useState<number | null>(null);
 
+  // Тост — только на ручное «Синхронизировать сейчас»: фоновый синк (D16)
+  // шлёт sync://done сам, и тосты на каждое событие копились стопкой (D65).
+  const manualSync = useRef(false);
   useEffect(
     () =>
       on("sync://done", (d) => {
+        if (!manualSync.current) return;
+        manualSync.current = false;
         if (d.error) toast.error(d.error === "offline" ? "Нет связи с сервером — изменения подождут" : d.error);
         else toast(`Синхронизировано: получено ${d.pulled}, отправлено ${d.pushed}`);
       }),
     [],
   );
+  const syncNow = () => {
+    manualSync.current = true;
+    void call("sync_now").catch((e: unknown) => {
+      manualSync.current = false;
+      toast.error(String(e));
+    });
+  };
 
   const saveNick = async () => {
     if (!NICK_RE.test(nick)) return toast.error("3–24 символа: буквы, цифры и _");
@@ -147,7 +159,7 @@ function Account() {
           <div className="flex min-w-0 flex-1 flex-col">
             {editing ? (
               <span className="flex gap-2">
-                <input value={nick} onChange={(e) => setNick(e.target.value)} aria-label="Новый ник" autoFocus className="border-2 border-rule bg-bg-deep px-2 py-1 text-fg" />
+                <input value={nick} onChange={(e) => setNick(e.target.value)} aria-label="Новый ник" maxLength={24} autoFocus className="border-2 border-rule bg-bg-deep px-2 py-1 text-fg" />
                 <Button size="sm" variant="primary" onClick={() => void saveNick()}>
                   Сохранить
                 </Button>
@@ -175,7 +187,7 @@ function Account() {
 
       <Theme />
 
-      <Card title="Синхронизация" framed action={<Button onClick={() => void call("sync_now")}>Синхронизировать сейчас</Button>}>
+      <Card title="Синхронизация" framed action={<Button onClick={syncNow}>Синхронизировать сейчас</Button>}>
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col border-2 border-rule-soft p-3">
             <b className="font-display text-[22px] font-normal">{a?.last_sync ? ago(a.last_sync) : "ещё не было"}</b>
@@ -292,6 +304,9 @@ function Sites() {
   // Откуда эффективный токен (S1): личный / общий мастер-аккаунт админа / нет.
   const tokens = useQuery({ queryKey: ["tokens"], queryFn: () => call("token_sources") });
   const logins = useQuery({ queryKey: ["login-sources"], queryFn: () => call("login_sources") });
+  // Состояние входа по сайтам (D65): кэш устройства, обновляется событием.
+  const states = useQuery({ queryKey: ["login-states"], queryFn: () => call("login_states") });
+  const [checking, setChecking] = useState(false);
 
   useEffect(
     () =>
@@ -301,14 +316,30 @@ function Sites() {
       }),
     [boot.data],
   );
+  useEffect(() => on("login://state", (rows) => queryClient.setQueryData(["login-states"], (old: LoginRow[] | undefined) => mergeRows(old, rows))), []);
+  const checkNow = () => {
+    setChecking(true);
+    void call("login_check", {})
+      .then((rows) => queryClient.setQueryData(["login-states"], (old: LoginRow[] | undefined) => mergeRows(old, rows)))
+      .catch((e: unknown) => toast.error(String(e)))
+      .finally(() => setChecking(false));
+  };
+  // Первый запуск: ещё ни одной проверки — проверяем сразу, не ждём фоновую.
+  const neverChecked = states.data != null && states.data.every((r) => r.checked_at === 0);
+  useEffect(() => {
+    if (neverChecked) checkNow();
+  }, [neverChecked]);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["tokens"] });
   const sources = (boot.data?.sources ?? []).filter((s) => adult || !s.adult);
   const origin = new Map((tokens.data ?? []).map((t) => [t.source_id, t.origin]));
-  const have = new Set([...origin].filter(([, o]) => o === "personal").map(([id]) => id));
+  const state = new Map((states.data ?? []).map((r) => [r.source_id, r]));
   const master = new Set([...origin].filter(([, o]) => o === "master").map(([id]) => id));
   const canLogin = new Set(logins.data ?? []);
-  const needs = sources.filter((s) => have.has(s.id) || master.has(s.id) || canLogin.has(s.id));
+  // Сайтам без входа токен не нужен — они в общей строке, даже если токен лежит.
+  const needs = sources.filter((s) => state.get(s.id)?.state !== "not_needed");
   const free = sources.filter((s) => !needs.includes(s));
+  const have = new Set([...origin].filter(([id, o]) => o === "personal" && needs.some((s) => s.id === id)).map(([id]) => id));
+  const lastCheck = Math.max(0, ...(states.data ?? []).map((r) => r.checked_at));
 
   return (
     <>
@@ -317,37 +348,73 @@ function Sites() {
           <Switch checked={adult} onChange={(v) => patch.mutate({ adult: v })} label="Показывать 18+" hideLabel />
         </Row>
       </Card>
-      <Card title="Входы на сайты">
-        {needs.map((s) => (
-          <Row key={s.id} title={s.name} hint={have.has(s.id) ? "твой вход" : master.has(s.id) ? "работает через общий аккаунт администратора" : "без входа часть глав не качается"}>
-            <span className="flex items-center gap-2">
-              {have.has(s.id) ? <Chip tone="ok">личный</Chip> : master.has(s.id) ? <Chip tone="m">общий</Chip> : <Chip tone="lock">нужен вход</Chip>}
-              {have.has(s.id) ? (
-                <>
-                  {canLogin.has(s.id) && (
-                    <Button size="sm" onClick={() => void call("open_login", { sourceId: s.id })}>
-                      Войти заново
-                    </Button>
-                  )}
+      <Card
+        title="Входы на сайты"
+        action={
+          <span className="flex items-center gap-3 text-[12px] text-dim">
+            {lastCheck > 0 && <span>проверено {ago(lastCheck)}</span>}
+            <Button size="sm" disabled={checking} onClick={checkNow}>
+              {checking ? "Проверяю…" : "Проверить входы"}
+            </Button>
+          </span>
+        }
+      >
+        {needs.map((s) => {
+          const row = state.get(s.id);
+          const expired = row?.state === "expired";
+          const mine = have.has(s.id);
+          const hint = [
+            row?.state === "valid" && row.account ? `аккаунт ${row.account}` : null,
+            row?.state === "unknown" && row.checked_at > 0 ? row.reason : null,
+            mine ? "твой вход" : master.has(s.id) ? "общий аккаунт администратора" : "без входа часть глав не качается",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          return (
+            <Row key={s.id} title={s.name} hint={hint}>
+              <span className="flex flex-wrap items-center justify-end gap-2">
+                <LoginChip row={row} />
+                {mine ? <Chip>личный</Chip> : master.has(s.id) && <Chip tone="m">общий</Chip>}
+                {canLogin.has(s.id) && (
+                  <Button size="sm" variant={expired ? "primary" : "secondary"} onClick={() => void call("open_login", { sourceId: s.id })}>
+                    {expired ? "Войти заново" : mine ? "Перевойти" : master.has(s.id) ? "Войти своим" : "Войти"}
+                  </Button>
+                )}
+                {mine && (
                   <Button size="sm" onClick={() => void call("clear_token", { sourceId: s.id }).then(refresh)}>
                     Выйти
                   </Button>
-                </>
-              ) : (
-                canLogin.has(s.id) && (
-                  <Button size="sm" onClick={() => void call("open_login", { sourceId: s.id })}>
-                    {master.has(s.id) ? "Войти своим" : "Войти"}
-                  </Button>
-                )
-              )}
-            </span>
-          </Row>
-        ))}
+                )}
+              </span>
+            </Row>
+          );
+        })}
         {free.length > 0 && <p className="m-0 text-[13px] text-dim">{free.map((s) => s.name).join(", ")} — вход не нужен</p>}
         <ManualToken sources={sources.filter((s) => s.status !== "stub")} onSaved={refresh} />
       </Card>
     </>
   );
+}
+
+/** Свежие строки login_check/login://state поверх старых (по source_id). */
+function mergeRows(old: LoginRow[] | undefined, rows: LoginRow[]): LoginRow[] {
+  const fresh = new Map(rows.map((r) => [r.source_id, r]));
+  const kept = (old ?? []).filter((r) => !fresh.has(r.source_id));
+  return [...kept, ...rows];
+}
+
+/** Метка состояния входа (D65): действует / истёк / нет входа / не проверено. */
+function LoginChip({ row }: { row: LoginRow | undefined }) {
+  switch (row?.state) {
+    case "valid":
+      return <Chip tone="ok">вход действует</Chip>;
+    case "expired":
+      return <Chip tone="lock">вход истёк</Chip>;
+    case "missing":
+      return <Chip>нет входа</Chip>;
+    default:
+      return <Chip className="opacity-70">не проверено</Chip>;
+  }
 }
 
 /** Ручной ввод токена (v2: Settings.svelte «Ручной ввод токена»). */
