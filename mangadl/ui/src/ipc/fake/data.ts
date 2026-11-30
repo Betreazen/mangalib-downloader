@@ -100,6 +100,19 @@ export function recent(now: number): T.HistoryItem<T.RecentValue>[] {
   }));
 }
 
+/** Тайтлы аккаунта без папки на этом ПК (S1, D60): читал на телефоне. */
+interface NoDirSeed {
+  title: string;
+  adult?: boolean;
+  tracked: boolean;
+  progress: { chapter: string; page: number; agoMin: number } | null;
+  bookmarks: [string, number, string][];
+}
+export const noDir = (): NoDirSeed[] => [
+  { title: "Бродяга", tracked: true, progress: { chapter: "14-120", page: 4, agoMin: 60 * 30 }, bookmarks: [["14-118", 9, "дуэль"]] },
+  { title: "Ходячий замок", tracked: false, progress: null, bookmarks: [] },
+];
+
 /** uid тайтла фейка — стабильный по названию. */
 export const uidOf = (title: string) => `uid-${title}`;
 

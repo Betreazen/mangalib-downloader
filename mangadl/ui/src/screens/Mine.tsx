@@ -11,9 +11,9 @@ import { downloads, queryClient } from "../app/runtime";
 import { Bar } from "../components/Bar";
 import { Button } from "../components/Button";
 import { Cover } from "../components/Cover";
-import { call } from "../ipc/api";
-import { useAutoOutcomes, useDevices, useInventoryAll, useLibraryDetails, useOutputRoot, useSettings, useTracker } from "../ipc/queries";
-import type { DeviceView, InvEntry, LibraryTitle, LibraryTitleDetail, RestoreJob } from "../ipc/types";
+import { call, has } from "../ipc/api";
+import { useAutoOutcomes, useDevices, useInventoryAll, useLibraryDetails, useNoDirTitles, useOutputRoot, useSettings, useTracker } from "../ipc/queries";
+import type { DeviceView, InvEntry, LibraryTitle, LibraryTitleDetail, NoDirTitle, RestoreJob } from "../ipc/types";
 import { onDevice } from "../lib/remote";
 import { visible } from "../lib/adult";
 import { ago, plural } from "../lib/format";
@@ -27,6 +27,8 @@ interface Item {
   lib?: { title: LibraryTitle; detail: LibraryTitleDetail };
   /** На этом ПК глав нет, а на другом устройстве есть (S4). */
   remote?: { entry: InvEntry; device?: DeviceView };
+  /** Тайтл аккаунта без папки на этом ПК (S1, D60): прогресс и «отслеживаю» с других устройств. */
+  acct?: NoDirTitle;
   adult?: boolean | null;
 }
 
@@ -45,12 +47,13 @@ const total = (i: Item) => i.lib?.detail.chapters.length ?? 0;
 const isDone = (i: Item) => total(i) > 0 && readCount(i) >= total(i);
 const test: Record<Filter, (i: Item) => boolean> = {
   all: () => true,
-  reading: (i) => !!i.lib?.detail.state.progress && !isDone(i),
-  tracked: (i) => !!i.lib?.detail.state.tracked?.value,
+  reading: (i) => (!!i.lib?.detail.state.progress && !isDone(i)) || !!i.acct?.progress,
+  tracked: (i) => !!i.lib?.detail.state.tracked?.value || !!i.acct?.tracked,
   bookmarks: (i) => Object.keys(i.lib?.detail.state.bookmarks ?? {}).length > 0,
   done: isDone,
-  away: (i) => !!i.remote || (!!i.lib && total(i) === 0),
+  away: (i) => !i.lib || total(i) === 0,
 };
+const progressAt = (i: Item) => i.lib?.detail.state.progress?.updated_at ?? i.acct?.progress?.updated_at ?? 0;
 
 export function Mine() {
   const params = new URLSearchParams(useSearch());
@@ -60,13 +63,14 @@ export function Mine() {
   const [sort, setSort] = useState<"recent" | "name" | "progress">("recent");
   const lib = useLibraryDetails();
   const inv = useInventoryAll();
+  const nodir = useNoDirTitles();
   const devices = useDevices();
   const auto = useAutoOutcomes();
   const adult = useSettings().data?.adult ?? false;
 
   const local: Item[] = lib.items.map((x) => {
     const uid = x.detail.meta?.uid;
-    const e = x.detail.chapters.length === 0 && uid ? inv.data?.[uid]?.find((v) => !v.this_device && v.count > 0) : undefined;
+    const e = uid ? inv.data?.[uid]?.find((v) => !v.this_device && v.count > 0) : undefined;
     return {
       key: x.title.dir,
       title: x.title.title,
@@ -76,12 +80,22 @@ export function Mine() {
       remote: e && { entry: e, device: devices.data?.find((d) => d.id === e.device_id) },
     };
   });
-  // Тайтлы только с других устройств (нет папки на ПК): имя и обложка — из инвентаря S4.
+  // Тайтлы без папки на ПК: из аккаунта (titles_without_dir, S1) и из инвентаря
+  // других устройств (S4) — одна плитка на uid.
   const localUids = new Set(lib.items.map((x) => x.detail.meta?.uid).filter(Boolean));
-  const remote: Item[] = Object.entries(inv.data ?? {}).flatMap(([uid, list]) => {
-    const e = localUids.has(uid) ? undefined : list.find((v) => !v.this_device && v.count > 0 && v.title);
+  const elsewhere = (uid: string) => {
+    const e = inv.data?.[uid]?.find((v) => !v.this_device && v.count > 0);
+    return e && { entry: e, device: devices.data?.find((d) => d.id === e.device_id) };
+  };
+  const fromAccount: Item[] = (nodir.data ?? [])
+    .filter((a) => !localUids.has(a.uid))
+    .map((a) => ({ key: `remote:${a.uid}`, title: a.title, cover: a.cover_url, acct: a, adult: a.adult, remote: elsewhere(a.uid) }));
+  const known = new Set([...localUids, ...fromAccount.map((i) => i.acct!.uid)]);
+  const remote: Item[] = Object.entries(inv.data ?? {}).flatMap(([uid, list]): Item[] => {
+    const e = known.has(uid) ? undefined : list.find((v) => !v.this_device && v.count > 0 && v.title);
     return e ? [{ key: `remote:${uid}`, title: e.title!, cover: e.cover_url ?? "", remote: { entry: e, device: devices.data?.find((d) => d.id === e.device_id) } }] : [];
   });
+  remote.push(...fromAccount);
   const all = visible([...local, ...remote], adult);
   // +N новых глав из итогов автоскачки (tracker://auto).
   const badge = (i: Item) => (auto.data ?? []).find((o) => o.uid === i.lib?.detail.meta?.uid && o.action === "download")?.count ?? 0;
@@ -94,7 +108,7 @@ export function Mine() {
         ? a.title.localeCompare(b.title, "ru")
         : sort === "progress"
           ? readCount(b) / (total(b) || 1) - readCount(a) / (total(a) || 1)
-          : (b.lib?.detail.state.progress?.updated_at ?? 0) - (a.lib?.detail.state.progress?.updated_at ?? 0),
+          : progressAt(b) - progressAt(a),
     );
 
   const stats: [number, string][] = [
@@ -180,15 +194,26 @@ function Tile({ i, badge }: { i: Item; badge: number }) {
   const t = total(i);
   const r = readCount(i);
   const p = i.lib?.detail.state.progress;
-  const away = !!i.remote || t === 0;
-  const cap = i.remote
-    ? `${onDevice(i.remote.device)} ${i.remote.entry.label}`
+  const away = !i.lib || t === 0;
+  const ap = i.acct?.progress;
+  const there = i.remote && `${onDevice(i.remote.device)} ${i.remote.entry.label}`;
+  const cap = there && away
+    ? there
+    : ap
+      ? `читал: гл. ${ap.chapter.slice(ap.chapter.indexOf("-") + 1)}, стр. ${ap.page + 1}`
+      : i.acct
+        ? "в аккаунте · не скачано"
     : t === 0
       ? "не скачано · из v2"
       : isDone(i)
         ? "прочитано"
         : `${r} / ${t}${p ? ` · стр. ${p.page + 1}` : ""}`;
-  const href = i.lib ? `/title?dir=${encodeURIComponent(i.key)}` : `/search?q=${encodeURIComponent(i.title)}`;
+  const uid = i.acct?.uid ?? (i.key.startsWith("remote:") ? i.key.slice(7) : "");
+  const href = i.lib
+    ? `/title?dir=${encodeURIComponent(i.key)}`
+    : uid && has("state_by_uid")
+      ? `/title?uid=${encodeURIComponent(uid)}`
+      : `/search?q=${encodeURIComponent(i.title)}`;
   return (
     <li>
       <Link href={href} className="group flex flex-col gap-1.5 text-fg no-underline">
@@ -198,7 +223,8 @@ function Tile({ i, badge }: { i: Item; badge: number }) {
         </div>
         {!away && <Bar thin value={t ? r / t : 0} label={`Прочитано ${r} из ${t}`} className={isDone(i) ? "[&>i]:bg-ok" : undefined} />}
         <span className="text-[13px] leading-tight font-semibold">{i.title}</span>
-        <span className={clsx("num text-[11px]", isDone(i) ? "text-ok" : i.remote ? "text-link" : "text-dim")}>{cap}</span>
+        <span className={clsx("num text-[11px]", isDone(i) ? "text-ok" : away && (i.remote || i.acct) ? "text-link" : "text-dim")}>{cap}</span>
+        {there && !away && <span className="num text-[11px] text-link">{there}</span>}
       </Link>
     </li>
   );

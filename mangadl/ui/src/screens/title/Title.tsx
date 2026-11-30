@@ -41,7 +41,7 @@ export function useEnqueue(m: TitleModel) {
 
 export function Title() {
   const params = new URLSearchParams(useSearch());
-  const m = useTitleModel(params.get("dir"), params.get("norm"));
+  const m = useTitleModel(params.get("dir"), params.get("norm"), params.get("uid"));
   const from = params.get("from");
   const [more, setMore] = useState(params.get("more") === "1");
 
@@ -215,6 +215,7 @@ export function sourceName(id: string): string {
 
 function Reading({ m }: { m: TitleModel }) {
   const root = useOutputRoot();
+  if (m.account) return <NoDirReading m={m} />;
   if (!m.local || !m.dir) return null;
   const st = m.local.state;
   const p = st.progress;
@@ -238,6 +239,69 @@ function Reading({ m }: { m: TitleModel }) {
       )}
       <Switch checked={tracked} onChange={(v) => void setTracked(v)} label="Отслеживать новые главы" />
       {tracked && <AutodlSwitch m={m} />}
+    </div>
+  );
+}
+
+const chapterOf = (key: string) => key.slice(key.indexOf("-") + 1);
+
+/**
+ * Тайтл без папки на этом ПК (S1, D60): где остановился и закладки — с других
+ * устройств; читалки нет, пока главы не скачаны. «Отслеживать» — по uid.
+ */
+function NoDirReading({ m }: { m: TitleModel }) {
+  const a = m.account!;
+  const st = a.state;
+  const p = st.progress;
+  const marks = Object.entries(st.bookmarks);
+  const tracked = st.tracked?.value ?? false;
+  const setTracked = async (value: boolean) => {
+    try {
+      const state = await call("state_patch_uid", { uid: a.uid, patch: { tracked: { value, updated_at: Math.floor(Date.now() / 1000) } } });
+      queryClient.setQueryData(["uid-state", a.uid], { ...a, state });
+      void queryClient.invalidateQueries({ queryKey: ["library"] });
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+  const unmark = async (key: string) => {
+    try {
+      const state = await call("remove_bookmark_uid", { uid: a.uid, key });
+      queryClient.setQueryData(["uid-state", a.uid], { ...a, state });
+    } catch (e) {
+      toast.error(String(e));
+    }
+  };
+  return (
+    <div className="mt-1 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-6">
+        <span className="text-[15px] text-fg-2">
+          {p ? `Остановились: гл. ${chapterOf(p.chapter)}, стр. ${p.page + 1}` : "Ещё не читали"}
+          <span className="text-dim"> · на этом ПК глав нет — скачайте, чтобы читать</span>
+        </span>
+        <Switch checked={tracked} onChange={(v) => void setTracked(v)} label="Отслеживать новые главы" />
+        {tracked && <AutodlSwitch m={m} />}
+      </div>
+      {marks.length > 0 && (
+        <ul aria-label="Закладки" className="m-0 flex list-none flex-wrap gap-2 p-0">
+          {marks.slice(0, 6).map(([key, b]) => (
+            <li key={key} className="flex items-center">
+              <Chip>
+                гл. {chapterOf(b.chapter)}, стр. {b.page + 1}
+                {b.note && ` · ${b.note}`}
+              </Chip>
+              <button
+                type="button"
+                aria-label={`Удалить закладку: гл. ${chapterOf(b.chapter)}, стр. ${b.page + 1}`}
+                onClick={() => void unmark(key)}
+                className="cursor-pointer px-1.5 text-dim [@media(hover:hover)]:hover:text-fg"
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
