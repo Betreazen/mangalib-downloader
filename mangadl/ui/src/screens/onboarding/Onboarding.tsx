@@ -10,7 +10,7 @@ import { Avatar } from "../../components/Avatar";
 import { Button } from "../../components/Button";
 import { TrayAutostart } from "../../components/TrayAutostart";
 import { call, on } from "../../ipc/api";
-import { useAuth, useBootstrap, useOutputRoot, usePatchSettings, useSettings } from "../../ipc/queries";
+import { useAuth, useBootstrap, useOutputRoot, usePatchSettings, usePhone, useSettings } from "../../ipc/queries";
 import { loginError } from "../../lib/loginError";
 import { device } from "../../state/device";
 
@@ -369,6 +369,7 @@ function Setup() {
   const root = useOutputRoot();
   const theme = useSettings().data?.theme ?? "dark";
   const patch = usePatchSettings();
+  const phone = usePhone();
   const free = useQuery({ queryKey: ["disk-free", root], queryFn: () => call("disk_free", { path: root }), enabled: !!root, retry: false });
 
   const pick = async () => {
@@ -383,20 +384,26 @@ function Setup() {
   return (
     <>
       <h1 className="font-display m-0 text-[30px] font-normal mob:text-[24px]">Последние штрихи</h1>
+      {/* Телефон: папку не выбрать (нет пути ФС за SAF) — только где лежит и сколько места. */}
       <section className="flex flex-col gap-2">
-        <span className="eyebrow">Куда качать мангу на этом ПК</span>
-        <div className="flex gap-2.5">
-          <input
-            value={root}
-            onChange={(e) => device.setState({ outputRoot: e.target.value })}
-            aria-label="Папка для манги"
-            className="num min-w-0 flex-1 border-2 border-rule-soft bg-bg-deep px-3 py-2.5 text-[14px] text-fg"
-          />
-          <Button onClick={() => void pick()}>Выбрать…</Button>
-        </div>
+        <span className="eyebrow">{phone ? "Где хранится манга на этом телефоне" : "Куда качать мангу на этом ПК"}</span>
+        {phone ? (
+          <span className="num text-[13px] [overflow-wrap:anywhere] text-fg-2">{root}</span>
+        ) : (
+          <div className="flex gap-2.5">
+            <input
+              value={root}
+              onChange={(e) => device.setState({ outputRoot: e.target.value })}
+              aria-label="Папка для манги"
+              className="num min-w-0 flex-1 border-2 border-rule-soft bg-bg-deep px-3 py-2.5 text-[14px] text-fg"
+            />
+            <Button onClick={() => void pick()}>Выбрать…</Button>
+          </div>
+        )}
         <span className="text-[12px] text-dim">
           {free.data != null && `Свободно ${Math.round(free.data / 1024 ** 3)} ГБ · `}
-          {found(scan.data) ? "найдена библиотека v2 · " : ""}папка своя у каждого устройства
+          {found(scan.data) ? "найдена библиотека v2 · " : ""}
+          {phone ? "в памяти приложения" : "папка своя у каждого устройства"}
         </span>
       </section>
       <section className="flex flex-col gap-2" aria-labelledby="theme-h">

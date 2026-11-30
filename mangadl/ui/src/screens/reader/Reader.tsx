@@ -1,9 +1,10 @@
 // Читалка (UI-SPEC § 5, D27; макеты Reader/ReaderClean). Всегда тёмная.
 import clsx from "clsx";
-import { ArrowLeft, Bookmark, Maximize, Search } from "lucide-react";
+import { ArrowLeft, Bookmark, List, Maximize, Search, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { toast } from "sonner";
 import { useLocation, useSearch } from "wouter";
+import { usePhone } from "../../ipc/queries";
 import { byVolume, chapterName } from "../../lib/chapters";
 import { useReader, type ReaderModel, type Zoom } from "./useReader";
 
@@ -35,6 +36,9 @@ export function Reader() {
     setEnd(null);
   };
   const [help, setHelp] = useState(false);
+  // Телефон (mob:): список глав — по кнопке «Главы», поверх страницы; на ПК он всегда сбоку.
+  const [list, setList] = useState(false);
+  const phone = usePhone();
   const [scale, setScale] = useState(1);
   const zoom: Zoom = r.prefs.zoom ?? "height";
   const rtl = r.prefs.rtl;
@@ -110,7 +114,7 @@ export function Reader() {
   if (r.detail.isError) return <Fail text={String(r.detail.error)} onClose={close} />;
 
   return (
-    <div className="dark-reader fixed inset-0 flex flex-col bg-bg-reader text-[#e9eaf0]" onMouseMove={chrome.onMove} onWheel={onWheel}>
+    <div className="dark-reader fixed inset-0 flex flex-col bg-bg-reader text-[#e9eaf0] mob:pt-[var(--safe-t)]" onMouseMove={chrome.onMove} onWheel={onWheel}>
       <div className="h-[3px] bg-white/10" aria-hidden="true">
         <i className="block h-full bg-accent-2" style={{ width: `${r.list.length ? ((r.page + 1) / r.list.length) * 100 : 0}%` }} />
       </div>
@@ -122,23 +126,37 @@ export function Reader() {
       )}
 
       {!chrome.shown && r.list.length > 0 && (
-        <span className="num pointer-events-none absolute right-4 bottom-3 text-[12px] text-[#9096a8]">
+        <span className="num pointer-events-none absolute right-4 bottom-3 text-[12px] text-[#9096a8] mob:bottom-[calc(var(--safe-b)+12px)]">
           {r.scroll ? `гл. ${r.chapter?.number} · ${Math.round(((r.page + 1) / r.list.length) * 100)}%` : `${r.page + 1} / ${r.list.length}`}
         </span>
       )}
 
       {chrome.shown && (
         <>
-          <Top r={r} zoom={zoom} onClose={close} onHover={chrome.hold} setZoom={(z) => { setScale(1); r.setPrefs({ zoom: z }); }} />
+          <Top
+            r={r}
+            zoom={zoom}
+            onClose={close}
+            onHover={chrome.hold}
+            setZoom={(z) => {
+              setScale(1);
+              r.setPrefs({ zoom: z });
+            }}
+            list={list}
+            onList={() => {
+              chrome.hold(true);
+              setList((v) => !v);
+            }}
+          />
           {!r.scroll && <Bottom r={r} onHover={chrome.hold} />}
-          <Chapters r={r} onHover={chrome.hold} />
+          <Chapters r={r} onHover={chrome.hold} open={list} onClose={() => setList(false)} phone={phone} />
         </>
       )}
 
       {r.pages.isPending && <p className="absolute inset-0 m-auto h-fit w-fit text-[#9096a8]">Загружаю…</p>}
       {r.pages.isError && <Fail text={String(r.pages.error)} onClose={close} />}
       {r.pages.data && r.list.length === 0 && <p className="absolute inset-0 m-auto h-fit w-fit text-[#9096a8]">В главе нет страниц.</p>}
-      {showEnd && <EndCard r={r} onRead={toNext} onTitle={close} onStay={stay} onBack={() => setEnd(null)} />}
+      {showEnd && <EndCard r={r} phone={phone} onRead={toNext} onTitle={close} onStay={stay} onBack={() => setEnd(null)} />}
       {help && <Help onClose={() => setHelp(false)} />}
     </div>
   );
@@ -220,8 +238,9 @@ function PageView({ r, zoom, scale, rtl, chrome, onNext, onPrev, onToggle }: { r
   return (
     <div
       // Определённая высота (absolute) — иначе «по высоте» не вписывает страницу;
-      // при видимых панелях страница стоит между ними, а не под ними.
-      className={clsx("absolute inset-x-0 top-[3px] bottom-0 flex cursor-pointer items-center justify-center overflow-auto [touch-action:manipulation]", chrome && "pt-[56px] pr-[300px] pb-[104px]")}
+      // при видимых панелях страница стоит между ними, а не под ними. Телефон:
+      // панели поверх страницы — на 360 px между ними страницы бы не осталось.
+      className={clsx("absolute inset-x-0 top-[3px] bottom-0 flex cursor-pointer items-center justify-center overflow-auto [touch-action:manipulation]", chrome && "pt-[56px] pr-[300px] pb-[104px] mob:p-0")}
       onClick={onClick}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
@@ -303,67 +322,85 @@ function ScrollView({ r, scale, onToggle, onEnd, onBottom }: { r: ReaderModel; s
   );
 }
 
-const ib = "flex h-9 min-w-9 cursor-pointer items-center justify-center border-2 border-transparent px-1.5 text-[#c5c8d4] [@media(hover:hover)]:hover:border-[#2c303d] aria-pressed:border-[#e9eaf0] aria-pressed:text-[#e9eaf0]";
+const ib = "flex h-9 min-w-9 cursor-pointer items-center justify-center border-2 border-transparent px-1.5 text-[#c5c8d4] [@media(hover:hover)]:hover:border-[#2c303d] aria-pressed:border-[#e9eaf0] aria-pressed:text-[#e9eaf0] mob:h-10";
 
-function Top({ r, zoom, setZoom, onClose, onHover }: { r: ReaderModel; zoom: Zoom; setZoom: (z: Zoom) => void; onClose: () => void; onHover: (o: boolean) => void }) {
+const ZOOM_LABEL: Record<Zoom, [string, string]> = { height: ["по высоте", "высота"], width: ["по ширине", "ширина"], "1:1": ["1:1", "1:1"] };
+
+interface TopProps {
+  r: ReaderModel;
+  zoom: Zoom;
+  setZoom: (z: Zoom) => void;
+  onClose: () => void;
+  onHover: (o: boolean) => void;
+  list: boolean;
+  onList: () => void;
+}
+
+function Top({ r, zoom, setZoom, onClose, onHover, list, onList }: TopProps) {
   const c = r.chapter;
   return (
+    // Телефон: две строки — «назад, название, счётчик» и под ними действия;
+    // лупы (Shift) и полного экрана (F) там нет, зато есть кнопка «Главы».
     <header
       onMouseEnter={() => onHover(true)}
       onMouseLeave={() => onHover(false)}
-      className="absolute top-[3px] right-0 left-0 z-20 flex items-center gap-4 border-b-2 border-[#e9eaf0] bg-[#0a0b0f]/95 px-4 py-2"
+      className="absolute top-[3px] right-0 left-0 z-20 flex items-center gap-4 border-b-2 border-[#e9eaf0] bg-[#0a0b0f]/95 px-4 py-2 mob:top-[calc(var(--safe-t)+3px)] mob:flex-wrap mob:gap-x-2 mob:gap-y-1.5 mob:px-3"
     >
       <button type="button" aria-label="Назад к тайтлу" className={ib} onClick={onClose}>
         <ArrowLeft size={18} aria-hidden="true" />
       </button>
       <div className="min-w-0 flex-1">
-        <div className="font-display truncate text-[17px]">{r.title}</div>
+        <div className="font-display truncate text-[17px] mob:text-[15px]">{r.title}</div>
         <div className="num truncate text-[12px] text-[#9096a8]">{c ? [c.volume && `том ${c.volume}`, `гл. ${c.number}`].filter(Boolean).join(" · ") : ""}</div>
       </div>
-      <span className="num text-[13px]">
-        {r.list.length ? `${r.page + 1} / ${r.list.length}` : ""}
-      </span>
-      {!r.scroll && (
-        <div role="radiogroup" aria-label="Масштаб" className="flex border-2 border-[#2c303d]">
-          {(["height", "width", "1:1"] as const).map((z) => (
-            <button
-              key={z}
-              type="button"
-              role="radio"
-              aria-checked={zoom === z}
-              onClick={() => setZoom(z)}
-              className={clsx("cursor-pointer px-2.5 py-1 text-[12px]", zoom === z ? "bg-[#e9eaf0] text-[#0a0b0f]" : "text-[#c5c8d4]")}
-            >
-              {z === "height" ? "по высоте" : z === "width" ? "по ширине" : "1:1"}
-            </button>
-          ))}
-        </div>
-      )}
-      <span className={ib} title="Лупа — зажмите Shift над страницей" aria-hidden="true">
-        <Search size={18} />
-      </span>
-      <button type="button" aria-label="RTL — справа налево" aria-pressed={r.prefs.rtl} className={ib} onClick={() => r.setPrefs({ rtl: !r.prefs.rtl })}>
-        <span className="num text-[11px]">RTL</span>
-      </button>
-      <button
-        type="button"
-        aria-label={r.scroll ? "Режим: по страницам" : "Режим: вертикальная лента"}
-        className={ib}
-        onClick={() => r.setPrefs({ mode: r.scroll ? "pages" : "scroll" })}
-      >
-        <span className="num text-[11px]">{r.scroll ? "↕" : "▤"}</span>
-      </button>
-      <button type="button" aria-label="Закладка" aria-pressed={r.bookmarked} className={ib} onClick={() => void r.toggleBookmark()}>
-        <Bookmark size={18} aria-hidden="true" fill={r.bookmarked ? "currentColor" : "none"} />
-      </button>
-      <button
-        type="button"
-        aria-label="Полный экран (F)"
-        className={ib}
-        onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())}
-      >
-        <Maximize size={18} aria-hidden="true" />
-      </button>
+      <span className="num text-[13px] whitespace-nowrap">{r.list.length ? `${r.page + 1} / ${r.list.length}` : ""}</span>
+      <div className="contents mob:flex mob:basis-full mob:items-center mob:justify-end mob:gap-1">
+        {!r.scroll && (
+          <div role="radiogroup" aria-label="Масштаб" className="flex border-2 border-[#2c303d] mob:mr-auto">
+            {(["height", "width", "1:1"] as const).map((z) => (
+              <button
+                key={z}
+                type="button"
+                role="radio"
+                aria-checked={zoom === z}
+                onClick={() => setZoom(z)}
+                className={clsx("cursor-pointer px-2.5 py-1 text-[12px] mob:min-h-9 mob:px-2", zoom === z ? "bg-[#e9eaf0] text-[#0a0b0f]" : "text-[#c5c8d4]")}
+              >
+                <span className="mob:hidden">{ZOOM_LABEL[z][0]}</span>
+                <span className="hidden mob:inline">{ZOOM_LABEL[z][1]}</span>
+              </button>
+            ))}
+          </div>
+        )}
+        <span className={clsx(ib, "mob:hidden")} title="Лупа — зажмите Shift над страницей" aria-hidden="true">
+          <Search size={18} />
+        </span>
+        <button type="button" aria-label="RTL — справа налево" aria-pressed={r.prefs.rtl} className={ib} onClick={() => r.setPrefs({ rtl: !r.prefs.rtl })}>
+          <span className="num text-[11px]">RTL</span>
+        </button>
+        <button
+          type="button"
+          aria-label={r.scroll ? "Режим: по страницам" : "Режим: вертикальная лента"}
+          className={ib}
+          onClick={() => r.setPrefs({ mode: r.scroll ? "pages" : "scroll" })}
+        >
+          <span className="num text-[11px]">{r.scroll ? "↕" : "▤"}</span>
+        </button>
+        <button type="button" aria-label="Закладка" aria-pressed={r.bookmarked} className={ib} onClick={() => void r.toggleBookmark()}>
+          <Bookmark size={18} aria-hidden="true" fill={r.bookmarked ? "currentColor" : "none"} />
+        </button>
+        <button type="button" aria-label="Главы" aria-pressed={list} className={clsx(ib, "hidden mob:flex")} onClick={onList}>
+          <List size={18} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-label="Полный экран (F)"
+          className={clsx(ib, "mob:hidden")}
+          onClick={() => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen())}
+        >
+          <Maximize size={18} aria-hidden="true" />
+        </button>
+      </div>
     </header>
   );
 }
@@ -371,11 +408,12 @@ function Top({ r, zoom, setZoom, onClose, onHover }: { r: ReaderModel; zoom: Zoo
 function Bottom({ r, onHover }: { r: ReaderModel; onHover: (o: boolean) => void }) {
   const prev = r.chapters[r.idx - 1];
   const next = r.chapters[r.idx + 1];
+  const chBtn = "num cursor-pointer text-[12px] text-[#c5c8d4] disabled:opacity-40 mob:min-h-11 mob:px-1";
   return (
     <footer
       onMouseEnter={() => onHover(true)}
       onMouseLeave={() => onHover(false)}
-      className="absolute right-[300px] bottom-0 left-0 z-20 flex flex-col gap-2 border-t-2 border-[#e9eaf0] bg-[#0a0b0f]/95 px-4 py-2.5"
+      className="absolute right-[300px] bottom-0 left-0 z-20 flex flex-col gap-2 border-t-2 border-[#e9eaf0] bg-[#0a0b0f]/95 px-4 py-2.5 mob:right-0 mob:gap-1 mob:px-3 mob:pb-[calc(var(--safe-b)+4px)]"
     >
       <div className="flex gap-1.5 overflow-x-auto pb-1" aria-label="Страницы главы">
         {r.list.map((src, i) => (
@@ -392,13 +430,13 @@ function Bottom({ r, onHover }: { r: ReaderModel; onHover: (o: boolean) => void 
         ))}
       </div>
       <div className="flex items-center gap-3">
-        <button type="button" disabled={!prev} onClick={() => r.goChapter(r.idx - 1)} className="num cursor-pointer text-[12px] text-[#c5c8d4] disabled:opacity-40">
+        <button type="button" disabled={!prev} onClick={() => r.goChapter(r.idx - 1)} className={chBtn}>
           [ {prev ? `гл. ${prev.number}` : "—"}
         </button>
         <span className="h-1.5 flex-1 bg-white/15">
           <i className="block h-full bg-accent-2" style={{ width: `${r.list.length ? ((r.page + 1) / r.list.length) * 100 : 0}%` }} />
         </span>
-        <button type="button" disabled={!next} onClick={() => r.goChapter(r.idx + 1)} className="num cursor-pointer text-[12px] text-[#c5c8d4] disabled:opacity-40">
+        <button type="button" disabled={!next} onClick={() => r.goChapter(r.idx + 1)} className={chBtn}>
           {next ? `гл. ${next.number}` : "—"} ]
         </button>
       </div>
@@ -406,18 +444,37 @@ function Bottom({ r, onHover }: { r: ReaderModel; onHover: (o: boolean) => void 
   );
 }
 
-function Chapters({ r, onHover }: { r: ReaderModel; onHover: (o: boolean) => void }) {
+interface ChaptersProps {
+  r: ReaderModel;
+  onHover: (o: boolean) => void;
+  /** Телефон: список открыт кнопкой «Главы» (на ПК виден всегда вместе с панелями). */
+  open: boolean;
+  onClose: () => void;
+  phone: boolean;
+}
+
+function Chapters({ r, onHover, open, onClose, phone }: ChaptersProps) {
   const groups = byVolume(r.chapters.map((c) => ({ ...c, chapter_id: c.dir, name: "", team: "", branch_id: null })).reverse());
   return (
     <aside
       aria-label="Главы"
       onMouseEnter={() => onHover(true)}
       onMouseLeave={() => onHover(false)}
-      className="absolute top-[56px] right-0 bottom-0 z-20 flex w-[300px] flex-col border-l-2 border-[#e9eaf0] bg-[#0a0b0f]/95"
+      className={clsx(
+        "absolute top-[56px] right-0 bottom-0 z-20 flex w-[300px] flex-col border-l-2 border-[#e9eaf0] bg-[#0a0b0f]/95",
+        // Телефон: на весь экран поверх шапки, с отступами под статус-бар и жесты.
+        "mob:top-0 mob:z-30 mob:w-full mob:border-l-0 mob:bg-[#0a0b0f] mob:pt-[var(--safe-t)] mob:pb-[var(--safe-b)]",
+        !open && "mob:hidden",
+      )}
     >
-      <div className="flex items-baseline justify-between px-4 py-3">
+      <div className="flex items-baseline justify-between px-4 py-3 mob:items-center mob:py-1.5 mob:pr-2">
         <span className="font-display text-[17px]">Главы</span>
-        <span className="num text-[11px] text-[#9096a8]">{r.chapters.length} на ПК</span>
+        <span className="num text-[11px] text-[#9096a8] mob:mr-auto mob:ml-3">
+          {r.chapters.length} на {phone ? "телефоне" : "ПК"}
+        </span>
+        <button type="button" aria-label="Закрыть список глав" className={clsx(ib, "hidden mob:flex mob:h-11 mob:min-w-11")} onClick={onClose}>
+          <X size={18} aria-hidden="true" />
+        </button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {groups.map((g) => (
@@ -432,8 +489,14 @@ function Chapters({ r, onHover }: { r: ReaderModel; onHover: (o: boolean) => voi
                   key={c.chapter_id}
                   type="button"
                   aria-current={cur || undefined}
-                  onClick={() => r.goChapter(i)}
-                  className={clsx("grid w-full cursor-pointer grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-2 border-l-2 px-4 py-1.5 text-left text-[13px]", cur ? "border-accent-2 bg-accent text-[#0a0b0f] [&_span]:text-[#0a0b0f]" : "border-transparent")}
+                  onClick={() => {
+                    r.goChapter(i);
+                    onClose();
+                  }}
+                  className={clsx(
+                    "grid w-full cursor-pointer grid-cols-[64px_minmax(0,1fr)_auto] items-center gap-2 border-l-2 px-4 py-1.5 text-left text-[13px] mob:min-h-11",
+                    cur ? "border-accent-2 bg-accent text-[#0a0b0f] [&_span]:text-[#0a0b0f]" : "border-transparent",
+                  )}
                 >
                   <span className="num">гл. {c.number}</span>
                   <span className="truncate text-[#c5c8d4]">{chapterName(rc.dir)}</span>
@@ -444,36 +507,46 @@ function Chapters({ r, onHover }: { r: ReaderModel; onHover: (o: boolean) => voi
           </div>
         ))}
       </div>
-      <div className="border-t-2 border-[#2c303d] px-4 py-2 text-[11px] text-[#9096a8]">
-        <span className="num">← →</span> страницы · <span className="num">[ ]</span> главы · <span className="num">F</span> экран · <span className="num">?</span> все клавиши
-      </div>
+      {!phone && (
+        <div className="border-t-2 border-[#2c303d] px-4 py-2 text-[11px] text-[#9096a8] mob:hidden">
+          <span className="num">← →</span> страницы · <span className="num">[ ]</span> главы · <span className="num">F</span> экран · <span className="num">?</span> все клавиши
+        </div>
+      )}
     </aside>
   );
 }
 
+interface EndCardProps {
+  r: ReaderModel;
+  phone: boolean;
+  onRead: () => void;
+  onTitle: () => void;
+  onStay: () => void;
+  onBack: () => void;
+}
 
-function EndCard({ r, onRead, onTitle, onStay, onBack }: { r: ReaderModel; onRead: () => void; onTitle: () => void; onStay: () => void; onBack: () => void }) {
+function EndCard({ r, phone, onRead, onTitle, onStay, onBack }: EndCardProps) {
   const next = r.chapters[r.idx + 1];
   return (
     // Колесо вверх над карточкой — «скролл назад»: закрыть (ленту она перекрывает).
     <div role="dialog" aria-label="Конец главы" className="absolute inset-0 z-40 flex items-center justify-center bg-black/60" onClick={onStay} onWheel={(e) => e.deltaY < 0 && onBack()}>
-      <div className="flex w-[420px] flex-col gap-4 border-2 border-[#e9eaf0] bg-[#171922] p-6 shadow-[6px_6px_0_var(--accent-2)]" onClick={(e) => e.stopPropagation()}>
+      <div className="flex w-[420px] flex-col gap-4 border-2 border-[#e9eaf0] bg-[#171922] p-6 shadow-[6px_6px_0_var(--accent-2)] mob:w-[calc(100%-32px)] mob:p-5" onClick={(e) => e.stopPropagation()}>
         <span className="eyebrow">Конец главы</span>
         {next ? (
           <>
-            <b className="font-display text-[24px] font-normal">Дальше: гл. {next.number}</b>
-            <span className="num text-[13px] text-[#c5c8d4]">скачана · {next.pages} страниц · откроется через 3 с, Esc — остаться</span>
+            <b className="font-display text-[24px] font-normal mob:text-[20px]">Дальше: гл. {next.number}</b>
+            <span className="num text-[13px] text-[#c5c8d4]">скачана · {next.pages} страниц · откроется через 3 с, {phone ? "тап мимо карточки" : "Esc"} — остаться</span>
           </>
         ) : (
-          <b className="font-display text-[22px] font-normal">Это последняя скачанная глава</b>
+          <b className="font-display text-[22px] font-normal mob:text-[19px]">Это последняя скачанная глава</b>
         )}
-        <div className="flex gap-2.5">
+        <div className="flex flex-wrap gap-2.5">
           {next && (
-            <button type="button" onClick={onRead} className="font-display cursor-pointer border-2 border-[#e9eaf0] bg-accent px-5 py-2.5 text-[#0a0b0f]">
+            <button type="button" onClick={onRead} className="font-display cursor-pointer border-2 border-[#e9eaf0] bg-accent px-5 py-2.5 text-[#0a0b0f] mob:min-h-11">
               Читать
             </button>
           )}
-          <button type="button" onClick={onTitle} className="cursor-pointer border-2 border-[#2c303d] px-5 py-2.5 font-semibold">
+          <button type="button" onClick={onTitle} className="cursor-pointer border-2 border-[#2c303d] px-5 py-2.5 font-semibold mob:min-h-11">
             К тайтлу
           </button>
         </div>

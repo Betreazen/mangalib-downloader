@@ -2,18 +2,21 @@
 // розовым оттиском, очередь с перетаскиванием (D18: в памяти), «Готово за
 // сессию» итогами чипами. «Пауза» — после текущей главы (Q-S2-7).
 import { GripVertical, X } from "lucide-react";
-import { Reorder } from "motion/react";
+import { Reorder, useDragControls } from "motion/react";
 import { Dialog } from "radix-ui";
 import { Bar } from "../components/Bar";
 import { Button } from "../components/Button";
 import { Chip } from "../components/Chip";
 import { Cover } from "../components/Cover";
-import { useBootstrap } from "../ipc/queries";
+import { useBootstrap, usePhone } from "../ipc/queries";
 import type { DownloadReport } from "../ipc/types";
 import { range } from "../lib/format";
 import { useDownloadsState, type Job, type Task } from "../state/downloads";
 import { useUi } from "../state/ui";
 import { downloads } from "./runtime";
+
+/** Кнопки панели на телефоне: тач-цель 44 px без ПК-полей. */
+const TAP = "mob:min-h-11 mob:px-3.5 mob:text-[13px]";
 
 const nums = (t: Task) => t.chapters.map((c) => Number(c.number)).filter(Number.isFinite);
 const chaptersLabel = (t: Task) => {
@@ -26,19 +29,22 @@ export function DownloadsSheet() {
   const set = useUi((s) => s.set);
   const { job, queue, history, paused } = useDownloadsState(downloads, (s) => s);
   const boot = useBootstrap();
+  const phone = usePhone();
   const site = (id: string) => boot.data?.sources.find((s) => s.id === id)?.name ?? id;
 
   return (
     <Dialog.Root open={open} onOpenChange={(downloads) => set({ downloads })}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/75" />
-        <Dialog.Content className="fixed top-0 right-0 z-50 flex h-full w-[460px] max-w-full flex-col gap-6 overflow-y-auto border-l-2 border-rule bg-bg p-6 shadow-[-8px_0_0_var(--accent)]">
-          <div className="-mx-6 -mt-6 flex items-center gap-3 border-b-2 border-rule px-6 py-4">
-            <Dialog.Title className="font-display m-0 mr-auto text-[28px] font-normal">Загрузки</Dialog.Title>
-            <Button size="sm" aria-pressed={paused} onClick={() => downloads.setPaused(!paused)} title="Текущая глава докачается, следующая не начнётся">
+        {/* Телефон: на весь экран без левой рамки и оттиска (на 360 px они давали
+            белую полосу только слева), поля симметричные, с учётом статус-бара и жестов. */}
+        <Dialog.Content className="fixed top-0 right-0 z-50 flex h-full w-[460px] max-w-full flex-col gap-6 overflow-y-auto border-l-2 border-rule bg-bg p-6 shadow-[-8px_0_0_var(--accent)] mob:w-full mob:gap-4 mob:border-l-0 mob:px-4 mob:pt-0 mob:pb-[calc(var(--safe-b)+16px)] mob:shadow-none">
+          <div className="-mx-6 -mt-6 flex items-center gap-3 border-b-2 border-rule px-6 py-4 mob:sticky mob:top-0 mob:z-10 mob:-mx-4 mob:mt-0 mob:gap-2 mob:bg-bg mob:px-4 mob:pt-[calc(var(--safe-t)+8px)] mob:pb-2">
+            <Dialog.Title className="font-display m-0 mr-auto text-[28px] font-normal mob:text-[22px]">Загрузки</Dialog.Title>
+            <Button size="sm" className={TAP} aria-pressed={paused} onClick={() => downloads.setPaused(!paused)} title="Текущая глава докачается, следующая не начнётся">
               {paused ? "Продолжить" : "Пауза"}
             </Button>
-            <Dialog.Close aria-label="Закрыть" className="cursor-pointer border-2 border-rule-soft p-1.5">
+            <Dialog.Close aria-label="Закрыть" className="flex cursor-pointer items-center justify-center border-2 border-rule-soft p-1.5 mob:h-11 mob:w-11">
               <X size={18} aria-hidden="true" />
             </Dialog.Close>
           </div>
@@ -48,27 +54,15 @@ export function DownloadsSheet() {
 
           {queue.length > 0 && (
             <section className="flex flex-col gap-2" aria-labelledby="q-h">
-              <div className="flex items-baseline justify-between">
+              <div className="flex items-baseline justify-between gap-3">
                 <h3 id="q-h" className="eyebrow m-0">
                   Очередь · {queue.length}
                 </h3>
-                <span className="text-[11px] text-dim">перетащи, чтобы поменять порядок</span>
+                <span className="text-right text-[11px] text-dim">{phone ? "тяни за ⋮⋮, чтобы поменять порядок" : "перетащи, чтобы поменять порядок"}</span>
               </div>
               <Reorder.Group axis="y" values={queue} onReorder={(q: Task[]) => downloads.reorder(q)} className="m-0 flex list-none flex-col gap-1.5 p-0">
                 {queue.map((t) => (
-                  <Reorder.Item key={t.id} value={t} className="flex cursor-grab items-center gap-2.5 border-b border-rule-soft bg-bg py-2 active:cursor-grabbing">
-                    <GripVertical size={16} aria-hidden="true" className="shrink-0 text-dim" />
-                    <Cover title={t.title} src={t.cover} label={0} thin className="w-8" />
-                    <span className="flex min-w-0 flex-1 flex-col">
-                      <b className="truncate text-[14px]">{t.title}</b>
-                      <span className="num text-[11px] text-dim">
-                        {t.origin?.startsWith("с ") ? <span className="text-link">{t.origin}</span> : site(t.sourceId)} · {chaptersLabel(t)}
-                      </span>
-                    </span>
-                    <button type="button" aria-label={`Убрать «${t.title}» из очереди`} className="cursor-pointer p-1 text-dim" onClick={() => downloads.remove(t.id)}>
-                      <X size={16} aria-hidden="true" />
-                    </button>
-                  </Reorder.Item>
+                  <QueueItem key={t.id} t={t} site={site} phone={phone} />
                 ))}
               </Reorder.Group>
             </section>
@@ -81,7 +75,7 @@ export function DownloadsSheet() {
               </h3>
               <ul className="m-0 flex list-none flex-col p-0">
                 {history.map((j) => (
-                  <Done key={j.id} j={j} sep={boot.data?.desktop === false ? "/" : "\\"} />
+                  <Done key={j.id} j={j} sep={phone ? "/" : "\\"} />
                 ))}
               </ul>
             </section>
@@ -95,26 +89,49 @@ export function DownloadsSheet() {
   );
 }
 
+/** Строка очереди. Телефон: тащить только за ручку — иначе палец, листающий
+ * панель, хватал строку и менял порядок вместо прокрутки. */
+function QueueItem({ t, site, phone }: { t: Task; site: (id: string) => string; phone: boolean }) {
+  const drag = useDragControls();
+  return (
+    <Reorder.Item value={t} dragListener={!phone} dragControls={drag} className="flex cursor-grab items-center gap-2.5 border-b border-rule-soft bg-bg py-2 active:cursor-grabbing mob:gap-2 mob:py-1">
+      <span aria-hidden="true" onPointerDown={(e) => drag.start(e)} className="flex shrink-0 items-center justify-center text-dim [touch-action:none] mob:h-11 mob:w-7">
+        <GripVertical size={16} />
+      </span>
+      <Cover title={t.title} src={t.cover} label={0} thin className="w-8" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <b className="truncate text-[14px]">{t.title}</b>
+        <span className="num truncate text-[11px] text-dim">
+          {t.origin?.startsWith("с ") ? <span className="text-link">{t.origin}</span> : site(t.sourceId)} · {chaptersLabel(t)}
+        </span>
+      </span>
+      <button type="button" aria-label={`Убрать «${t.title}» из очереди`} className="flex shrink-0 cursor-pointer items-center justify-center p-1 text-dim mob:h-11 mob:w-11" onClick={() => downloads.remove(t.id)}>
+        <X size={16} aria-hidden="true" />
+      </button>
+    </Reorder.Item>
+  );
+}
+
 function Current({ job, site, paused }: { job: Job | null; site: (id: string) => string; paused: boolean }) {
   if (!job) return paused ? <p className="m-0 text-warn">Пауза: очередь ждёт.</p> : null;
   const p = job.progress;
   const ch = p ? job.chapters[Math.min(p.chapters_done, job.chapters.length - 1)]?.number : undefined;
   return (
-    <section className="flex flex-col gap-3 border-2 border-rule bg-panel p-4 shadow-[6px_6px_0_var(--accent-2)]" aria-labelledby="now-h">
+    <section className="flex flex-col gap-3 border-2 border-rule bg-panel p-4 shadow-[6px_6px_0_var(--accent-2)] mob:p-3 mob:shadow-[4px_4px_0_var(--accent-2)]" aria-labelledby="now-h">
       <span id="now-h" className="eyebrow">
         Сейчас
       </span>
       <div className="flex items-start gap-3">
         <Cover title={job.title} src={job.cover} label={0} thin className="w-10" />
         <span className="flex min-w-0 flex-1 flex-col">
-          <b className="text-[16px]">{job.title}</b>
+          <b className="text-[16px] [overflow-wrap:anywhere] mob:text-[15px]">{job.title}</b>
           <span className="num text-[12px] text-fg-2">
             {site(job.sourceId)}
             {ch && ` · гл. ${ch}`}
             {p && p.pages_total > 0 && ` · стр. ${p.pages_done} / ${p.pages_total}`}
           </span>
         </span>
-        <Button size="sm" onClick={() => void downloads.cancelCurrent()}>
+        <Button size="sm" className={TAP} onClick={() => void downloads.cancelCurrent()}>
           Отменить
         </Button>
       </div>
