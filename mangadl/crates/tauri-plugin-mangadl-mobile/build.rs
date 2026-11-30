@@ -5,6 +5,8 @@ const COMMANDS: &[&str] = &[
     "session_selftest",
     "google_sign_in_probe",
     "download_service_probe",
+    "storage_status",
+    "storage_request_all_files",
 ];
 
 fn main() {

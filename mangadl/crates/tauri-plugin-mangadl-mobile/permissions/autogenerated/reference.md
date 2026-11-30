@@ -1,11 +1,13 @@
 ## Default Permission
 
-Всё, что нужно фронту MangaDL: системные отступы, открытие ссылки и пробы стенда (без выдачи секретов).
+Всё, что нужно фронту MangaDL: системные отступы, открытие ссылки, общая папка и пробы стенда (без выдачи секретов).
 
 #### This default permission set includes the following:
 
 - `allow-insets`
 - `allow-open-url`
+- `allow-storage-status`
+- `allow-storage-request-all-files`
 - `allow-session-selftest`
 - `allow-google-sign-in-probe`
 - `allow-download-service-probe`
@@ -145,6 +147,58 @@ Enables the session_selftest command without any pre-configured scope.
 <td>
 
 Denies the session_selftest command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`mangadl-mobile:allow-storage-request-all-files`
+
+</td>
+<td>
+
+Enables the storage_request_all_files command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`mangadl-mobile:deny-storage-request-all-files`
+
+</td>
+<td>
+
+Denies the storage_request_all_files command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`mangadl-mobile:allow-storage-status`
+
+</td>
+<td>
+
+Enables the storage_status command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`mangadl-mobile:deny-storage-status`
+
+</td>
+<td>
+
+Denies the storage_status command without any pre-configured scope.
 
 </td>
 </tr>
