@@ -109,8 +109,9 @@ export async function launchAndroidApp({ cdpPort, apk = DEFAULT_APK, mockUrl, en
 
   const vars = { ...env };
   if (mockUrl) {
-    // adb reverse: 127.0.0.1:port в эмуляторе = mock на ПК. 10.0.2.2 (NAT
-    // эмулятора) здесь не доходит до ПК — проверено, поиск висел 3 из 3.
+    // adb reverse: 127.0.0.1:port в эмуляторе = mock на ПК. Не 10.0.2.2: эмулятор,
+    // запущенный при HTTP_PROXY (VPN-прокси этого ПК), гонит TCP гостя через прокси,
+    // и 10.0.2.2 до ПК не доходит (проверено: без прокси работает, с ним — нет).
     const port = new URL(mockUrl).port;
     adb(s, "reverse", `tcp:${port}`, `tcp:${port}`);
     vars.MANGADL_E2E_MOCK = mockUrl;
