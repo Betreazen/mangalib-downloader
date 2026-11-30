@@ -29,6 +29,8 @@ export interface Commands {
   cancel_download: [void, null];
   library_list: [{ outputRoot: string }, T.LibraryTitle[]];
   library_title: [{ outputRoot: string; dir: string }, T.LibraryTitleDetail];
+  /** D65 п.3: папка тайтла с диска; состояние аккаунта не трогает. */
+  library_delete_title: [{ outputRoot: string; dir: string }, null];
   reader_pages: [{ outputRoot: string; dir: string; chapterDir: string }, T.ReaderPages];
   state_get: [{ outputRoot: string; dir: string }, T.TitleState];
   state_patch: [{ outputRoot: string; dir: string; patch: Partial<T.TitleState> }, T.TitleState];

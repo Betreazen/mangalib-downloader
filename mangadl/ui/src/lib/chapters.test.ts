@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bestPerSource, chapterName, branches, byVolume, keyOf, missing, parseRange, visibleChapters } from "./chapters";
+import { bestPerSource, chapterName, chapterSources, branches, byVolume, keyOf, missing, parseRange, visibleChapters } from "./chapters";
 import type { AggregatedTitle, ChapterInfo } from "../ipc/types";
 
 const ch = (number: string, branch_id: string | null = null, team = "", volume = "1"): ChapterInfo => ({
@@ -48,4 +48,14 @@ it("имя главы из папки", () => {
   expect(chapterName("Том 42 Глава 374 Пламя у ног")).toBe("Пламя у ног");
   expect(chapterName("Глава 12 - Начало")).toBe("Начало");
   expect(chapterName("Том 41 Глава 369")).toBe("Без имени");
+});
+
+it("источники глав на ПК: только лежащие на диске, частый — первым", () => {
+  const local = [{ key: "1-1" }, { key: "1-2" }, { key: "1-3" }, { key: "1-4" }];
+  const sources = { "1-1": "senkuro", "1-2": "mangalib", "1-3": "mangalib", "1-9": "senkuro" };
+  expect(chapterSources(local, sources)).toEqual([
+    ["mangalib", 2],
+    ["senkuro", 1],
+    ["", 1],
+  ]);
 });

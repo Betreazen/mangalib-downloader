@@ -271,6 +271,7 @@ macro_rules! handler {
             commands::pick_output_dir,
             commands::library_list,
             commands::library_title,
+            commands::library_delete_title,
             commands::reader_pages,
             commands::state_get,
             commands::state_patch,

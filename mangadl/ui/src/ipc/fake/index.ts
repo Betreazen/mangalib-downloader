@@ -209,6 +209,17 @@ const handlers: Handlers = {
       chapters: chaptersOf(t),
     };
   },
+  // D65 п.3: папка уходит, состояние остаётся в аккаунте — тайтл в «Не на этом ПК».
+  library_delete_title: async ({ dir }) => {
+    await delay(120);
+    const t = mustTitle(dir);
+    library.delete(dir);
+    if (signedIn) {
+      const uid = D.uidOf(t.seed.title);
+      noDir.set(uid, { uid, title: t.seed.title, cover_url: "", adult: t.seed.adult ?? false, state: t.state, updated_at: now() });
+    }
+    return null;
+  },
   // «Ванпанчмен» — вебтун: высокие страницы и webtoon=true (тост и вертикальный режим).
   reader_pages: async ({ dir, chapterDir }) => {
     await delay(80);

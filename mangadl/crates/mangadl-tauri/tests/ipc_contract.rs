@@ -631,6 +631,36 @@ fn disk_free_reports_space_even_for_missing_folder() {
     );
 }
 
+/// D65 п.3: `library_delete_title { outputRoot, dir }` — фронт шлёт имя папки
+/// из library_list; удаляется только она, выход за Library/ — ошибка.
+#[tokio::test]
+async fn library_delete_title_removes_only_title_folder() {
+    use mangadl_tauri_lib::commands::library_delete_title;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().display().to_string();
+    let title = tmp
+        .path()
+        .join("Library")
+        .join("Берсерк")
+        .join("Том 1 Глава 1");
+    std::fs::create_dir_all(&title).unwrap();
+    std::fs::write(title.join("001.jpg"), b"x").unwrap();
+    for bad in ["..", "../Library", "Берсерк/Том 1 Глава 1"] {
+        assert!(
+            library_delete_title(root.clone(), bad.into())
+                .await
+                .is_err(),
+            "{bad}"
+        );
+    }
+    assert!(title.exists());
+    library_delete_title(root.clone(), "Берсерк".into())
+        .await
+        .expect("удаляется");
+    assert!(!tmp.path().join("Library").join("Берсерк").exists());
+    assert!(tmp.path().join("Library").exists());
+}
+
 /// Имена команд S1 — те, по которым S2 строит фейк (таблица в плане S1).
 #[test]
 fn s1_commands_are_registered() {

@@ -188,22 +188,14 @@ pub async fn download_chapters(
         } else {
             existing.get(&key).cloned()
         };
-        if let Some(dir) = existing_dir {
-            if opts.skip_existing {
-                report.chapters_skipped += 1;
-                notify(&format!("↪ {label}: уже скачана, пропуск"), i, 0, 0);
-                continue;
-            }
-            // Форс-перекачка: чистим старую папку главы (возможно, с другим
-            // именем), иначе останутся хвосты/дубль.
-            if let Err(e) = storage.remove_dir(&format!("{root}/{dir}")).await {
-                report.chapters_failed += 1;
-                report
-                    .errors
-                    .push(format!("{label}: не очистить папку: {e}"));
-                continue;
-            }
+        if existing_dir.is_some() && opts.skip_existing {
+            report.chapters_skipped += 1;
+            notify(&format!("↪ {label}: уже скачана, пропуск"), i, 0, 0);
+            continue;
         }
+        // Форс-перекачка (D65 п.7): старая папка главы (возможно, с другим
+        // именем) заменяется только после того, как новая скачана целиком.
+        let old_dir = existing_dir.map(|d| format!("{root}/{d}"));
         // Хвост прерванной скачки: докачки страниц нет, стейджинг чистим целиком.
         if let Err(e) = storage.remove_dir(&part_dir).await {
             report.chapters_failed += 1;
@@ -230,7 +222,10 @@ pub async fn download_chapters(
                 Some(&page_progress),
             )
             .await?;
-            storage.rename_dir(&part_dir, &ch_dir).await?;
+            match &old_dir {
+                Some(old) => replace_dir(storage, old, &part_dir, &ch_dir).await?,
+                None => storage.rename_dir(&part_dir, &ch_dir).await?,
+            }
             if opts.make_cbz_files && n > 0 {
                 storage
                     .make_cbz(&ch_dir, &format!("{root}/{base}.cbz"))
@@ -287,6 +282,75 @@ pub async fn download_chapters(
     report
 }
 
+/// Замена главы при перекачке: старая папка уходит в `<имя>~old~part` (скан
+/// читалки её не видит), скачанная встаёт на место, старая удаляется. Сбой
+/// публикации возвращает старую на место — глава не пропадает.
+async fn replace_dir(
+    storage: &dyn OutputStorage,
+    old: &str,
+    part: &str,
+    dst: &str,
+) -> Result<(), SourceError> {
+    let backup = format!("{old}~old{}", crate::storage::PART_SUFFIX);
+    storage.remove_dir(&backup).await?;
+    storage.rename_dir(old, &backup).await?;
+    if let Err(e) = storage.rename_dir(part, dst).await {
+        if let Err(back) = storage.rename_dir(&backup, old).await {
+            tracing::warn!(old, error = %back, "старая глава не вернулась на место");
+        }
+        return Err(e);
+    }
+    if let Err(e) = storage.remove_dir(&backup).await {
+        tracing::warn!(backup, error = %e, "копия старой главы не убрана");
+    }
+    Ok(())
+}
+
+/// Удаление тайтла с диска (D65 п.3): папка `Library/<dir>` целиком. Только
+/// прямой потомок `Library/` (не `..`, не абсолютный путь, не симлинк или
+/// junction наружу) и не пока этот тайтл качается (ручная скачка или трекер).
+/// Блокирующий I/O — звать из spawn_blocking.
+pub fn delete_title(library: &Library, dir: &str) -> std::io::Result<()> {
+    use std::io::{Error, ErrorKind};
+    use std::path::{Component, Path};
+    let bad = || {
+        Error::new(
+            ErrorKind::InvalidInput,
+            format!("недопустимая папка тайтла: {dir}"),
+        )
+    };
+    let mut parts = Path::new(dir).components();
+    if !matches!(
+        (parts.next(), parts.next()),
+        (Some(Component::Normal(_)), None)
+    ) {
+        return Err(bad());
+    }
+    let path = library.root().join(dir);
+    // symlink_metadata не идёт по ссылке: у симлинка и junction is_dir() = false.
+    if !std::fs::symlink_metadata(&path)?.is_dir() {
+        return Err(bad());
+    }
+    let root = std::fs::canonicalize(library.root())?;
+    if std::fs::canonicalize(&path)?.parent() != Some(root.as_path()) {
+        return Err(bad());
+    }
+    // Тот же ключ, что у download_chapters: папка тайтла в нижнем регистре.
+    // Гард держится до конца удаления — скачка этого тайтла не стартует.
+    let key = path.to_string_lossy().to_lowercase();
+    let _guard = {
+        let mut a = ACTIVE_TITLES.lock().unwrap_or_else(|e| e.into_inner());
+        if !a.insert(key.clone()) {
+            return Err(Error::new(
+                ErrorKind::ResourceBusy,
+                "Тайтл сейчас скачивается — дождитесь конца или отмените.",
+            ));
+        }
+        TitleGuard(key)
+    };
+    std::fs::remove_dir_all(&path)
+}
+
 /// Уникальные главы по (том, номер), первая встретившаяся ветка —
 /// порт дедупликации из мультисорс-CLI (`cmd_download`).
 /// Ключ канонизирован: «10» и «10.0» из смешанной выдачи — одна глава.
@@ -315,6 +379,59 @@ mod tests {
         assert_eq!(uniq.len(), 2);
         assert_eq!(uniq[0].branch_id.as_deref(), Some("a"));
         assert_eq!(uniq[1].number, "2");
+    }
+
+    fn lib_with_title() -> (tempfile::TempDir, Library) {
+        let tmp = tempfile::tempdir().unwrap();
+        let lib = Library::new(tmp.path());
+        lib.ensure_title("Берсерк", "mangalib", "1", "", None)
+            .unwrap();
+        std::fs::create_dir_all(lib.title_dir("Берсерк").join("Том 1 Глава 1")).unwrap();
+        (tmp, lib)
+    }
+
+    #[test]
+    fn delete_title_removes_folder_inside_library() {
+        let (_tmp, lib) = lib_with_title();
+        delete_title(&lib, "Берсерк").expect("удаляется");
+        assert!(!lib.title_dir("Берсерк").exists());
+        assert!(lib.root().exists(), "сама Library/ остаётся");
+    }
+
+    #[test]
+    fn delete_title_rejects_escape_and_absolute_paths() {
+        let (tmp, lib) = lib_with_title();
+        let outside = tmp.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        for dir in [
+            "..",
+            "../outside",
+            "Берсерк/..",
+            "",
+            ".",
+            "Берсерк/Том 1 Глава 1",
+        ] {
+            let e = delete_title(&lib, dir).expect_err(dir);
+            assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput, "{dir}");
+        }
+        let abs = outside.display().to_string();
+        assert_eq!(
+            delete_title(&lib, &abs).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+        assert!(outside.exists() && lib.title_dir("Берсерк").exists());
+    }
+
+    #[test]
+    fn delete_title_refused_while_title_downloads() {
+        let (_tmp, lib) = lib_with_title();
+        let key = lib.title_dir("Берсерк").to_string_lossy().to_lowercase();
+        ACTIVE_TITLES.lock().unwrap().insert(key.clone());
+        let r = delete_title(&lib, "Берсерк");
+        ACTIVE_TITLES.lock().unwrap().remove(&key);
+        assert_eq!(r.unwrap_err().kind(), std::io::ErrorKind::ResourceBusy);
+        assert!(lib.title_dir("Берсерк").exists());
+        delete_title(&lib, "Берсерк").expect("после скачки — можно");
     }
 
     #[test]

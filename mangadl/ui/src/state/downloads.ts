@@ -19,6 +19,8 @@ export interface Task {
   origin?: string;
   /** id удалённой команды S4: итог уходит отправителю (remote_command_report). */
   remoteId?: string;
+  /** «Перекачать с этого источника» (D65 п.7): главы заменяются, skip-existing выкл. */
+  overwrite?: boolean;
 }
 
 export interface Job extends Task {
@@ -55,7 +57,8 @@ export function createDownloads(runner: Runner) {
     let done: Job;
     try {
       // makeCbz/skipExisting читаются в момент старта, а не постановки (как в v2).
-      const report = await runner.download(next, runner.opts());
+      const opts = runner.opts();
+      const report = await runner.download(next, next.overwrite ? { ...opts, skip_existing: false } : opts);
       done = { ...get().job!, status: "done", report };
     } catch (e) {
       done = { ...get().job!, status: "error", error: String(e) };
