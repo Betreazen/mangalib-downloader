@@ -306,34 +306,51 @@ dav1d из apt, `cargo check` под aarch64-linux-android). `nightly.yml` — �
 - **Фронт:** Svelte → React 19 + shadcn/ui + Tailwind v4
   ([v3/UI-SPEC.md](v3/UI-SPEC.md)). IPC-контракт ядра сохраняется.
 
-## Устройства, трей, обновления (v3, S4) — as-built клиентской части
+## Устройства, трей, обновления (v3, S4) — as-built
 
-Спека — [superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md](superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md).
-Серверная часть (`/v1/devices`, `/v1/update/*`) и записи синка подключаются
-после каркаса S1.
+Спека — [superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md](superpowers/specs/2026-11-29-v3-s4-devices-tray-updater-design.md),
+отчёты — `v3/reports/S4-*`. Всё общее между устройствами — **обычные
+записи синка S1** с одним писателем на запись: `inventory` / `autodl` /
+`autodl_rule` (пишет само устройство, key = его id), `command` (пишет
+отправитель), `command_state` (получатель или сервер). Своего протокола
+доставки нет: офлайн и повторы даёт outbox S1, мгновенность — SSE S3.
 
-- **Ядро, чистая логика:** `inventory.rs` (главы тайтла на диске в компактных
-  отрезках по томам: значение записи `inventory`; `label`/`segments` для
-  «Где лежит»; правило автоскачки `decide`) и `remote.rs` (команда «скачать
-  на другом устройстве»: что получателю делать с записью — `next_action`,
-  какие главы качать — `select_chapters`). Тестируются без окна.
-- **`mangadl-tauri`:** `device_config.rs` (`device.json`: `install_id`, трей,
-  флаги подсказок; корень — `$MANGADL_HOME/config` или `app_config_dir`),
-  `tray.rs` (значок, меню, крестик → трей, выход с вопросом при скачке,
-  автозапуск с `--autostart`), `notify.rs` (все тосты + диагностика AUMID),
-  `updater.rs` (проверка 10 с после старта и раз в сутки, установка в один
-  клик). На мобиле те же команды отдаёт `pc_stubs.rs`.
+- **Ядро, чистая логика:** `inventory.rs` (главы тайтла отрезками по томам —
+  значение записи `inventory`; `label`/`segments` для «Где лежит»;
+  `decide` → `tracker::TrackAction`) и `remote.rs` (команда: `next_action`
+  получателя, `select_chapters` по свежему списку сайта).
+- **`mangadl-account/src/devices.rs`** (файл S4): то же поверх БД аккаунта —
+  `publish` (диск → `inventory`, tombstones пропавших), `process` /
+  `pending` / `sent` / `finished_unseen`, правила, `plan_hint` (подсказка
+  трекера → Skip / Notify / Download). Зовут Tauri и `tools/device-sim`.
+- **Сервер:** `devices.rs` — `GET /v1/devices`, `DELETE /v1/devices/{id}` и
+  хук `on_device_revoked` (logout, «Выйти на нём», `admin revoke`):
+  tombstones записей устройства + `cancelled` у не принятых им команд,
+  `device = "server"`. `update.rs` — `/v1/update/*` = `ServeDir` из
+  `MANGADL_RELEASES` (по умолчанию `releases` в рабочей папке), публично.
+- **`mangadl-tauri`:** `devices.rs` (IPC устройств/инвентаря/правил/команд;
+  после каждого `sync://done` разбирает команды → `remote://command|cancel`,
+  тост отправителю), `autodl.rs` (`tracker://hints` → `plan_hint` → докачка
+  только с сайта подсказки или тост; клиентский таймер раз в `trackerHours`,
+  сайты из `TrackerStatus::covered()` пропускаются), `device_config.rs`
+  (`device.json`: трей и флаги подсказок), `tray.rs`, `notify.rs` (все
+  тосты + диагностика AUMID), `updater.rs` (10 с после старта и раз в сутки;
+  перед установкой `hub().flush()`). На мобиле команды ПК — из `pc_stubs.rs`.
+  Инвентарь публикуется из `library_list` и после `download_chapters`.
 - **Порядок плагинов:** `single-instance` первым (под `MANGADL_HOME` только
   с `MANGADL_SINGLE_INSTANCE=1`), затем autostart, notification, updater,
-  dialog. `setup` один — `setup_app` в `lib.rs`.
+  opener, dialog. `setup` один — `setup_app`; обработчик окна один (синк по
+  фокусу S1 + трей S4).
 - **Фоновые часы — в Rust** (`tokio::time`): скрытый WebView2 тормозит
-  JS-таймеры. Фронт будят события (`tray://check-now`, `notify://open`,
-  `update://available|progress`).
+  JS-таймеры. Фронт будят события.
 - **Окно стартует скрытым** на Windows (`tauri.windows.conf.json`), его
   показывает `tray::setup`, если запуск не из автозапуска.
-- **Релизы:** `scripts/release.ps1` → каталог `latest.json` + `files/`
-  (та же раскладка у сервера и у `tools/e2e/lib/serve-releases.mjs`). Порядок выпуска и
-  ключ — [RELEASE.md](RELEASE.md). E2E — `tools/e2e/` (сценарии tray, notify, updater, installed-e2e.ps1).
+- **Релизы:** `scripts/release.ps1` → `latest.json` + `files/` (та же
+  раскладка у сервера и у `tools/e2e/lib/serve-releases.mjs`), выкладка на
+  tidewill и ключ — [RELEASE.md](RELEASE.md).
+- **E2E:** `tools/e2e/scenarios/` (tray, notify, updater, updater-badsig,
+  s4-remote), `installed-e2e.ps1` (установленная сборка + обновление),
+  `remote-sim.mjs` (сервер + два device-sim).
 
 ### Сервер v3 (`mangadl-server`) — as-built, каркас
 
