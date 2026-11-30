@@ -313,6 +313,7 @@ macro_rules! handler {
             tray::autostart_get,
             tray::autostart_set,
             notify::notify_show,
+            notify::notify_take_route,
             updater::update_status,
             updater::update_check,
             updater::update_install,
@@ -367,9 +368,12 @@ pub fn run() {
     let builder = desktop_plugins(builder);
     // На мобиле трея нет: фокус окна только запускает внеочередной синк (D16).
     #[cfg(not(desktop))]
-    let builder = builder.on_window_event(|_, event| {
+    let builder = builder.on_window_event(|window, event| {
         if let tauri::WindowEvent::Focused(true) = event {
             account_hub::hub().sync_soon();
+            // Вернулись по нажатию на уведомление — открыть его экран (S5 § 7).
+            use tauri::Manager;
+            notify::on_resume(window.app_handle());
         }
     });
     let builder = builder

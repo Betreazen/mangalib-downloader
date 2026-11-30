@@ -202,15 +202,52 @@ pub fn download_service_update<R: Runtime>(
     service_call(app, "downloadServiceUpdate", args)
 }
 
-/// Уведомление-событие (новые главы, обновление; спека § 7). Без разрешения
-/// POST_NOTIFICATIONS Android его молча не покажет.
-pub fn notify<R: Runtime>(app: &AppHandle<R>, title: &str, body: &str) -> Result<(), String> {
-    let args = ServiceArgs {
-        title: Some(title),
+/// Уведомление-событие (новые главы, обновление; спека § 7). `route` — экран
+/// по нажатию (формат `notify://open` ПК), его потом отдаёт [`take_route`].
+/// Без разрешения POST_NOTIFICATIONS Android уведомление молча не покажет.
+pub fn notify<R: Runtime>(
+    app: &AppHandle<R>,
+    title: &str,
+    body: &str,
+    route: Option<&str>,
+) -> Result<(), String> {
+    #[derive(Serialize)]
+    struct NotifyArgs<'a> {
+        title: &'a str,
+        text: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        route: Option<&'a str>,
+    }
+    let args = NotifyArgs {
+        title,
         text: body,
-        progress: -1,
+        route,
     };
-    service_call(app, "notify", args)
+    #[cfg(target_os = "android")]
+    return android::call(app, "notify", args);
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, args);
+        only_android()
+    }
+}
+
+/// Маршрут нажатого уведомления (один раз; `None` — нажатия не было).
+/// Блокирует поток до ответа Kotlin — не звать с главного потока.
+pub fn take_route<R: Runtime>(app: &AppHandle<R>) -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    {
+        #[derive(serde::Deserialize)]
+        struct Taken {
+            route: Option<String>,
+        }
+        android::call::<R, Taken>(app, "takeRoute", ()).map(|t| t.route)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        Ok(None)
+    }
 }
 
 /// Остановить сервис; непустой `summary` — итоговое уведомление.

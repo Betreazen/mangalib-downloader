@@ -99,6 +99,8 @@ export interface Commands {
   autostart_get: [void, boolean];
   autostart_set: [{ enabled: boolean }, null];
   notify_show: [{ note: { title: string; body: string; route?: string } }, null];
+  /** Телефон: маршрут нажатого уведомления, пока фронт ещё не слушал (S5); ПК — null. */
+  notify_take_route: [void, string | null];
   update_status: [void, T.UpdateStatus];
   update_check: [void, T.UpdateStatus];
   update_install: [void, null];

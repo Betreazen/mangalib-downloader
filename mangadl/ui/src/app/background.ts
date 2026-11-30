@@ -38,10 +38,13 @@ export function dirByUid(uid: string): string | undefined {
 }
 
 // Клик по системному уведомлению открывает нужный экран.
-on("notify://open", ({ route }) => {
+const openRoute = (route: string | null) => {
   const to = routeOf(route, dirByUid);
   if (to) navigate(to);
-});
+};
+on("notify://open", ({ route }) => openRoute(route));
+// Телефон: нажатие запустило приложение — маршрут ждал, пока фронт поднимется (S5).
+void call("notify_take_route").then(openRoute, () => {});
 
 // Ник сменили на другом устройстве: профиль, аватар и сайдбар читают auth_status.
 on("auth://nick", () => void queryClient.invalidateQueries({ queryKey: ["auth"] }));
