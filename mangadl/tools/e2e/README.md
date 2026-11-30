@@ -140,7 +140,7 @@ device-sim на заглушке, читалка базы уведомлений
 `tray` включает его через `MANGADL_SINGLE_INSTANCE=1`. `app.proc` — процесс exe
 (`exitCode`, `spawnfile`) для таких сценариев.
 | `tracker` | серверный трекер S3 против mock-сайта: tracked через `/v1/sync` → базовая запись → новая глава → SSE `records` → пулл `new` → статус и `admin tracker` | без GUI, порт 8788 (нужен `cargo build -p mangadl-server`) |
-| `tracker-gui` | S3 сквозной: .exe + локальный сервер + mock-сайт — tracked через импорт v2 и синк → новая глава на сайте → серверный трекер → SSE → приложение само синкается → `tracker://hints` в WebView | ПК, порт сервера 8788 (нужны `cargo build -p mangadl-server` и `build.mjs`) |
+| `tracker-gui` | S3 сквозной: .exe + локальный сервер + mock-сайт — tracked через импорт v2 и синк → новая глава на сайте → серверный трекер → SSE → приложение само синкается → `tracker://hints` в WebView | ПК, порт сервера 8788, другой сессии — `MANGADL_E2E_SERVER_PORT` (нужны `cargo build -p mangadl-server` и `build.mjs`) |
 
 ## Локальный mangadl-server (для S1/S3/S4)
 

@@ -51,7 +51,8 @@ export default async function trackerGui({ server, launch, journal }) {
   };
   const site = await startMockServer({ catalog });
   const srv = await server({
-    port: 8788,
+    // 8788 — порт S3; другой сессии — свой (иначе health ответит чужой сервер).
+    port: Number(process.env.MANGADL_E2E_SERVER_PORT ?? 8788),
     env: {
       MANGADL_E2E_MOCK: site.url,
       MANGADL_TRACKER_TICK_MS: "300",
@@ -68,7 +69,11 @@ export default async function trackerGui({ server, launch, journal }) {
   };
 
   const token = await srv.devSession("e2e-trk-gui@example.com", "pc");
-  const me = await (await fetch(`${srv.url}/v1/me`, { headers: headers(token) })).json();
+  const meRes = await fetch(`${srv.url}/v1/me`, { headers: headers(token) });
+  // 401 здесь = на порту чужой сервер (сессия создана в БД нашего, а отвечает другой).
+  assert(meRes.ok, `/v1/me → ${meRes.status}: порт ${srv.url} занят другим сервером?`);
+  const me = await meRes.json();
+  assert(me.id, "/v1/me без id: " + JSON.stringify(me));
   const app = await launch({ home: seedHome({ userId: me.id, token, server: srv.url }), mockUrl: site.url, env: { MANGADL_SERVER: srv.url } });
 
   await journal.step("Вход восстановлен, тайтл mock-сайта импортирован как tracked", async () => {
