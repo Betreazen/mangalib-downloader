@@ -608,10 +608,21 @@ fn s1_shapes_match_frontend() {
     let ts = TokenSource {
         source_id: "mangalib".into(),
         origin: TokenOrigin::Master,
+        device_local: false,
     };
     assert_eq!(
         serde_json::to_value(ts).unwrap(),
         json!({"source_id": "mangalib", "origin": "master"})
+    );
+    // Вход только на этом устройстве (ReadManga) — флаг есть только у таких.
+    let rm = TokenSource {
+        source_id: "readmanga".into(),
+        origin: TokenOrigin::Personal,
+        device_local: true,
+    };
+    assert_eq!(
+        serde_json::to_value(rm).unwrap(),
+        json!({"source_id": "readmanga", "origin": "personal", "device_local": true})
     );
     assert_eq!(
         serde_json::to_value(TokenOrigin::None).unwrap(),

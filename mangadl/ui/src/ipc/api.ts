@@ -67,7 +67,7 @@ export interface Commands {
   set_nick: [{ nick: string }, string];
   nick_check: [{ nick: string }, { available: boolean; error: string | null }];
   history_clear: [{ kind: T.HistoryKind }, number];
-  token_sources: [void, { source_id: string; origin: T.TokenOrigin }[]];
+  token_sources: [void, { source_id: string; origin: T.TokenOrigin; device_local?: boolean }[]];
   sync_now: [void, null];
   set_output_root: [{ outputRoot: string }, null];
   import_v2_scan: [{ outputRoot: string; settings: object | null }, T.ImportSummary];

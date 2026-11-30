@@ -53,12 +53,15 @@ impl Account {
         let mut conn = Connection::open(dir.join("account.db"))?;
         conn.execute_batch("PRAGMA journal_mode=WAL;")?;
         db::migrate(&mut conn)?;
-        Ok(Account {
+        let acc = Account {
             conn: Mutex::new(conn),
             dir: dir.into(),
             device_id: device_id.into(),
             clock_offset: AtomicI64::new(0),
-        })
+        };
+        // Вход ReadManga и т.п. — только на этом устройстве (ротация сессии).
+        acc.adopt_device_local_tokens()?;
+        Ok(acc)
     }
 
     pub fn device_id(&self) -> &str {

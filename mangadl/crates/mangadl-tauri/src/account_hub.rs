@@ -215,6 +215,7 @@ pub fn token_sources() -> Vec<mangadl_sync::ipc::TokenSource> {
             TokenSource {
                 source_id: m.id.into(),
                 origin,
+                device_local: mangadl_core::session_jar::device_local(m.id),
             }
         })
         .collect()

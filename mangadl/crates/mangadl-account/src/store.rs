@@ -259,4 +259,10 @@ impl Account {
         )?;
         Ok(())
     }
+
+    pub fn meta_del(&self, key: &str) -> R<()> {
+        self.conn()
+            .execute("DELETE FROM meta WHERE key=?1", [key])?;
+        Ok(())
+    }
 }

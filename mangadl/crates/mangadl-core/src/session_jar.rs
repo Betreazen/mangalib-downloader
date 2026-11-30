@@ -22,6 +22,23 @@ use reqwest::header::HeaderValue;
 /// старого после перезапуска разлогинил бы пользователя везде.
 const REMEMBER_ME: &[&str] = &["remember_me", "remember-me"];
 
+/// Сайты с ротирующейся сессией: их вход — **только на этом устройстве**. Один
+/// jar на двух устройствах (синк логинов, мастер-токен) ротировался бы каждым
+/// по-своему, и повтор чужого устаревшего значения сервер счёл бы кражей —
+/// погасил бы все сессии пользователя. comx (DLE: `dle_user_id`/`dle_password`
+/// статичны) не ротирует — синкается как раньше.
+const DEVICE_LOCAL_SOURCES: &[&str] = &["readmanga"];
+
+/// Вход на сайт не синкается между устройствами (см. [`DEVICE_LOCAL_SOURCES`]).
+pub fn device_local(source_id: &str) -> bool {
+    DEVICE_LOCAL_SOURCES.contains(&source_id)
+}
+
+/// Все такие сайты (миграция и сборка личных токенов в аккаунте).
+pub fn device_local_sources() -> &'static [&'static str] {
+    DEVICE_LOCAL_SOURCES
+}
+
 /// Сколько прежних значений токена jar помнит как «свои» (снимки tokens.json,
 /// сделанные до ротации, должны попадать в тот же jar).
 const HISTORY: usize = 16;

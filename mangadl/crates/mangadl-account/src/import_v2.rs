@@ -115,6 +115,14 @@ pub fn apply(
     let tokens = mangadl_core::tokens::load_tokens_from(tokens_path);
     let t = mtime_ms(tokens_path);
     for (sid, tok) in &tokens {
+        // Ротирующаяся сессия (ReadManga) — вход только этого устройства, не в синк.
+        // Свой вход уже есть — не затираем его старым (возможно, сожжённым) jar v2.
+        if mangadl_core::session_jar::device_local(sid) {
+            if acc.token_origin(sid)? != mangadl_sync::ipc::TokenOrigin::Personal {
+                acc.save_site_token(sid, tok)?;
+            }
+            continue;
+        }
         let r = rec(acc, Kind::SiteToken, "", sid, json!({"token": tok}), t);
         acc.merge_in(&r, true)?;
     }
