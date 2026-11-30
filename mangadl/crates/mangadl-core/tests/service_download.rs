@@ -51,6 +51,7 @@ impl MangaSource for FakeSource {
             index: 1,
             url: self.page_url.clone(),
             headers: Default::default(),
+            ..Default::default()
         }])
     }
 }

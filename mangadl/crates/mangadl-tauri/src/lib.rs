@@ -78,11 +78,11 @@ pub mod token_capture {
     }
 }
 
-// Headless-мост: webview-окно для mangahub/newmanga (docs/ARCHITECTURE.md).
-// НЕ за фичей devtools: это рабочий путь двух источников, а не инструмент
-// отладки. Пока он был под devtools, релизная сборка (`--no-default-features`)
-// молча оставалась без моста — mangahub не отдавал главы, newmanga не искала,
-// и в dev-сборке это не воспроизводилось. Привязка к `desktop`: окно вебвью
+// Headless-мост: webview-окно для mangahub (docs/ARCHITECTURE.md).
+// НЕ за фичей devtools: это рабочий путь источника, а не инструмент отладки.
+// Пока он был под devtools, релизная сборка (`--no-default-features`) молча
+// оставалась без моста — mangahub не отдавал главы (а закрытый ныне newmanga
+// не искал), и в dev-сборке это не воспроизводилось. Привязка к `desktop`: окно вебвью
 // существует только там (на Android второго вебвью нет — см. ANDROID-BUILD.md).
 #[cfg(desktop)]
 pub mod headless_bridge;

@@ -13,6 +13,8 @@ use crate::source::{ChapterInfo, MangaSource, PageInfo, SearchResult, SourceStat
 use super::{base_client, py_str_or_empty, str_or_empty};
 
 const API: &str = "https://api.mangadex.org";
+/// Основной сервер файлов: запасной путь, если узел MD@Home не отдал страницу.
+const UPLOADS: &str = "https://uploads.mangadex.org";
 
 pub const ID: &str = "mangadex";
 pub const NAME: &str = "MangaDex";
@@ -161,6 +163,9 @@ pub fn parse_at_home(raw: &str) -> Result<Vec<PageInfo>, SourceError> {
             Some(PageInfo {
                 index: (i + 1) as u32,
                 url: format!("{base}/data/{hash}/{fname}"),
+                // Узел MD@Home бывает отдаёт 404 на всю главу (D65) — по
+                // документации те же файлы лежат на основном сервере.
+                fallback: (base != UPLOADS).then(|| format!("{UPLOADS}/data/{hash}/{fname}")),
                 ..Default::default()
             })
         })

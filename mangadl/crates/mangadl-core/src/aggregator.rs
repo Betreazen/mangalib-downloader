@@ -13,15 +13,13 @@ use unicode_normalization::UnicodeNormalization;
 /// сайт (напр. headless-мост или анти-бот) не должен вешать весь агрегат.
 /// Мост укладывается в ~20с; берём с запасом.
 const SOURCE_OP_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// Источники, чей ПОИСК требует headless-мост (открывает окно webview).
-/// В «поиске по всем» их пропускаем: открытие окна во время IPC-команды поиска
-/// ломает доставку ответа в главное окно (UI виснет на «Ищу…», хотя ядро
-/// отработало). Такие источники доступны в поштучном тесте/по прямому запросу.
-/// inkstory — там же: с 2026-11 api.inkstory.net снят с DNS, сайт за
-/// DDoS-Guard + Anubis; мёртвый хост тормозил бы каждый поиск ретраями
-/// (за HTTP-прокси — до таймаута соединения).
-const SKIP_IN_AGGREGATE_SEARCH: &[&str] = &["newmanga", "inkstory"];
+/// Источники вне «поиска по всем». Сайт, чей ПОИСК требует headless-мост
+/// (окно webview во время IPC-команды поиска ломает доставку ответа в главное
+/// окно), — сюда же; таких сейчас нет (newmanga закрыт 2026-11).
+/// inkstory: с 2026-11 api.inkstory.net снят с DNS, сайт за DDoS-Guard +
+/// Anubis; мёртвый хост тормозил бы каждый поиск ретраями (за HTTP-прокси —
+/// до таймаута соединения). Доступен в поштучном тесте/по прямому запросу.
+const SKIP_IN_AGGREGATE_SEARCH: &[&str] = &["inkstory"];
 
 use crate::registry;
 use crate::source::{ChapterInfo, MangaSource, SearchResult};

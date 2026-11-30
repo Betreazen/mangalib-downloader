@@ -8,7 +8,6 @@ pub mod mangadex;
 pub mod mangahub;
 pub mod mangapoisk;
 pub mod mock;
-pub mod newmanga;
 pub mod readmanga;
 pub mod remanga;
 pub mod senkuro;
@@ -86,7 +85,7 @@ pub(crate) fn base_client_accept(
                 headers.insert(reqwest::header::COOKIE, v);
             }
         } else {
-            // «Bearer …» и «Basic …» (newmanga: HTTP Basic Auth) шлём как есть.
+            // «Bearer …» и «Basic …» (HTTP Basic Auth) шлём как есть.
             let lower = t.to_lowercase();
             let value = if lower.starts_with("bearer ") || lower.starts_with("basic ") {
                 t.to_string()

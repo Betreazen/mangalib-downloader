@@ -241,6 +241,7 @@ pub fn parse_pages(raw: &str) -> Result<Vec<PageInfo>, SourceError> {
                 index: (i + 1) as u32,
                 url: link.into(),
                 headers: super::referer_headers(BASE_URL),
+                ..Default::default()
             })
         })
         .collect();

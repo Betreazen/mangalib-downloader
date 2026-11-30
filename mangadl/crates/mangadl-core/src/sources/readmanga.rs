@@ -306,6 +306,7 @@ pub fn parse_pages(html: &str) -> Result<Vec<PageInfo>, SourceError> {
             index: (i + 1) as u32,
             url: build_page_url(p0, p1, p2),
             headers: referer_headers(BASE_URL),
+            ..Default::default()
         })
         .collect())
 }

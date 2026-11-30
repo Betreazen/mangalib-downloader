@@ -5,7 +5,7 @@
 import { useEffect } from "react";
 import { call, has, on } from "../ipc/api";
 import type { AutoOutcome, Incoming, LibraryTitleDetail } from "../ipc/types";
-import { routeOf, selectChapters } from "../lib/remote";
+import { routeOf, selectChapters, syncInvalidates } from "../lib/remote";
 import { device } from "../state/device";
 import type { Job } from "../state/downloads";
 import { navigate } from "./hashLocation";
@@ -51,7 +51,9 @@ on("auth://nick", () => void queryClient.invalidateQueries({ queryKey: ["auth"] 
 
 // ---- S4: синк приносит инвентарь, устройства и статусы команд ----
 
-on("sync://done", () => void queryClient.invalidateQueries({ queryKey: ["s4"] }));
+// Устройства — не на каждый синк (D65): живут минуту (useDevices) и
+// перечитываются в Настройках и после «Выйти на нём».
+on("sync://done", () => void queryClient.invalidateQueries({ predicate: (q) => syncInvalidates(q.queryKey) }));
 on("remote://state", () => void queryClient.invalidateQueries({ queryKey: ["s4", "sent"] }));
 // Итоги автоскачки копятся за сессию: «Вышли новые главы» на Главной.
 on("tracker://auto", (outs) => {

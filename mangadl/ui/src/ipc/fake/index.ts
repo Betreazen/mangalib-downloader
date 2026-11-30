@@ -461,7 +461,7 @@ const handlers: Handlers = {
   },
   dev_doctor: async () => {
     await delay(600);
-    return D.SOURCES.map((s, i) => ({ id: s.id, status: s.status, ms: 300 + i * 40, skipped: s.id === "newmanga", ok: s.id !== "comx", verified_failure: false, message: s.id === "comx" ? "403 за Cloudflare" : "ok" }));
+    return D.SOURCES.map((s, i) => ({ id: s.id, status: s.status, ms: 300 + i * 40, skipped: s.id === "inkstory", ok: s.id !== "comx", verified_failure: false, message: s.id === "comx" ? "403 за Cloudflare" : "ok" }));
   },
   dev_run_site_test: async ({ sourceId }) => {
     await delay(500);

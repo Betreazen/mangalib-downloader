@@ -24,9 +24,14 @@ pub const LOGIN_URLS: &[(&str, &str)] = &[
     ("inkstory", "https://inkstory.net/"),
     ("mangahub", "https://mangahub.ru/"),
     ("mangadex", "https://mangadex.org/"),
-    ("readmanga", "https://readmanga.ru/"),
+    // readmanga.ru 301 → 1.readmanga.club, а тот на любой путь отвечает
+    // «NOT FOUND» (2026-11-30, и напрямую, и через VPN). Вход — SSO GroupLe
+    // (siteId=13 = ReadManga): форма открывается, см. docs/SITES.md.
+    (
+        "readmanga",
+        "https://3.grouple.co/internal/auth/login?siteId=13",
+    ),
     ("mangabuff", "https://mangabuff.ru/"),
-    ("newmanga", "https://newmanga.org/"),
     ("mangapoisk", "https://mangapoisk.live/"),
     ("comx", "https://com-x.life/"),
     ("webtoons", "https://www.webtoons.com/"),

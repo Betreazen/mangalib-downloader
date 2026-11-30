@@ -142,6 +142,7 @@ pub fn parse_pages(page: &Value) -> Vec<PageInfo> {
                         index,
                         url,
                         headers: referer_headers(BASE_URL),
+                        ..Default::default()
                     })
                 })
                 .collect()

@@ -188,6 +188,27 @@ fn mangadex_parses_at_home_fixture() {
         pages[0].url,
         "https://uploads.mangadex.org/data/3303dd03ac8d27452cce3f2a882e94b2/1-abc.png"
     );
+    assert_eq!(
+        pages[0].fallback, None,
+        "база и так uploads — запасной не нужен"
+    );
+}
+
+#[test]
+fn mangadex_md_at_home_node_gets_uploads_fallback() {
+    // D65: узел MD@Home отдавал 404 на все страницы — запасной путь по
+    // документации: тот же /data/<hash>/<file> на uploads.mangadex.org.
+    let raw = r#"{"result":"ok","baseUrl":"https://abc.def.mangadex.network:443/token",
+        "chapter":{"hash":"h1","data":["1.png","2.png"],"dataSaver":[]}}"#;
+    let pages = mangadex::parse_at_home(raw).expect("страницы разобраны");
+    assert_eq!(
+        pages[1].url,
+        "https://abc.def.mangadex.network:443/token/data/h1/2.png"
+    );
+    assert_eq!(
+        pages[1].fallback.as_deref(),
+        Some("https://uploads.mangadex.org/data/h1/2.png")
+    );
 }
 
 #[test]

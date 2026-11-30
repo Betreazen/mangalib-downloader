@@ -1,7 +1,8 @@
 # SITES.md — справочник источников
 
-Актуальное состояние реестра (`mangadl-core/src/registry.rs`) — 14 источников,
-все реализованы, заглушек нет. Статус `verified` = живой полный pipeline
+Актуальное состояние реестра (`mangadl-core/src/registry.rs`) — 13 источников
+(newmanga удалён: сайт закрыт 2026-11), все реализованы, заглушек нет. Статус
+`verified` = живой полный pipeline
 подтверждён из CLI; `unverified` = адаптер рабочий, но live-путь ограничен
 (сеть/логин/мост) — см. заметки.
 
@@ -15,15 +16,14 @@
 | InkStory / manga.ovh | `inkstory` | JSON `api.inkstory.net` v2 | unverified | — | **DNS + Anubis, 2026-11-29** (см. ниже); вне «поиска по всем» и doctor (D55), адресно и в QA — да |
 | MangaHub.ru | `mangahub` | HTML-скрапинг | verified | — | главы рендерит JS → **headless-мост (GUI)** |
 | MangaDex | `mangadex` | REST v5 `api.mangadex.org` | unverified | — | нужен НЕ-браузерный UA; ветка = команда; офиц. главы недоступны (лицензия); гео-блок из части сетей |
-| ReadManga / MintManga | `readmanga` | GroupLE HTML | unverified | **Cookie обязателен** (DDoS-Guard) | домен ротируется, актуален `.ru` |
+| ReadManga / MintManga | `readmanga` | GroupLE HTML | unverified | **Cookie обязателен** (DDoS-Guard) | домен ротируется: `.ru` 301 → `1.readmanga.club`, тот 2026-11-30 отвечает «NOT FOUND» (см. ниже) |
 | MangaBuff | `mangabuff` | HTML-скрапинг | unverified | — | всё в серверном HTML; CDN-slug ≠ site-slug |
-| NewManga | `newmanga` | JSON same-origin `/api/v2`+`/api/v3` | unverified | Basic «логин:пароль» (платные) | поиск → **headless-мост (GUI)**; вне «поиска по всем» |
 | MangaPoisk | `mangapoisk` | Laravel+Inertia (JSON в `data-page`) | unverified | — | HTML-unescape `data-page`; главы per_page=50 |
 | Com-x.life | `comx` | DLE HTML | unverified | **логин обязателен** (Cookie) | глава = **ZIP-архив** (распаковка в download.rs); CDN троттлит бандлы 20+ МБ |
 | WEBTOON | `webtoons` | HTML-скрапинг (локаль en) | unverified | — | картинки в `data-url`, **обязателен Referer** |
 
 Живая скачка валидной картинки подтверждена на 11/14 (до закрытия inkstory); comx качает под логином;
-mangahub/newmanga — через мост в GUI. Пометка `unverified` у рабочих сайтов
+mangahub — через мост в GUI. Пометка `unverified` у рабочих сайтов
 сознательная: их live-путь не проходит из чистого CLI (мост/логин/гео), и
 `verified` давал бы ложные регрессы в `doctor`.
 
@@ -42,14 +42,21 @@ mangahub/newmanga — через мост в GUI. Пометка `unverified` у
 - **mangahub**: поиск `/suggestions` и страницы `/read/{id}` — обычный HTML;
   только список глав — SPA (мост). Плашка «главы удалены правообладателем»
   распознаётся и даёт внятную ошибку.
-- **newmanga**: главы тянуть v2 постранично (`/api/v3/chapters/all` —
+- **newmanga** — **закрыт 2026-11** («Сайт NewManga закрыт навсегда»), адаптер
+  удалён из реестра (D65). Для истории: главы тянули v2 постранично (`/api/v3/chapters/all` —
   устаревший набор без перезалитых глав!); страницы `GET
   /api/v3/chapters/{id}/pages` + `/storage/origin_proxy/…` обычным reqwest;
   JWT у сайта нет вовсе — авторизация только Basic.
 - **mangapoisk**: канонический хост `mangapoisk.me` (`.live` 301-редиректит);
   нужен явный `Accept`-заголовок.
 - **readmanga**: сессионный Cookie ловится окном логина; из-под VPN может не
-  резолвиться DNS (у сайта анти-VPN на уровне DNS).
+  резолвиться DNS (у сайта анти-VPN на уровне DNS). 2026-11-30: `readmanga.ru`
+  301 → `1.readmanga.club`, а тот на любой путь отвечает `404 NOT FOUND`
+  (text/plain, и напрямую, и через VPN; браузерный UA не помогает) — сайт
+  с этой машины недоступен целиком. Окно входа открывает SSO GroupLe
+  `https://3.grouple.co/internal/auth/login?siteId=13` («Вход на сайт
+  ReadManga.ru») — форма есть, но после входа SSO уводит на тот же
+  `1.readmanga.club`; нужна перепроверка из другой сети.
 - **comx**: `/engine/ajax/…/chapters/download` → `{data:"//…zip"}`; Cloudflare
   `cf_clearance` + сессия — только с залогиненным Cookie.
 - **remanga** (API v2 с 2026-11, старый `/api/...` отдаёт 404): списки — в
@@ -64,7 +71,7 @@ mangahub/newmanga — через мост в GUI. Пометка `unverified` у
   считается регрессом — иначе моргающий блок дёргал бы issue через ночь.
 - **inkstory** (с 2026-11): `api.inkstory.net` снят с DNS, сам сайт закрыт
   DDoS-Guard + Anubis (proof-of-work; 403 на любой User-Agent). Обычным
-  HTTP-клиентом не чинится — нужен headless-мост, как у newmanga. Адаптер
+  HTTP-клиентом не чинится — нужен headless-мост. Адаптер
   оставлен (unverified), из «поиска по всем» и doctor исключён (D55, проверено
   2026-11-29 с ПК, tvd и tidewill): мёртвый хост держал
   бы каждый поиск до таймаута.

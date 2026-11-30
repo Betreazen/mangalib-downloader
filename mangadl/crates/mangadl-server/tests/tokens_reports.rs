@@ -135,16 +135,20 @@ async fn body_over_2mb_rejected() {
 }
 
 #[tokio::test]
-async fn sixty_per_minute_per_session() {
+async fn rate_per_minute_per_session() {
+    let n = mangadl_server::config::DEFAULT_RATE_PER_MIN as usize;
+    assert_eq!(n, 300, "D65: лимит на сессию 300 в минуту");
     let srv = TestServer::start().await;
     let a = srv.session("a@x.io", "pc");
     let c = srv.client(&a.token);
+    // Бакет пополняется раз в 200 мс: пока шлём 300 запросов, может добавиться
+    // пара — поэтому ждём первый 429 не строго на 301-м, а до 2n.
     let mut codes = Vec::new();
-    for _ in 0..61 {
+    while codes.last() != Some(&429) && codes.len() < 2 * n {
         codes.push(c.get("/v1/me").await.status().as_u16());
     }
-    assert!(codes[..60].iter().all(|&s| s == 200), "{codes:?}");
-    assert_eq!(codes[60], 429);
+    assert!(codes[..n].iter().all(|&s| s == 200), "{codes:?}");
+    assert_eq!(codes.last(), Some(&429), "лимит не сработал");
     let b = srv.session("a@x.io", "laptop");
     assert_eq!(
         srv.client(&b.token).get("/v1/me").await.status(),

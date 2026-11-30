@@ -57,7 +57,7 @@ test.describe("Настройки", () => {
     await expect(page).toHaveURL(/#\/welcome\/login$/);
   });
 
-  test("сайты: 18+ прячет HentaiLib/YaoiLib, вход через окно, NewManga", async ({ page }) => {
+  test("сайты: 18+ прячет HentaiLib/YaoiLib, вход через окно", async ({ page }) => {
     await page.goto("/?fake=default#/settings/sites");
     await expect(page.getByText("HentaiLib", { exact: true })).toHaveCount(0);
     await page.getByRole("switch", { name: "Показывать 18+" }).click();
@@ -65,10 +65,6 @@ test.describe("Настройки", () => {
     const row = page.locator("div", { has: page.getByText("ReadManga", { exact: true }) }).last();
     await row.getByRole("button", { name: "Войти", exact: true }).click();
     await expect(page.getByText("ReadManga: вход сохранён")).toBeVisible();
-    await page.getByLabel("Логин NewManga").fill("kuro");
-    await page.getByLabel("Пароль NewManga").fill("secret");
-    await page.getByRole("button", { name: "Сохранить" }).first().click();
-    await expect(page.getByLabel("Логин NewManga")).toHaveCount(0);
     expect(await axe(page)).toEqual([]);
   });
 

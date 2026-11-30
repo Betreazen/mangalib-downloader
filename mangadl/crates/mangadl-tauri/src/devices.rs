@@ -2,7 +2,9 @@
 //! устройства, инвентарь, правила автоскачки, удалённые команды. Логика —
 //! в mangadl-account (её же зовёт device-sim), здесь обёртки и события.
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use mangadl_account::devices::*;
 use mangadl_account::AccountError;
@@ -137,14 +139,51 @@ pub struct DeviceView {
     pub chapters: usize,
 }
 
-/// Мои устройства: сервер, без сети — последний известный список.
+/// Сколько живёт ответ сервера со списком устройств (D65: фронт звал его на
+/// каждый синк, а это ~раз в 2 с во время скачки → 429 у всего остального).
+const DEVICES_TTL: Duration = Duration::from_secs(60);
+/// Когда последний раз ходили на сервер за списком; `None` — не ходили или
+/// сброшено (revoke).
+static FETCHED: Mutex<Option<Instant>> = Mutex::new(None);
+/// Эпизод 429 уже в логе — молчим до первого удачного ответа.
+static LIMITED: AtomicBool = AtomicBool::new(false);
+
+/// Ответ ещё свежий — в сеть не ходим.
+fn fresh(at: Option<Instant>, now: Instant) -> bool {
+    at.is_some_and(|t| now.saturating_duration_since(t) < DEVICES_TTL)
+}
+
+/// Сходить на сервер за списком, если кэш устарел. Ошибка тоже «сбрасывает
+/// таймер»: и при 429, и без сети повтор — не раньше чем через TTL.
+async fn refresh_devices(a: &crate::account_hub::Active) {
+    let now = Instant::now();
+    {
+        let mut at = FETCHED.lock().unwrap_or_else(|p| p.into_inner());
+        if fresh(*at, now) {
+            return;
+        }
+        *at = Some(now);
+    }
+    match a.client.devices().await {
+        Ok(rows) => {
+            *DEVICES.lock().unwrap_or_else(|p| p.into_inner()) = rows;
+            LIMITED.store(false, Ordering::Relaxed);
+        }
+        Err(AccountError::Server { status: 429, .. }) => {
+            if !LIMITED.swap(true, Ordering::Relaxed) {
+                tracing::warn!("лимит запросов сервера: список устройств из кэша");
+            }
+        }
+        Err(err) => tracing::warn!(error = %err, "список устройств из кэша"),
+    }
+}
+
+/// Мои устройства: сервер не чаще раза в минуту, иначе и без сети — последний
+/// известный список.
 #[tauri::command]
 pub async fn devices_list() -> Result<Vec<DeviceView>, String> {
     let a = active()?;
-    match a.client.devices().await {
-        Ok(rows) => *DEVICES.lock().unwrap_or_else(|p| p.into_inner()) = rows,
-        Err(err) => tracing::warn!(error = %err, "список устройств из кэша"),
-    }
+    refresh_devices(&a).await;
     let me = a.account.device_id().to_string();
     let mut chapters: HashMap<String, usize> = HashMap::new();
     for list in inventory_map(&a.account).map_err(e)?.values() {
@@ -168,6 +207,8 @@ pub async fn devices_list() -> Result<Vec<DeviceView>, String> {
 pub async fn device_revoke(id: String) -> Result<(), String> {
     let a = active()?;
     a.client.revoke_device(&id).await.map_err(e)?;
+    // Следующий devices_list — сразу с сервера: «Выйти на нём» должно быть видно.
+    *FETCHED.lock().unwrap_or_else(|p| p.into_inner()) = None;
     hub().sync_soon();
     Ok(())
 }
@@ -309,4 +350,21 @@ pub fn remote_command_report(id: String, report: Report) -> Result<(), String> {
         .map_err(e)?;
     hub().kick();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn devices_cache_lives_ttl() {
+        let t = Instant::now();
+        assert!(!fresh(None, t), "не ходили — идём на сервер");
+        assert!(fresh(Some(t), t));
+        assert!(
+            fresh(Some(t), t + Duration::from_secs(59)),
+            "в пределах TTL — кэш"
+        );
+        assert!(!fresh(Some(t), t + DEVICES_TTL), "TTL вышел — снова сервер");
+    }
 }
