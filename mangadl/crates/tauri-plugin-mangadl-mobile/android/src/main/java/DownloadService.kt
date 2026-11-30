@@ -80,9 +80,11 @@ class DownloadService : Service() {
         }
 
         const val EVENTS = "mangadl.events"
+        /** Экран по клику (формат notify://open ПК: "title:<uid>", "about", "/…"). */
+        const val EXTRA_ROUTE = "mangadl.route"
 
         /** Уведомление-событие (новые главы, обновление, удалённая команда; § 7). */
-        fun postEvent(ctx: Context, title: String, text: String) {
+        fun postEvent(ctx: Context, title: String, text: String, route: String?) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val nm = ctx.getSystemService(NotificationManager::class.java)
                 if (nm.getNotificationChannel(EVENTS) == null) {
@@ -91,21 +93,25 @@ class DownloadService : Service() {
                     )
                 }
             }
+            // Своё id на событие (не затирают друг друга) — оно же requestCode
+            // PendingIntent: иначе Android склеит интенты и маршруты перепутаются.
+            val id = (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
             val n = NotificationCompat.Builder(ctx, EVENTS)
                 .setSmallIcon(android.R.drawable.stat_notify_more)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))
                 .setAutoCancel(true)
-                .setContentIntent(openApp(ctx))
+                .setContentIntent(openApp(ctx, route, id))
                 .build()
-            // Своё id на событие (не затирают друг друга); без POST_NOTIFICATIONS — молча.
-            runCatching { NotificationManagerCompat.from(ctx).notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), n) }
+            // Без POST_NOTIFICATIONS — молча.
+            runCatching { NotificationManagerCompat.from(ctx).notify(id, n) }
         }
 
-        private fun openApp(ctx: Context): PendingIntent? {
+        private fun openApp(ctx: Context, route: String? = null, requestCode: Int = 0): PendingIntent? {
             val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return null
-            return PendingIntent.getActivity(ctx, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            route?.let { launch.putExtra(EXTRA_ROUTE, it) }
+            return PendingIntent.getActivity(ctx, requestCode, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
 
         fun ongoing(ctx: Context, text: String, progress: Int) =

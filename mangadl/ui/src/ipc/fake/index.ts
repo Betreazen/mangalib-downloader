@@ -173,6 +173,7 @@ const handlers: Handlers = {
   autostart_get: () => prefs.autostart,
   autostart_set: ({ enabled }) => ((prefs.autostart = enabled), null),
   notify_show: () => null,
+  notify_take_route: () => null,
   update_status: () => ({ current: "3.0.0", available: null, checked_at: D.sec(now()) - 3 * 3600, configured: true }),
   update_check: async () => {
     await delay(600);

@@ -2,7 +2,9 @@
 // видно в шторке; подсказка трекера → автоскачка/уведомление «Новые главы»
 // (серверный путь подсказок от платформы не зависит — сценарии S3 на ПК);
 // проверка latest.json находит запись android-<arch>, приходит уведомление,
-// «Обновить до X» открывает ссылку на APK в браузере. Только эмулятор.
+// «Обновить до X» открывает ссылку на APK в браузере; нажатие на уведомление
+// в шторке открывает его экран (notify://open, как на ПК) — и у свёрнутого
+// приложения, и после убийства процесса. Только эмулятор.
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { launchSignedIn, MOCK_TITLE } from "../lib/flows.mjs";
@@ -16,9 +18,58 @@ export default async function phoneEvents({ launch, server, journal, mock, andro
   const adb = (...a) => execFileSync(ADB, ["-s", app.serial, "shell", ...a], { encoding: "utf8" });
   const notes = () => adb("dumpsys", "notification", "--noredact");
   const until = async (fn, ms, what) => {
-    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) if (fn()) return;
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 500))) if (await fn()) return;
     throw new Error(`не дождались: ${what}`);
   };
+  // Настоящее нажатие: шторка → узел с текстом (uiautomator) → tap в центр.
+  const tapNotification = async (text) => {
+    adb("cmd", "statusbar", "expand-notifications");
+    let xy = null;
+    await until(() => {
+      adb("uiautomator", "dump", "/sdcard/e2e-ui.xml");
+      const m = adb("cat", "/sdcard/e2e-ui.xml").match(new RegExp(`text="${text}"[^>]*bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`));
+      if (m) xy = [(+m[1] + +m[3]) >> 1, (+m[2] + +m[4]) >> 1];
+      return xy;
+    }, 15_000, `уведомление «${text}» в шторке`);
+    adb("input", "tap", String(xy[0]), String(xy[1]));
+  };
+  // pidof без процесса выходит с кодом 1.
+  const pidOf = () => {
+    try {
+      return adb("pidof", "dev.mangadl.app").trim();
+    } catch {
+      return "";
+    }
+  };
+  const hashIs = (h) => app.page.evaluate(() => location.hash).then((x) => x.startsWith(h), () => false);
+  const send = (title, route) => app.invoke("notify_show", { note: { title, body: "нажми меня", route } });
+
+  // Нажатия — первыми: от 4 уведомлений Android сворачивает их в группу, и
+  // tap по тексту попадает в заголовок группы (без маршрута), а не в само уведомление.
+  await journal.step("Нажатие на уведомление у свёрнутого приложения → его экран", async () => {
+    await app.page.evaluate(() => (location.hash = "#/"));
+    const title = `E2E тёплое ${Date.now()}`;
+    await send(title, "about");
+    adb("input", "keyevent", "KEYCODE_HOME");
+    await tapNotification(title);
+    await until(() => hashIs("#/settings/about"), 15_000, "переход на «О программе»");
+    return { hash: await app.page.evaluate(() => location.hash) };
+  });
+
+  await journal.step("Нажатие после убийства процесса → холодный старт на экране уведомления", async () => {
+    await app.page.evaluate(() => (location.hash = "#/"));
+    const title = `E2E холодное ${Date.now()}`;
+    await send(title, "/mine");
+    adb("input", "keyevent", "KEYCODE_HOME");
+    const pid = pidOf();
+    // Как убийство системой в фоне: уведомления остаются (force-stop их бы снял).
+    adb("run-as", "dev.mangadl.app", "kill", "-9", pid);
+    await until(() => !pidOf(), 10_000, "процесс убит");
+    await tapNotification(title);
+    await app.reattach();
+    await until(() => hashIs("#/mine"), 30_000, "переход на «Моё»");
+    return { hash: await app.page.evaluate(() => location.hash) };
+  });
 
   await journal.step(
     "Уведомление-событие через плагин видно в шторке",

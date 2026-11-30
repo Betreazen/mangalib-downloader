@@ -57,6 +57,13 @@ class ServiceArgs {
 }
 
 @InvokeArg
+class NotifyArgs {
+    var title: String? = null
+    var text: String? = null
+    var route: String? = null
+}
+
+@InvokeArg
 class SignInArgs {
     lateinit var serverClientId: String
     var nonce: String? = null
@@ -70,6 +77,35 @@ private const val GCM_IV = 12
 // checkPermissions/requestPermissions: спрашиваем при первой скачке (спека § 7).
 @TauriPlugin(permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications")])
 class MobilePlugin(private val activity: Activity) : Plugin(activity) {
+    /** Маршрут из нажатого уведомления — ждёт, пока Rust заберёт (takeRoute). */
+    @Volatile
+    private var pendingRoute: String? = null
+
+    /** Холодный старт по нажатию: маршрут в интенте запуска. */
+    override fun load(webView: android.webkit.WebView) {
+        rememberRoute(activity.intent)
+    }
+
+    /** Приложение уже живо: нажатие приходит новым интентом. */
+    override fun onNewIntent(intent: Intent) {
+        rememberRoute(intent)
+    }
+
+    private fun rememberRoute(intent: Intent?) {
+        val route = intent?.getStringExtra(DownloadService.EXTRA_ROUTE) ?: return
+        pendingRoute = route
+        intent.removeExtra(DownloadService.EXTRA_ROUTE) // поворот экрана не повторит переход
+    }
+
+    /** → { route: String? } и очистка. */
+    @Command
+    fun takeRoute(invoke: Invoke) {
+        val ret = JSObject()
+        ret.put("route", pendingRoute)
+        pendingRoute = null
+        invoke.resolve(ret)
+    }
+
     /** Системные отступы в dp (= CSS-пикселях WebView): бары + вырез. */
     @Command
     fun insets(invoke: Invoke) {
@@ -234,8 +270,8 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
     /** Уведомление-событие: title + text (спека § 7, notify.rs S4 на ПК). */
     @Command
     fun notify(invoke: Invoke) {
-        val a = invoke.parseArgs(ServiceArgs::class.java)
-        runCatching { DownloadService.postEvent(activity, a.title ?: "MangaDL", a.text ?: "") }
+        val a = invoke.parseArgs(NotifyArgs::class.java)
+        runCatching { DownloadService.postEvent(activity, a.title ?: "MangaDL", a.text ?: "", a.route) }
             .onSuccess { invoke.resolve() }
             .onFailure { invoke.reject("уведомление: ${it.message}") }
     }

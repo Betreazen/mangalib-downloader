@@ -102,6 +102,13 @@ pub fn notify_show(app: AppHandle, note: Note) {
     show(&app, &note);
 }
 
+/// Маршрут нажатия до старта фронта — только телефон (`pc_stubs.rs`); на ПК
+/// нажатие приходит событием `notify://open` в живое окно.
+#[tauri::command]
+pub fn notify_take_route() -> Option<String> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -182,6 +182,19 @@ export async function launchAndroidApp({ cdpPort, apk = DEFAULT_APK, mockUrl, en
     const page = attached.page;
     const app = new App({ browser: null, page, home: null, cdpPort, platform: "android", shutdown });
     app.serial = s;
+    // Процесс перезапустился сам (нажатие на уведомление после убийства) —
+    // подключиться к WebView нового процесса; page() прежнего мёртв.
+    app.reattach = async () => {
+      await device?.close().catch(() => {});
+      const pid2 = await until("новый процесс", async () => adb(s, "shell", "pidof", PKG) || null, 30_000, 300);
+      const sock = `webview_devtools_remote_${pid2}`;
+      await until("сокет WebView devtools", async () => adb(s, "shell", "cat", "/proc/net/unix").includes(sock), 30_000, 300);
+      const again = await attachWebView(s, pid2);
+      device = again.device;
+      app.page = again.page;
+      app.page.on("pageerror", (e) => app.errors.push({ text: String(e), stack: e.stack, url: app.page.url(), t: Date.now() }));
+      return app;
+    };
     // Снимок экрана — adb screencap: page.screenshot() на Android WebView
     // размножает кадр плиткой (неверный DPR), а screencap — честный экран.
     app.screenshot = async (file) => {
