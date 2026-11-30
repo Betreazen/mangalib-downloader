@@ -13,6 +13,8 @@ param(
   [switch] $Keep
 )
 $ErrorActionPreference = "Stop"
+# `pwsh -File … -Scenarios a,b` приходит одной строкой «a,b» — разбиваем.
+$Scenarios = $Scenarios -split "," | ForEach-Object { $_.Trim() } | Where-Object { $_ }
 $env:CARGO_BUILD_JOBS = "4"
 Set-Location (Join-Path $PSScriptRoot "../..")          # mangadl/
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("mangadl-rc-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
@@ -35,10 +37,14 @@ try {
   Start-Process $setup.FullName -ArgumentList "/S", "/D=$app" -Wait
   $exe = (Get-ChildItem $app -Filter *.exe | Where-Object Name -notlike "uninstall*")[0].FullName
   $env:MANGADL_RC_SERVER = $Server
+  # Все сценарии до конца, итог — сводкой: один провал не прячет остальные.
+  $failed = @()
   foreach ($s in $Scenarios) {
     node tools/e2e/run.mjs $s --bin $exe --port 9221
-    if ($LASTEXITCODE) { throw "сценарий $s упал" }
+    if ($LASTEXITCODE) { $failed += $s }
+    "== ${s}: $(if ($LASTEXITCODE) { 'ПРОВАЛ' } else { 'OK' })"
   }
+  if ($failed) { throw "провалились: $($failed -join ', ')" }
   "OK: релизная сборка против $Server — $($Scenarios -join ', ')"
 } finally {
   Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$app*" } | Stop-Process -Force
