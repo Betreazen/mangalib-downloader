@@ -34,18 +34,18 @@ fn parse<T: for<'de> Deserialize<'de>>(r: &Record) -> Option<T> {
 /// библиотека: тайтлы, пропавшие с диска, получают tombstone.
 pub fn publish(acc: &Account, lib: &Library, only: Option<&str>) -> R<usize> {
     let me = acc.device_id().to_string();
-    let titles: Vec<(String, String)> = match only {
+    let titles: Vec<(String, mangadl_core::MangaMeta)> = match only {
         Some(dir) => lib
             .read_meta(dir)
-            .map(|m| vec![(dir.to_string(), m.uid)])
+            .map(|m| vec![(dir.to_string(), m)])
             .unwrap_or_default(),
-        None => lib.titles().into_iter().map(|(d, m)| (d, m.uid)).collect(),
+        None => lib.titles(),
     };
-    let mut disk: BTreeMap<String, Inventory> = BTreeMap::new();
-    for (dir, uid) in titles {
+    let mut disk: BTreeMap<String, (Inventory, mangadl_core::MangaMeta)> = BTreeMap::new();
+    for (dir, meta) in titles {
         let inv = inventory::scan_title(lib, &dir);
-        if !uid.is_empty() && !inv.is_empty() {
-            disk.insert(uid, inv);
+        if !meta.uid.is_empty() && !inv.is_empty() {
+            disk.insert(meta.uid.clone(), (inv, meta));
         }
     }
     let mine: BTreeMap<String, Option<Inventory>> = acc
@@ -55,8 +55,11 @@ pub fn publish(acc: &Account, lib: &Library, only: Option<&str>) -> R<usize> {
         .map(|r| (r.scope.clone(), parse(&r)))
         .collect();
     let mut changed = 0;
-    for (uid, inv) in &disk {
+    for (uid, (inv, meta)) in &disk {
         if mine.get(uid).and_then(Option::as_ref) != Some(inv) {
+            // Запись title (имя, обложка) — чтобы другие устройства показали
+            // тайтл, который лежит только здесь. Не изменилась — no-op.
+            acc.put_title(meta)?;
             changed +=
                 usize::from(acc.put_local(Kind::Inventory, uid, &me, Some(to_value(inv)))?);
         }
@@ -77,6 +80,10 @@ pub struct InvEntry {
     pub this_device: bool,
     pub count: usize,
     pub label: String,
+    /// Из записи `title` того же uid — «Моё» показывает и тайтлы, лежащие
+    /// только на другом устройстве (запрос S2). Пусто, если записи нет.
+    pub title: String,
+    pub cover_url: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -89,24 +96,41 @@ pub struct InvDetail {
     pub keys: Vec<String>,
 }
 
-fn entry(me: &str, device_id: &str, inv: &Inventory) -> InvEntry {
+fn entry(me: &str, device_id: &str, inv: &Inventory, meta: &(String, String)) -> InvEntry {
     InvEntry {
         device_id: device_id.into(),
         this_device: device_id == me,
         count: inv.count,
         label: inv.label(),
+        title: meta.0.clone(),
+        cover_url: meta.1.clone(),
     }
+}
+
+/// (название, обложка) тайтла из записи `title` аккаунта.
+fn title_meta(acc: &Account, uid: &str) -> R<(String, String)> {
+    let v = acc.get(Kind::Title, uid, "")?.and_then(|r| r.value);
+    let field = |k: &str| {
+        v.as_ref()
+            .and_then(|v| v[k].as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    Ok((field("title"), field("cover_url")))
 }
 
 /// uid → устройства с главами (без отозванных: их записи — tombstones).
 pub fn inventory_map(acc: &Account) -> R<BTreeMap<String, Vec<InvEntry>>> {
     let me = acc.device_id();
     let mut out: BTreeMap<String, Vec<InvEntry>> = BTreeMap::new();
+    let mut metas: HashMap<String, (String, String)> = HashMap::new();
     for r in acc.list(Kind::Inventory)? {
         if let Some(inv) = parse::<Inventory>(&r).filter(|i| !i.is_empty()) {
-            out.entry(r.scope.clone())
-                .or_default()
-                .push(entry(me, &r.key, &inv));
+            if !metas.contains_key(&r.scope) {
+                metas.insert(r.scope.clone(), title_meta(acc, &r.scope)?);
+            }
+            let e = entry(me, &r.key, &inv, &metas[&r.scope]);
+            out.entry(r.scope.clone()).or_default().push(e);
         }
     }
     Ok(out)
@@ -114,6 +138,7 @@ pub fn inventory_map(acc: &Account) -> R<BTreeMap<String, Vec<InvEntry>>> {
 
 pub fn inventory_of(acc: &Account, uid: &str) -> R<Vec<InvDetail>> {
     let me = acc.device_id();
+    let meta = title_meta(acc, uid)?;
     Ok(acc
         .scope_records(uid)?
         .into_iter()
@@ -121,7 +146,7 @@ pub fn inventory_of(acc: &Account, uid: &str) -> R<Vec<InvDetail>> {
         .filter_map(|r| {
             let inv = parse::<Inventory>(&r).filter(|i| !i.is_empty())?;
             Some(InvDetail {
-                entry: entry(me, &r.key, &inv),
+                entry: entry(me, &r.key, &inv, &meta),
                 segments: inv.segments(),
                 keys: inv.keys().into_iter().collect(),
             })
@@ -395,8 +420,20 @@ mod tests {
             0,
             "повтор без изменений — no-op"
         );
+        a.put_local(
+            Kind::Title,
+            "u1",
+            "",
+            Some(json!({"title": "Берсерк", "cover_url": "https://c/1.jpg"})),
+        )
+        .unwrap();
         let map = inventory_map(&a).unwrap();
         assert_eq!(map["u1"][0].label, "гл. 1–2");
+        assert_eq!(
+            (map["u1"][0].title.as_str(), map["u1"][0].cover_url.as_str()),
+            ("Берсерк", "https://c/1.jpg")
+        );
+        assert_eq!(inventory_of(&a, "u1").unwrap()[0].entry.title, "Берсерк");
         assert!(map["u1"][0].this_device);
 
         std::fs::remove_dir_all(lib.title_dir("Берсерк")).unwrap();
