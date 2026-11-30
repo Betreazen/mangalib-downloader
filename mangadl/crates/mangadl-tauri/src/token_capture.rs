@@ -47,6 +47,27 @@ const COOKIE_TOKEN_SOURCES: &[(&str, &str, &str)] = &[
     ("senkuro", "access_token", "senkuro"),
 ];
 
+/// Сессионные сайты (вход = cookie-jar), чьи куки окна входа опрашиваем по
+/// таймеру. Конец входа на зеркале ReadManga приходит без новой загрузки
+/// страницы (JS/XHR, тост «Вход произведен»), а HttpOnly-куки сессии в
+/// `document.cookie` не видны — JS-инвентарь не меняется и захват по нему
+/// не срабатывал. Таймер читает `cookies()` окна напрямую.
+const SESSION_POLL_SOURCES: &[&str] = &["readmanga", "comx"];
+
+/// Шаг опроса кук окна входа.
+const COOKIE_POLL_EVERY: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Поколение опроса: новое открытие окна гасит прежний цикл.
+static POLL_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Опрашивать ли куки окна входа этого сайта по таймеру.
+fn polls_cookies(source_id: &str) -> bool {
+    SESSION_POLL_SOURCES.contains(&source_id)
+        || COOKIE_TOKEN_SOURCES
+            .iter()
+            .any(|(id, _, _)| *id == source_id)
+}
+
 /// Сайты, чей вход идёт через общий SSO-домен: (id источника, метка домена SSO).
 /// Сессия SSO-домена зеркалу не годится — нужна кука самого зеркала, которую
 /// оно ставит в конце SSO.
@@ -175,6 +196,8 @@ pub async fn open_login(app: tauri::AppHandle, source_id: String) -> Result<(), 
         .retain(|s| s != &source_id);
     *LAST_CAPTURE.lock().expect("mutex не отравлен") = None;
     *SSO_RESUMED.lock().expect("mutex не отравлен") = false;
+    *LAST_JAR_LOG.lock().expect("mutex не отравлен") = String::new();
+    start_cookie_poll(app.clone(), source_id.clone());
 
     // Одна активная вкладка: если окно уже есть — просто ведём его на новый сайт
     // (инъектированный скрипт перезапускается на каждой загрузке страницы).
@@ -246,6 +269,31 @@ pub async fn open_login(app: tauri::AppHandle, source_id: String) -> Result<(), 
     Ok(())
 }
 
+/// Таймер опроса кук окна входа (см. [`SESSION_POLL_SOURCES`]). Живёт, пока окно
+/// открыто, на нём тот же сайт и не открыли окно заново. Сам захват — тот же
+/// [`handle_login_cookies`] (off-thread `cookies()`, дедуп по паре сайт+токен).
+fn start_cookie_poll(app: tauri::AppHandle, source_id: String) {
+    use std::sync::atomic::Ordering;
+    let gen = POLL_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    if !polls_cookies(&source_id) {
+        return;
+    }
+    tracing::debug!(source = %source_id, "опрос кук окна входа запущен");
+    tauri::async_runtime::spawn(async move {
+        loop {
+            tokio::time::sleep(COOKIE_POLL_EVERY).await;
+            let alive = POLL_GEN.load(Ordering::SeqCst) == gen
+                && *CURRENT_SOURCE.lock().expect("mutex не отравлен") == source_id
+                && app.get_webview_window(LOGIN_LABEL).is_some();
+            if !alive {
+                tracing::debug!(source = %source_id, "опрос кук окна входа остановлен");
+                return;
+            }
+            handle_login_cookies(app.clone());
+        }
+    });
+}
+
 /// Сохранить пойманный токен для текущего источника и уведомить UI. Общий путь
 /// для обоих каналов захвата (IPC `token_found` и `document.title`). Идемпотентен.
 fn store_captured_token(app: &tauri::AppHandle, token: &str) {
@@ -279,8 +327,12 @@ const CLOSE_DELAY: std::time::Duration = std::time::Duration::from_millis(1500);
 /// Протухший токен (старый JWT в localStorage, гостевая сессия) не сохраняем —
 /// ждём настоящего входа.
 async fn finish_capture(app: &tauri::AppHandle, source_id: &str, token: &str) {
-    use mangadl_core::login::{check_login, LoginState};
-    let state = check_login(source_id, Some(token)).await;
+    use mangadl_core::login::{check_login_fresh, LoginState};
+    let (state, rotated) = check_login_fresh(source_id, Some(token)).await;
+    tracing::debug!(source = %source_id, ?state, rotated = rotated.is_some(), "проверка пойманного входа");
+    // Сервер мог обновить сессию за проверку (ReadManga: remember-me) — пойманное
+    // значение уже сожжено, хранить надо новое.
+    let token = rotated.as_deref().unwrap_or(token);
     if state == LoginState::Expired {
         tracing::info!(source = %source_id, "пойман недействующий токен — жду вход");
         if let Some(w) = app.get_webview_window(LOGIN_LABEL) {
@@ -471,21 +523,37 @@ fn handle_login_cookies(app: tauri::AppHandle) {
         }
         // Метка домена окна — по SLD (`1.grouple.co` → `grouple`; раньше брался
         // первый лейбл «1», и в jar попадал любой домен с единицей).
-        let SessionStep::Collect(labels) = session_step(&source_id, win.url().ok().as_ref()) else {
-            return; // окно на SSO-домене — куки зеркала ещё не выданы
+        let win_url = win.url().ok();
+        let SessionStep::Collect(labels) = session_step(&source_id, win_url.as_ref()) else {
+            // Окно на SSO-домене — куки зеркала ещё не выданы.
+            let at = win_url.as_ref().map_or_else(String::new, |u| {
+                format!("{}{}", u.host_str().unwrap_or(""), u.path())
+            });
+            log_jar_inventory(&source_id, &[format!("жду вход на SSO: {at}")]);
+            return;
         };
         // Cookie-jar домена (без аналитики), дедуп по имени: "name=val; name=val".
         let mut jar: std::collections::BTreeMap<String, String> = std::collections::BTreeMap::new();
+        let mut inventory = Vec::new();
         for c in &cookies {
             let in_domain = c
                 .domain()
                 .map(|d| labels.iter().any(|l| d.contains(l.as_str())))
                 .unwrap_or(false);
             let is_junk = JUNK_COOKIE_PREFIXES.iter().any(|j| c.name().starts_with(j));
-            if in_domain && !is_junk {
+            let taken = in_domain && !is_junk;
+            if taken {
                 jar.insert(c.name().to_string(), c.value().to_string());
             }
+            inventory.push(cookie_label(
+                c.name(),
+                c.domain(),
+                c.path(),
+                c.http_only(),
+                taken,
+            ));
         }
+        log_jar_inventory(&source_id, &inventory);
         if jar.is_empty() {
             return; // куки ещё не появились — попробуем на следующем тике
         }
@@ -504,6 +572,41 @@ fn handle_login_cookies(app: tauri::AppHandle) {
             .join("; ");
         store_captured_token(&app, &format!("Cookie: {header}"));
     });
+}
+
+/// Последний записанный в лог инвентарь кук окна (опрос идёт каждые 1.5 с —
+/// пишем только изменения). Сброс — в `open_login`.
+static LAST_JAR_LOG: Mutex<String> = Mutex::new(String::new());
+
+/// Метка куки для лога — БЕЗ значения: `+name@domain/path(httponly)`;
+/// `+` — взята в jar, `-` — отброшена (чужой домен или аналитика).
+fn cookie_label(
+    name: &str,
+    domain: Option<&str>,
+    path: Option<&str>,
+    http_only: Option<bool>,
+    taken: bool,
+) -> String {
+    format!(
+        "{}{name}@{}{}{}",
+        if taken { '+' } else { '-' },
+        domain.unwrap_or("?"),
+        path.unwrap_or(""),
+        if http_only == Some(true) {
+            "(httponly)"
+        } else {
+            ""
+        }
+    )
+}
+
+fn log_jar_inventory(source_id: &str, inventory: &[String]) {
+    let line = inventory.join(" ");
+    let mut last = LAST_JAR_LOG.lock().expect("mutex не отравлен");
+    if *last != line {
+        tracing::debug!(source = %source_id, cookies = %line, "куки окна входа");
+        *last = line;
+    }
 }
 
 /// Зовётся инъектированным скриптом при находке токена (канал 1 — IPC).
@@ -528,6 +631,28 @@ mod tests {
         assert_eq!(sld_label("a.zazaza.me"), "zazaza");
         assert_eq!(sld_label("www.webtoons.com"), "webtoons");
         assert_eq!(sld_label("localhost"), "localhost");
+    }
+
+    #[test]
+    fn cookie_log_label_has_no_value_and_polling_covers_session_sites() {
+        assert_eq!(
+            cookie_label(
+                "remember_me",
+                Some("a.zazaza.me"),
+                Some("/"),
+                Some(true),
+                true
+            ),
+            "+remember_me@a.zazaza.me/(httponly)"
+        );
+        assert_eq!(
+            cookie_label("_ym_uid", None, None, None, false),
+            "-_ym_uid@?"
+        );
+        for id in ["readmanga", "comx", "remanga"] {
+            assert!(polls_cookies(id), "{id}");
+        }
+        assert!(!polls_cookies("mangalib"));
     }
 
     #[test]

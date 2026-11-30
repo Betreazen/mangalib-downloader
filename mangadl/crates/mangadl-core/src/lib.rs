@@ -23,6 +23,7 @@ pub mod record;
 pub mod registry;
 pub mod remote;
 pub mod service;
+pub mod session_jar;
 pub mod source;
 pub mod sources;
 pub mod storage;

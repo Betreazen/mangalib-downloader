@@ -8,6 +8,8 @@
 //!
 //! За сайтом DDoS-Guard; Cookie из tokens.json[readmanga] шлём всегда (вход,
 //! 18+). Зеркало a.zazaza.me 2026-11-30 отдаёт поиск/тайтл/главу и без куки.
+//! Сессия ротируется (Spring remember-me): куки идут через общий jar
+//! `session_jar`, ответные `Set-Cookie` сохраняются, а не теряются.
 //! Офлайн-тесты parse_* на фикстурах; live — `test-source readmanga`.
 
 use std::collections::HashSet;
@@ -20,7 +22,7 @@ use crate::error::SourceError;
 use crate::http;
 use crate::source::{ChapterInfo, MangaSource, PageInfo, SearchResult, SourceStatus};
 
-use super::{base_client, referer_headers};
+use super::{referer_headers, rotating_client, JSON_ACCEPT};
 
 pub const ID: &str = "readmanga";
 pub const NAME: &str = "ReadManga / MintManga";
@@ -321,7 +323,14 @@ pub struct ReadMangaSource {
 impl ReadMangaSource {
     pub fn new(token: Option<String>) -> Self {
         Self {
-            client: base_client(config::USER_AGENT, token.as_deref()),
+            client: rotating_client(
+                ID,
+                BASE_URL,
+                config::USER_AGENT,
+                token.as_deref(),
+                JSON_ACCEPT,
+                crate::session_jar::sink_installed(),
+            ),
             policy: http::RetryPolicy::default(),
         }
     }

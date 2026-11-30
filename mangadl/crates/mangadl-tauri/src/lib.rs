@@ -448,6 +448,9 @@ fn desktop_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri:
 /// Единый setup (у Builder он один: второй `.setup` заменил бы первый).
 fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     use tauri::Manager;
+    // Сервер обновил куки сессии (ReadManga ротирует remember-me) — сохраняем
+    // туда же, где лежит токен; без этого каждый запрос сжигал бы вход.
+    mangadl_core::session_jar::set_rotation_sink(account_hub::persist_rotation);
     // Мост доступен всем адаптерам через bridge::global() (registry не меняется).
     #[cfg(desktop)]
     mangadl_core::bridge::set_global(std::sync::Arc::new(headless_bridge::WebviewBridge::new(

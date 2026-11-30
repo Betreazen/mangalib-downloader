@@ -147,6 +147,21 @@ impl AccountHub {
 
 // ---------- Токены сайтов: аккаунт, иначе v2-файл ----------
 
+/// Приёмник ротации сессии сайта (ядро, `session_jar`): сервер обновил куки
+/// (ReadManga ротирует remember-me через `Set-Cookie`). Сохраняем, только если в
+/// хранилище всё ещё прежнее значение — иначе гостевой jar окна входа или
+/// устаревший jar перетёр бы свежий вход.
+pub fn persist_rotation(source_id: &str, prev: &str, next: &str) {
+    if tokens().get(source_id).map(|t| t.trim()) != Some(prev.trim()) {
+        tracing::debug!(source = %source_id, "ротация не для сохранённого входа — не пишу");
+        return;
+    }
+    match save_token(source_id, next) {
+        Ok(()) => tracing::debug!(source = %source_id, "сохранил обновлённые куки сессии"),
+        Err(e) => tracing::warn!(source = %source_id, error = %e, "не сохранить куки сессии"),
+    }
+}
+
 /// Эффективные токены для источников: из аккаунта (личный, иначе мастер),
 /// без входа — `tokens.json` v2.
 pub fn tokens() -> HashMap<String, String> {
