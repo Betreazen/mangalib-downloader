@@ -27,7 +27,7 @@ export function DevicePicker({ m, value, onChange }: { m: TitleModel; value: str
   const here = useHere();
   if (!m.uid || others.length === 0) return null;
   return (
-    <label className="relative mob:min-w-0 mob:flex-[1_1_0]">
+    <label className="relative mob:min-w-0 mob:flex-[3_1_0]">
       <span className="sr-only">Куда скачать</span>
       <select
         value={value}

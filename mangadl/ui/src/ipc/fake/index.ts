@@ -28,8 +28,9 @@ export const scenario = (new URLSearchParams(location.search).get("fake") ?? "de
 
 const now = () => Date.now();
 const STILL = new URLSearchParams(location.search).has("still");
-/** `?phone` — приложение на телефоне (bootstrap.desktop = false), это устройство — телефон. */
-const PHONE = new URLSearchParams(location.search).has("phone");
+/** `&platform=android` — фейк в роли телефона: bootstrap.desktop = false
+ * (команды трея при этом есть — на Android это заглушки, как в pc_stubs.rs). */
+const PHONE = new URLSearchParams(location.search).get("platform") === "android";
 const delay = (ms: number) =>
   new Promise((r) => setTimeout(r, scenario === "slow" ? ms * 10 : ms));
 

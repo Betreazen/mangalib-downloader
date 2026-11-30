@@ -129,7 +129,7 @@ test("прогресс сохраняется при выходе — «Прод
   await page.keyboard.press("ArrowRight");
   await expect(counter(page)).toHaveText(/^3 \//);
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("link", { name: "▶ Продолжить: гл. 370, стр. 3" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Продолжить · гл. 370, стр. 3" })).toBeVisible();
 });
 
 test("вебтун: вертикальный режим и тост «По страницам»", async ({ page }) => {

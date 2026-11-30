@@ -38,10 +38,10 @@ describe("readTarget", () => {
 });
 
 describe("hereOf", () => {
-  it("телефон — «Этот телефон», ПК и неизвестно — «Этот ПК»", () => {
-    expect(hereOf(false).name).toBe("Этот телефон");
-    expect(hereOf(false).to).toBe("на этот телефон");
-    expect(hereOf(true).name).toBe("Этот ПК");
-    expect(hereOf(undefined).to).toBe("на этот ПК");
+  it("телефон — «Этот телефон», ПК — «Этот ПК»", () => {
+    expect(hereOf(true).name).toBe("Этот телефон");
+    expect(hereOf(true).to).toBe("на этот телефон");
+    expect(hereOf(false).name).toBe("Этот ПК");
+    expect(hereOf(false).to).toBe("на этот ПК");
   });
 });

@@ -134,7 +134,8 @@ export function More({ m }: { m: TitleModel }) {
               else void send(target, source_id, manga_id, keysOf(chosen), branch === "auto" ? null : branch || null);
             }}
           >
-            Скачать выбранное
+            <span className="mob:hidden">Скачать выбранное</span>
+            <span className="hidden mob:inline">Скачать</span>
           </Button>
         </span>
       </footer>

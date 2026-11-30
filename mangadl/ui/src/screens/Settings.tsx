@@ -16,7 +16,7 @@ import { Chip } from "../components/Chip";
 import { Switch } from "../components/Switch";
 import { TrayAutostart } from "../components/TrayAutostart";
 import { call, has, on } from "../ipc/api";
-import { useAuth, useAutoRule, useBootstrap, useDevices, useOutputRoot, usePatchSettings, useSettings } from "../ipc/queries";
+import { useAuth, useAutoRule, useBootstrap, useDevices, useOutputRoot, usePatchSettings, usePhone, useSettings } from "../ipc/queries";
 import type { AuthStatus, AutoMode, DeviceView, LoginRow, MovePlan } from "../ipc/types";
 import { ago, plural, size } from "../lib/format";
 import { device } from "../state/device";
@@ -37,14 +37,18 @@ export function Settings() {
   return (
     <div className="px-9 pt-7 pb-9 mob:px-4 mob:pt-4">
       <div className="grid grid-cols-[220px_minmax(0,1fr)] gap-8 max-lg:grid-cols-1 mob:gap-5">
-        <nav aria-label="Подразделы настроек" className="flex flex-col gap-1">
-          <h1 className="font-display m-0 mb-5 text-[34px] leading-none font-normal">Настройки</h1>
+        {/* Телефон: подразделы — чипами в несколько строк, а не столбиком на полэкрана. */}
+        <nav aria-label="Подразделы настроек" className="flex flex-col gap-1 mob:flex-row mob:flex-wrap mob:gap-1.5">
+          <h1 className="font-display m-0 mb-5 text-[34px] leading-none font-normal mob:mb-2 mob:basis-full mob:text-[28px]">Настройки</h1>
           {SECTIONS.map(([id, label]) => (
             <Link
               key={id}
               href={`/settings/${id}`}
               aria-current={id === section ? "page" : undefined}
-              className={clsx("border-l-2 px-3 py-2 text-[14px] font-medium no-underline", id === section ? "border-accent-2 bg-panel font-semibold text-fg" : "border-transparent text-fg-2")}
+              className={clsx(
+                "border-l-2 px-3 py-2 text-[14px] font-medium no-underline mob:flex mob:min-h-11 mob:items-center mob:border-2 mob:py-1.5 mob:text-[13px]",
+                id === section ? "border-accent-2 bg-panel font-semibold text-fg" : "border-transparent text-fg-2 mob:border-rule-soft",
+              )}
             >
               {label}
             </Link>
@@ -67,8 +71,9 @@ export function Settings() {
  * профиль и синк в «Аккаунте»; остальные подразделы плоские, как в макете. */
 function Card({ title, action, children, accent, framed }: { title: string; action?: ReactNode; children: ReactNode; accent?: boolean; framed?: boolean }) {
   return (
-    <section className={clsx("flex flex-col gap-3", framed ? "border-2 border-rule bg-panel p-5" : "border-t-2 border-rule pt-3", accent && "shadow-[6px_6px_0_var(--accent-2)]")}>
-      <div className="flex items-center justify-between gap-3">
+    <section className={clsx("flex flex-col gap-3", framed ? "border-2 border-rule bg-panel p-5 mob:p-4" : "border-t-2 border-rule pt-3", accent && "shadow-[6px_6px_0_var(--accent-2)] mob:shadow-[4px_4px_0_var(--accent-2)]")}>
+      {/* Телефон: длинное действие («Синхронизировать сейчас») уходит под заголовок, а не за край. */}
+      <div className="flex items-center justify-between gap-3 mob:flex-wrap mob:gap-2">
         <h2 className="eyebrow m-0">{title}</h2>
         {action}
       </div>
@@ -77,10 +82,16 @@ function Card({ title, action, children, accent, framed }: { title: string; acti
   );
 }
 
+/** Кнопки Настроек на телефоне: тач-цель 44 px, но без ПК-полей (UI-SPEC § 3). */
+const TAP = "mob:min-h-11 mob:px-3.5 mob:py-1.5 mob:text-[13px]";
+
 function Row({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-t border-rule-soft pt-3 first:border-t-0 first:pt-0 mob:flex-wrap mob:gap-3">
-      <span className="flex min-w-0 flex-col mob:min-w-[55%] mob:flex-1">
+    // Телефон: подпись с basis 0 — короткое действие (кнопка, переключатель)
+    // остаётся справа, длинное переносится строкой ниже; длинные значения
+    // (имя устройства, путь, URL) рвутся где угодно, а не распирают строку.
+    <div className="flex items-center justify-between gap-4 border-t border-rule-soft pt-3 first:border-t-0 first:pt-0 mob:flex-wrap mob:gap-x-3 mob:gap-y-2">
+      <span className="flex min-w-0 flex-col [overflow-wrap:anywhere] mob:min-w-[50%] mob:flex-1 mob:basis-0">
         <b className="text-[14px]">{title}</b>
         {hint && <span className="text-[12px] text-dim">{hint}</span>}
       </span>
@@ -96,6 +107,7 @@ function Account() {
   const auth = useAuth();
   const [, navigate] = useLocation();
   const a = auth.data;
+  const phone = usePhone();
   const [editing, setEditing] = useState(false);
   const [nick, setNick] = useState("");
   const [unsynced, setUnsynced] = useState<number | null>(null);
@@ -158,16 +170,17 @@ function Account() {
   return (
     <>
       <Card title="Профиль" accent framed>
-        <div className="flex items-center gap-4">
+        {/* Телефон: «Сменить ник» — строкой под именем (сбоку тексту оставалось ~90 px). */}
+        <div className="flex items-center gap-4 mob:flex-wrap mob:gap-x-3 mob:gap-y-3">
           <Avatar nick={a?.nick ?? "?"} size={56} />
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-w-0 flex-1 flex-col [overflow-wrap:anywhere]">
             {editing ? (
-              <span className="flex gap-2">
-                <input value={nick} onChange={(e) => setNick(e.target.value)} aria-label="Новый ник" maxLength={24} autoFocus className="border-2 border-rule bg-bg-deep px-2 py-1 text-fg" />
-                <Button size="sm" variant="primary" onClick={() => void saveNick()}>
+              <span className="flex flex-wrap gap-2">
+                <input value={nick} onChange={(e) => setNick(e.target.value)} aria-label="Новый ник" maxLength={24} autoFocus className="min-w-0 border-2 border-rule bg-bg-deep px-2 py-1 text-fg mob:min-h-11 mob:w-full" />
+                <Button size="sm" variant="primary" className={TAP} onClick={() => void saveNick()}>
                   Сохранить
                 </Button>
-                <Button size="sm" onClick={() => setEditing(false)}>
+                <Button size="sm" className={TAP} onClick={() => setEditing(false)}>
                   Отмена
                 </Button>
               </span>
@@ -178,6 +191,7 @@ function Account() {
           </div>
           {!editing && (
             <Button
+              className={clsx(TAP, "mob:w-full")}
               onClick={() => {
                 setNick(a?.nick ?? "");
                 setEditing(true);
@@ -191,37 +205,48 @@ function Account() {
 
       <Theme />
 
-      <Card title="Синхронизация" framed action={<Button onClick={syncNow}>Синхронизировать сейчас</Button>}>
-        <div className="grid grid-cols-2 gap-3">
-          <div className="flex flex-col border-2 border-rule-soft p-3">
-            <b className="font-display text-[22px] font-normal">{a?.last_sync ? ago(a.last_sync) : "ещё не было"}</b>
+      <Card
+        title="Синхронизация"
+        framed
+        action={
+          <Button className={clsx(TAP, "whitespace-nowrap mob:w-full")} onClick={syncNow}>
+            Синхронизировать сейчас
+          </Button>
+        }
+      >
+        <div className="grid grid-cols-2 gap-3 mob:gap-2">
+          <div className="flex min-w-0 flex-col border-2 border-rule-soft p-3 mob:p-2.5">
+            <b className="font-display text-[22px] font-normal mob:text-[17px]">{a?.last_sync ? ago(a.last_sync) : "ещё не было"}</b>
             <span className="eyebrow">последний обмен</span>
           </div>
-          <div className="flex flex-col border-2 border-rule-soft p-3">
-            <b className={clsx("font-display text-[22px] font-normal", (a?.pending ?? 0) > 0 && "text-warn")}>{a?.pending ?? 0}</b>
-            <span className="eyebrow">изменений ждут отправки</span>
+          <div className="flex min-w-0 flex-col border-2 border-rule-soft p-3 mob:p-2.5">
+            <b className={clsx("font-display text-[22px] font-normal mob:text-[17px]", (a?.pending ?? 0) > 0 && "text-warn")}>{a?.pending ?? 0}</b>
+            <span className="eyebrow">ждут отправки</span>
           </div>
         </div>
-        <span className="num text-[12px] text-dim">сервер: {a?.server}</span>
+        <span className="num text-[12px] [overflow-wrap:anywhere] text-dim">сервер: {a?.server}</span>
       </Card>
 
       <Devices />
 
-      <Card title="Импорт из v2" framed>
-        <Row title="Старая библиотека" hint="Найти библиотеку v2 в папке и перенести прогресс, закладки, входы">
-          <Button onClick={() => navigate("/welcome/import")}>Найти…</Button>
-        </Row>
-        <Row title="Файл экспорта" hint="mangadl-state.json из прошлой версии">
-          <Button onClick={() => void importFile()}>Выбрать файл…</Button>
-        </Row>
-      </Card>
+      {/* v2 была только на ПК, а файлы на телефоне не выбрать (bootstrap.desktop). */}
+      {!phone && (
+        <Card title="Импорт из v2" framed>
+          <Row title="Старая библиотека" hint="Найти библиотеку v2 в папке и перенести прогресс, закладки, входы">
+            <Button onClick={() => navigate("/welcome/import")}>Найти…</Button>
+          </Row>
+          <Row title="Файл экспорта" hint="mangadl-state.json из прошлой версии">
+            <Button onClick={() => void importFile()}>Выбрать файл…</Button>
+          </Row>
+        </Card>
+      )}
 
-      <section className="flex items-center justify-between gap-4 border-2 border-crit/60 p-5">
-        <span className="flex flex-col">
+      <section className="flex items-center justify-between gap-4 border-2 border-crit/60 p-5 mob:gap-3 mob:p-4">
+        <span className="flex min-w-0 flex-col">
           <b>Выйти из аккаунта</b>
-          <span className="text-[13px] text-dim">прогресс останется на сервере, скачанная манга — на диске</span>
+          <span className="text-[13px] text-dim">прогресс останется на сервере, скачанная манга — на {phone ? "телефоне" : "диске"}</span>
         </span>
-        <Button variant="danger" onClick={() => void logout(false)}>
+        <Button variant="danger" className={TAP} onClick={() => void logout(false)}>
           Выйти
         </Button>
       </section>
@@ -270,7 +295,7 @@ function Devices() {
           title={d.name}
           hint={[OS(d.platform), d.app_version && `v${d.app_version}`, !d.this_device && `был ${ago(d.last_seen)}`, `${d.chapters.toLocaleString("ru-RU")} глав`].filter(Boolean).join(" · ")}
         >
-          {d.this_device ? <Chip tone="ok">сейчас</Chip> : <Button onClick={() => void revoke(d)}>Выйти на нём</Button>}
+          {d.this_device ? <Chip tone="ok">сейчас</Chip> : <Button className={TAP} onClick={() => void revoke(d)}>Выйти на нём</Button>}
         </Row>
       ))}
     </Card>
@@ -291,7 +316,7 @@ function Theme() {
             role="radio"
             aria-checked={theme === id}
             onClick={() => patch.mutate({ theme: id })}
-            className={clsx("cursor-pointer border-2 px-4 py-2 text-[14px] font-semibold", theme === id ? "border-rule bg-fg text-bg" : "border-rule-soft text-fg-2")}
+            className={clsx("cursor-pointer border-2 px-4 py-2 text-[14px] font-semibold mob:min-h-11", theme === id ? "border-rule bg-fg text-bg" : "border-rule-soft text-fg-2")}
           >
             {label}
           </button>
@@ -359,7 +384,7 @@ function Sites() {
         action={
           <span className="flex items-center gap-3 text-[12px] text-dim">
             {lastCheck > 0 && <span>проверено {ago(lastCheck)}</span>}
-            <Button size="sm" disabled={checking} onClick={checkNow}>
+            <Button size="sm" className={TAP} disabled={checking} onClick={checkNow}>
               {checking ? "Проверяю…" : "Проверить входы"}
             </Button>
           </span>
@@ -383,12 +408,12 @@ function Sites() {
                 <LoginChip row={row} />
                 {mine ? <Chip>личный</Chip> : master.has(s.id) && <Chip tone="m">общий</Chip>}
                 {canLogin.has(s.id) && (
-                  <Button size="sm" variant={expired ? "primary" : "secondary"} onClick={() => void call("open_login", { sourceId: s.id })}>
+                  <Button size="sm" className={TAP} variant={expired ? "primary" : "secondary"} onClick={() => void call("open_login", { sourceId: s.id })}>
                     {expired ? "Войти заново" : mine ? "Перевойти" : master.has(s.id) ? "Войти своим" : "Войти"}
                   </Button>
                 )}
                 {mine && (
-                  <Button size="sm" onClick={() => void call("clear_token", { sourceId: s.id }).then(refresh)}>
+                  <Button size="sm" className={TAP} onClick={() => void call("clear_token", { sourceId: s.id }).then(refresh)}>
                     Выйти
                   </Button>
                 )}
@@ -432,7 +457,7 @@ function ManualToken({ sources, onSaved }: { sources: { id: string; name: string
     <details className="text-[13px]">
       <summary className="cursor-pointer text-link">Вставить токен вручную</summary>
       <form
-        className="mt-2 flex gap-2"
+        className="mt-2 flex flex-wrap gap-2"
         onSubmit={(e) => {
           e.preventDefault();
           if (!sid || !tok.trim()) return;
@@ -451,7 +476,7 @@ function ManualToken({ sources, onSaved }: { sources: { id: string; name: string
             </option>
           ))}
         </select>
-        <input value={tok} onChange={(e) => setTok(e.target.value)} placeholder="Bearer… / Cookie: …" aria-label="Токен" className="flex-1 border-2 border-rule-soft bg-bg-deep px-2 py-1.5 text-fg" />
+        <input value={tok} onChange={(e) => setTok(e.target.value)} placeholder="Bearer… / Cookie: …" aria-label="Токен" className="min-w-0 flex-1 border-2 border-rule-soft bg-bg-deep px-2 py-1.5 text-fg" />
         <Button type="submit" size="sm">
           Сохранить
         </Button>
@@ -464,7 +489,7 @@ function Download() {
   const s = useSettings().data ?? {};
   const patch = usePatchSettings();
   const root = useOutputRoot();
-  const boot = useBootstrap();
+  const phone = usePhone();
   const free = useQuery({ queryKey: ["disk-free", root], queryFn: () => call("disk_free", { path: root }), enabled: !!root, retry: false });
   const moving = useMove((m) => m.active);
   const progress = useMove((m) => m.progress);
@@ -484,8 +509,8 @@ function Download() {
   };
   return (
     <Card title="Скачивание">
-      <Row title="Папка на этом ПК" hint={`${root}${free.data != null ? ` · свободно ${Math.round(free.data / 1024 ** 3)} ГБ` : ""}`}>
-        {boot.data?.desktop !== false && (
+      <Row title={phone ? "Память телефона" : "Папка на этом ПК"} hint={`${root}${free.data != null ? ` · свободно ${Math.round(free.data / 1024 ** 3)} ГБ` : ""}`}>
+        {!phone && (
           <Button onClick={() => void pick()} disabled={moving}>
             Изменить
           </Button>
@@ -529,7 +554,7 @@ function Download() {
           value={s.trackerHours ?? 6}
           aria-label="Часы между проверками"
           onChange={(e) => patch.mutate({ trackerHours: Math.min(48, Math.max(1, Number(e.target.value) || 6)) })}
-          className="num w-20 border-2 border-rule-soft bg-bg-deep px-2 py-1 text-fg"
+          className="num w-20 border-2 border-rule-soft bg-bg-deep px-2 py-1 text-fg mob:min-h-11"
         />
       </Row>
       <AutoRule />
@@ -598,7 +623,7 @@ function AutoRule() {
     await call("autodl_rule_set", { mode }).catch((e) => toast.error(String(e)));
   };
   return (
-    <Row title="Новые главы отслеживаемых" hint={rule.data === "selected" ? "Тайтлы отмечаются на их странице: «Качать новые на этом устройстве»" : "Что делать на этом ПК, когда трекер нашёл новое"}>
+    <Row title="Новые главы отслеживаемых" hint={rule.data === "selected" ? "Тайтлы отмечаются на их странице: «Качать новые на этом устройстве»" : "Что делать на этом устройстве, когда трекер нашёл новое"}>
       <div role="radiogroup" aria-label="Новые главы отслеживаемых" className="flex flex-wrap gap-1.5">
         {RULES.map(([id, label]) => (
           <button
@@ -607,7 +632,7 @@ function AutoRule() {
             role="radio"
             aria-checked={rule.data === id}
             onClick={() => void set(id)}
-            className={clsx("cursor-pointer border-2 px-3 py-1.5 text-[13px] font-semibold", rule.data === id ? "border-rule bg-fg text-bg" : "border-rule-soft text-fg-2")}
+            className={clsx("cursor-pointer border-2 px-3 py-1.5 text-[13px] font-semibold mob:min-h-11", rule.data === id ? "border-rule bg-fg text-bg" : "border-rule-soft text-fg-2")}
           >
             {label}
           </button>
@@ -617,21 +642,39 @@ function AutoRule() {
   );
 }
 
+/** Управление читалкой на ПК — клавиши и мышь (Reader.tsx: onKey, onWheel, лупа). */
+const READER_KEYS: [string, string][] = [
+  ["← →, Пробел", "страницы"],
+  ["[ ]", "главы"],
+  ["F", "полный экран"],
+  ["Shift", "лупа ×2.5"],
+  ["Ctrl + колесо", "масштаб"],
+  ["?", "все клавиши"],
+];
+
+/** На телефоне — только то, что читалка умеет пальцем (Reader.tsx: PageView
+ * — три зоны тапа и свайп ≥ 50 px, ScrollView — тап, панели Top/Bottom). */
+const READER_TOUCH: [string, string][] = [
+  ["Тап по краю", "страница назад / вперёд (в RTL — наоборот)"],
+  ["Тап по центру", "показать или скрыть панели"],
+  ["Свайп", "влево — вперёд, вправо — назад"],
+  ["Лента", "листай вверх-вниз, тап — панели"],
+  ["Панель сверху", "масштаб, RTL, лента, закладка, список глав"],
+  ["Панель снизу", "миниатюры страниц и соседние главы"],
+];
+
 function ReaderPrefs() {
+  const phone = usePhone();
   return (
     <Card title="Читалка">
       <p className="m-0 text-[14px] text-fg-2">Масштаб, направление (RTL) и режим (страницы или лента) запоминаются для каждого тайтла и синхронизируются между устройствами.</p>
-      <dl className="m-0 grid grid-cols-[140px_1fr] mob:grid-cols-[110px_minmax(0,1fr)] gap-x-6 mob:gap-x-3 gap-y-1.5 text-[13px]">
-        {[
-          ["← →, Пробел", "страницы"],
-          ["[ ]", "главы"],
-          ["F", "полный экран"],
-          ["Shift", "лупа ×2.5"],
-          ["Ctrl + колесо", "масштаб"],
-          ["?", "все клавиши"],
-        ].map(([k, v]) => (
+      <dl
+        aria-label={phone ? "Управление касаниями" : "Клавиши"}
+        className="m-0 grid grid-cols-[140px_1fr] gap-x-6 gap-y-1.5 text-[13px] mob:grid-cols-[112px_minmax(0,1fr)] mob:gap-x-3 mob:gap-y-2"
+      >
+        {(phone ? READER_TOUCH : READER_KEYS).map(([k, v]) => (
           <div key={k} className="contents">
-            <dt className="num">{k}</dt>
+            <dt className={phone ? "font-semibold" : "num"}>{k}</dt>
             <dd className="m-0 text-fg-2">{v}</dd>
           </div>
         ))}
@@ -693,12 +736,12 @@ function About() {
         hint={[state, u?.checked_at ? `проверено ${ago(u.checked_at * 1000)}` : "", `сервер: ${auth.data?.server ?? "—"}`].filter(Boolean).join(" · ")}
       >
         {u?.configured && (
-          <span className="flex gap-2">
-            <Button disabled={busy} onClick={() => void check()}>
+          <span className="flex flex-wrap gap-2">
+            <Button className={TAP} disabled={busy} onClick={() => void check()}>
               {busy ? "Проверяю…" : "Проверить обновления"}
             </Button>
             {u.available && (
-              <Button variant="primary" disabled={progress != null} onClick={() => void call("update_install").catch((e) => toast.error(String(e)))}>
+              <Button variant="primary" className={TAP} disabled={progress != null} onClick={() => void call("update_install").catch((e) => toast.error(String(e)))}>
                 {progress != null ? `Скачиваю ${progress}%` : `Обновить до ${u.available}`}
               </Button>
             )}

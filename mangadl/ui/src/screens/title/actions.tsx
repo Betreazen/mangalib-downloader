@@ -80,7 +80,7 @@ export function MoreMenu({ disabled, lack, onLack, from, onFrom, picker, classNa
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
-        <Button aria-label="Ещё: недостающее, с главы, куда скачать" className={clsx("!px-0 w-12 self-stretch", className)}>
+        <Button aria-label="Ещё действия" className={clsx("!px-0 w-12 self-stretch", className)}>
           <Ellipsis size={20} aria-hidden="true" />
         </Button>
       </Popover.Trigger>

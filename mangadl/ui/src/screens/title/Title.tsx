@@ -188,7 +188,7 @@ function Hero({ m }: { m: TitleModel }) {
             {picker}
           </div>
           <MoreMenu
-            className="hidden mob:inline-flex mob:h-11"
+            className="!hidden mob:!inline-flex mob:h-11"
             disabled={noDl}
             lack={best ? lack.length : 0}
             onLack={() => go(lack, keysOf(lack))}

@@ -1,9 +1,12 @@
 // Трей и автозапуск (D26, команды S4): состояние хранит S4, фронт читает
 // tray_get/autostart_get и пишет *_set. Вне Tauri/S4 блока нет (§ 5.4).
+// На телефоне команды есть (заглушки pc_stubs.rs), но трея и автозапуска
+// Windows там нет — блок прячем по платформе, а не по has().
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { queryClient } from "../app/runtime";
 import { call, has } from "../ipc/api";
+import { usePhone } from "../ipc/queries";
 import { Switch } from "./Switch";
 
 function usePref(get: "tray_get" | "autostart_get", set: "tray_set" | "autostart_set") {
@@ -22,7 +25,8 @@ function usePref(get: "tray_get" | "autostart_get", set: "tray_set" | "autostart
 export function TrayAutostart({ compact }: { compact?: boolean }) {
   const [tray, setTray] = usePref("tray_get", "tray_set");
   const [auto, setAuto] = usePref("autostart_get", "autostart_set");
-  if (!has("tray_get") || tray === undefined || auto === undefined) return null;
+  const phone = usePhone();
+  if (phone || !has("tray_get") || tray === undefined || auto === undefined) return null;
   const hint = (t: string) => <span className={compact ? "-mt-2 pl-[50px] text-[12px] text-dim" : "text-[12px] text-dim"}>{t}</span>;
   return (
     <section className="flex flex-col gap-3">

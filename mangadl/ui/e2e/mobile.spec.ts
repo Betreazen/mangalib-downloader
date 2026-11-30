@@ -1,4 +1,4 @@
-// Экраны S2 на телефоне (≤ 700 px, isMobile + hasTouch, фейк `?phone` —
+// Экраны S2 на телефоне (≤ 700 px, isMobile + hasTouch, фейк `&platform=android` —
 // bootstrap.desktop = false): нет горизонтального переполнения, кнопка
 // «Читать/Продолжить» на тайтле и в «Моё», подписи «Этот телефон», компактные
 // кнопки. Снимки для отчёта — при SHOTS=<папка>.
@@ -7,7 +7,7 @@ import { FROZEN } from "./fixtures";
 
 const SHOTS = process.env.SHOTS;
 const B = encodeURIComponent("Берсерк");
-const PHONE = "/?fake=default&phone";
+const PHONE = "/?fake=default&platform=android";
 
 const SCREENS: [string, string][] = [
   ["main", "/"],
@@ -78,7 +78,7 @@ for (const width of [360, 412]) {
       await page.goto(`${PHONE}#/title?dir=${B}`);
       const read = page.getByRole("button", { name: "Продолжить · гл. 372, стр. 12" });
       const all = page.getByRole("button", { name: /^Скачать всё · 374 гл\.$/ });
-      const more = page.getByRole("button", { name: /^Ещё:/ });
+      const more = page.getByRole("button", { name: "Ещё действия" });
       await expect(read).toBeVisible();
       await expect(all).toBeVisible();
       await touchSize(read);
@@ -129,6 +129,7 @@ test("ПК: на тайтле кнопка «Продолжить» и подп�
   await page.goto(`/?fake=default#/title?dir=${B}`);
   await expect(page.getByRole("button", { name: "Продолжить · гл. 372, стр. 12" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Недостающее · 2 гл." })).toBeVisible(); // ряд ПК не прячется
+  await expect(page.getByRole("button", { name: "Ещё действия" })).toHaveCount(0); // «⋯» — только телефону
   await expect(page.getByRole("img", { name: /^Этот ПК · скачано/ })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Куда скачать" }).locator("option").first()).toHaveText("на этот ПК");
 });

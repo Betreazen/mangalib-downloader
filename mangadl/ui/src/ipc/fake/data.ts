@@ -127,7 +127,7 @@ export const trackReports = (): T.TrackReport[] => [
   { dir: "Человек-бензопила", title: "Человек-бензопила", new_chapters: 1, downloaded: 0, errors: [] },
 ];
 
-/** phone (`?phone`): это устройство — телефон Realme, ПК — одно из других. */
+/** phone (`&platform=android`): это устройство — телефон Realme, ПК — одно из других. */
 export const devices = (now: number, phone = false): T.DeviceView[] => [
   ...(phone
     ? [{ id: "dev-realme", name: "Realme", platform: "android", app_version: "3.0.0", created_at: now - 86400_000, last_seen: now, current: true, this_device: true, chapters: 372 }]
