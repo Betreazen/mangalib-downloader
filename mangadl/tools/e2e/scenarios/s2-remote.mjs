@@ -21,9 +21,8 @@ async function until(what, fn, { timeout = 30_000, every = 1000 } = {}) {
 
 export default async function s2remote({ launch, server, deviceSim, journal, android }) {
   if (android) throw new Error("s2-remote — сценарий ПК");
-  const { app, srv, email } = await launchSignedIn({ launch, server });
+  const { app, srv, email, deviceId: me } = await launchSignedIn({ launch, server });
   const phone = deviceSim({ server: srv.url, name: "Телефон (сим)", session: await srv.devSession(email, "Телефон (сим)") });
-  const me = "e2e-pc"; // device_id засеянного дома (launchSignedIn)
   let uid, mangaId, dir;
 
   await journal.step("ПК качает тайтл → телефон видит главы ПК", async () => {

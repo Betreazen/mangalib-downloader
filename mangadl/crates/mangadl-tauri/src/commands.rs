@@ -226,9 +226,16 @@ fn note_download(
         hub.reports
             .add(Some(source_id), "download", "chapter_failed");
     }
-    let (Some(a), Some(meta)) = (hub.active(), library.read_meta(title)) else {
+    let (Some(a), Some(mut meta)) = (hub.active(), library.read_meta(title)) else {
         return;
     };
+    // D60: тайтл уже есть в аккаунте (скачан на другом ПК) — сразу его uid,
+    // чтобы прогресс не отвязался и тайтл не задвоился до склейки на сервере.
+    if let Ok(Some(uid)) = a.account.uid_for_sources(&meta.sources) {
+        if uid != meta.uid && library.set_uid(title, &uid).is_ok() {
+            meta.uid = uid;
+        }
+    }
     if let Err(e) = a.account.put_title(&meta) {
         tracing::warn!(error = %e, "тайтл не записан в аккаунт");
     }

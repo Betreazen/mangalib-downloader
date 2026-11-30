@@ -39,5 +39,9 @@ downloads.store.subscribe((s, prev) => {
 });
 on("tracker://done", () => void queryClient.invalidateQueries({ queryKey: ["tracker"] }));
 on("sync://done", () => {
-  for (const k of ["auth", "history", "settings", "library"]) void queryClient.invalidateQueries({ queryKey: [k] });
+  for (const k of ["auth", "history", "settings"]) void queryClient.invalidateQueries({ queryKey: [k] });
+  // Синк меняет состояние тайтлов (library_title, тайтлы без папки), а не папки
+  // на диске. library_list не трогаем: он публикует инвентарь, публикация пинает
+  // синк — по sync://done выходил опрос раз в секунду (S4).
+  void queryClient.invalidateQueries({ queryKey: ["library"], predicate: (q) => q.queryKey.length > 2 });
 });

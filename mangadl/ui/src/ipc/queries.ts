@@ -4,7 +4,7 @@ import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { queryClient } from "../app/runtime";
 import { device, useDevice } from "../state/device";
-import { call } from "./api";
+import { call, has } from "./api";
 import type { AutoOutcome, HistoryKind, LibraryTitleDetail, RecentValue, SyncedSettings, HistoryItem } from "./types";
 
 export const useBootstrap = () =>
@@ -71,6 +71,20 @@ export function useLibraryDetails() {
 }
 
 export const useTracker = () => useQuery({ queryKey: ["tracker", "status"], queryFn: () => call("tracker_status") });
+
+/** Тайтлы аккаунта без папки на этом ПК (S1, D60): прогресс и «отслеживаю» с других устройств. */
+export function useNoDirTitles() {
+  const root = useOutputRoot();
+  return useQuery({
+    queryKey: ["library", root, "nodir"],
+    queryFn: () => call("titles_without_dir", { outputRoot: root }),
+    enabled: !!root && has("titles_without_dir"),
+  });
+}
+
+/** Состояние тайтла по uid — экран Тайтла без папки. */
+export const useUidState = (uid: string | null | undefined) =>
+  useQuery({ queryKey: ["uid-state", uid], queryFn: () => call("state_by_uid", { uid: uid! }), enabled: !!uid && has("state_by_uid") });
 
 /** Итоги автоскачки за сессию (копит background.ts из tracker://auto). */
 export const useAutoOutcomes = () =>

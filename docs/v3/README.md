@@ -36,6 +36,7 @@ tidewill — `https://193-181-219-218.sslip.io` (D52; деплой — [deploy/]
 | [mockups/](mockups/) | исходники макетов с холста |
 | [GOOGLE-OAUTH.md](GOOGLE-OAUTH.md) | как создать OAuth client в Google Cloud |
 | [ORCHESTRATION.md](ORCHESTRATION.md) · [STATUS.md](STATUS.md) | параллельная работа S1–S5: ветки, зоны, отчёты, правила; доска статуса |
+| [ACCEPTANCE.md](ACCEPTANCE.md) · [S1-SIM.md](S1-SIM.md) | приёмка ПК-фазы на двух ПК (D37); ручные прогоны синка и входа через Google |
 
 ## Подпроекты (D35)
 

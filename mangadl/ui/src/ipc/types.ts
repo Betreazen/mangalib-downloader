@@ -348,6 +348,9 @@ export interface InvEntry {
   this_device: boolean;
   count: number;
   label: string;
+  /** Из записи title того же uid (S4); пусто, если записи нет. */
+  title?: string;
+  cover_url?: string;
 }
 
 export interface InvDetail extends InvEntry {
@@ -400,6 +403,27 @@ export interface AutoOutcome {
   title: string;
   action: "download" | "notify";
   count: number;
+}
+
+// ---- S1 (D60): тайтлы аккаунта без папки на этом устройстве ----
+
+/** Тайтл аккаунта, у которого нет папки в outputRoot (titles_without_dir). */
+export interface NoDirTitle {
+  uid: string;
+  title: string;
+  cover_url: string;
+  adult?: boolean;
+  tracked: boolean;
+  progress: Progress | null;
+  /** Последняя правка тайтла, мс (список — новые сначала). */
+  updated_at: number;
+}
+
+/** state_by_uid: состояние тайтла из аккаунта, без папки. */
+export interface UidState {
+  uid: string;
+  meta: { title: string; cover_url: string; adult?: boolean; sources: Record<string, string> } | null;
+  state: TitleState;
 }
 
 // ---- предварительно: команды пока нет ----

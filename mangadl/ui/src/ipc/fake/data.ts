@@ -100,6 +100,19 @@ export function recent(now: number): T.HistoryItem<T.RecentValue>[] {
   }));
 }
 
+/** Тайтлы аккаунта без папки на этом ПК (S1, D60): читал на телефоне. */
+interface NoDirSeed {
+  title: string;
+  adult?: boolean;
+  tracked: boolean;
+  progress: { chapter: string; page: number; agoMin: number } | null;
+  bookmarks: [string, number, string][];
+}
+export const noDir = (): NoDirSeed[] => [
+  { title: "Бродяга", tracked: true, progress: { chapter: "14-120", page: 4, agoMin: 60 * 30 }, bookmarks: [["14-118", 9, "дуэль"]] },
+  { title: "Ходячий замок", tracked: false, progress: null, bookmarks: [] },
+];
+
 /** uid тайтла фейка — стабильный по названию. */
 export const uidOf = (title: string) => `uid-${title}`;
 
@@ -121,7 +134,9 @@ export const devices = (now: number): T.DeviceView[] => [
   { id: "dev-phone", name: "Телефон", platform: "android", app_version: "3.0.0", created_at: now - 30 * 86400_000, last_seen: now - 26 * 3600_000, current: false, this_device: false, chapters: 410 },
 ];
 
-const seg = (device_id: string, from: number, to: number): T.InvDetail => ({
+const seg = (device_id: string, from: number, to: number, title = ""): T.InvDetail => ({
+  title,
+  cover_url: "",
   device_id,
   this_device: false,
   count: to - from + 1,
@@ -134,4 +149,6 @@ const seg = (device_id: string, from: number, to: number): T.InvDetail => ({
 export const inventory = (): Record<string, T.InvDetail[]> => ({
   [uidOf("Берсерк")]: [seg("dev-phone", 360, 374)],
   [uidOf("Провожающая в последний путь Фрирен")]: [seg("dev-phone", 1, 60)],
+  // Только на телефоне: папки на ПК нет.
+  [uidOf("Бродяга")]: [seg("dev-phone", 1, 60, "Бродяга")],
 });

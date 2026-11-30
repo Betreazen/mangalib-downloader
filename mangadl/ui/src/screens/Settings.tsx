@@ -252,7 +252,7 @@ function Devices() {
         <Row
           key={d.id}
           title={d.name}
-          hint={[OS(d.platform), `v${d.app_version}`, d.this_device ? "сейчас" : `был ${ago(d.last_seen)}`, `${d.chapters.toLocaleString("ru-RU")} глав`].join(" · ")}
+          hint={[OS(d.platform), d.app_version && `v${d.app_version}`, !d.this_device && `был ${ago(d.last_seen)}`, `${d.chapters.toLocaleString("ru-RU")} глав`].filter(Boolean).join(" · ")}
         >
           {d.this_device ? <Chip tone="ok">сейчас</Chip> : <Button onClick={() => void revoke(d)}>Выйти на нём</Button>}
         </Row>

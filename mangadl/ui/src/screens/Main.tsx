@@ -9,8 +9,8 @@ import { Button } from "../components/Button";
 import { Chip } from "../components/Chip";
 import { Cover } from "../components/Cover";
 import { call } from "../ipc/api";
-import { useAutoOutcomes, useDevices, useInventoryAll, useLibraryDetails, useOutputRoot, useRecent, useSettings, useTracker } from "../ipc/queries";
-import type { DeviceView, FeedItem, InvEntry, LibraryTitle, LibraryTitleDetail, RecentValue, TrackReport } from "../ipc/types";
+import { useAutoOutcomes, useDevices, useInventoryAll, useLibraryDetails, useNoDirTitles, useOutputRoot, useRecent, useSettings, useTracker } from "../ipc/queries";
+import type { DeviceView, FeedItem, InvEntry, LibraryTitle, LibraryTitleDetail, NoDirTitle, RecentValue, TrackReport } from "../ipc/types";
 import { onDevice } from "../lib/remote";
 import { visible } from "../lib/adult";
 import { ago, plural, range } from "../lib/format";
@@ -64,7 +64,14 @@ function Continue({ items, pending }: { items: Item[]; pending: boolean }) {
     .filter((i) => i.detail.state.progress)
     .sort((a, b) => b.detail.state.progress!.updated_at - a.detail.state.progress!.updated_at)[0];
 
-  const elsewhere = useElsewhere(cur?.detail.meta?.uid);
+  // Тайтл аккаунта без папки на этом ПК (S1, D60): читали на другом устройстве позже.
+  const adult = useSettings().data?.adult ?? false;
+  const nd = visible(useNoDirTitles().data ?? [], adult)
+    .filter((a) => a.progress)
+    .sort((a, b) => b.progress!.updated_at - a.progress!.updated_at)[0];
+  const ndNewer = !!nd && (!cur || nd.progress!.updated_at > cur.detail.state.progress!.updated_at);
+  const elsewhere = useElsewhere(ndNewer ? nd?.uid : cur?.detail.meta?.uid);
+  if (ndNewer) return <NoDirHero a={nd!} elsewhere={elsewhere} />;
   if (!cur) {
     return (
       <article className="rise flex flex-col justify-center gap-3 border-2 border-rule bg-panel p-[22px]">
@@ -110,6 +117,37 @@ function Continue({ items, pending }: { items: Item[]; pending: boolean }) {
             Продолжить
           </Button>
           <Button onClick={() => navigate(`/title?dir=${encodeURIComponent(t.dir)}`)}>К главам</Button>
+        </span>
+      </div>
+    </article>
+  );
+}
+
+/** «Продолжить чтение» для тайтла без глав на этом ПК: читалки нет, ведём в тайтл. */
+function NoDirHero({ a, elsewhere }: { a: NoDirTitle; elsewhere: { entry: InvEntry; device?: DeviceView }[] }) {
+  const [, navigate] = useLocation();
+  const p = a.progress!;
+  return (
+    <article className="rise flex gap-[22px] border-2 border-rule bg-panel p-[22px] shadow-[6px_6px_0_var(--accent-2)]">
+      <Cover title={a.title} src={a.cover_url} label={26} className="w-[170px]" />
+      <div className="flex min-w-0 flex-col gap-3">
+        <span className="eyebrow">Продолжить чтение</span>
+        <h2 className="font-display m-0 text-[30px] leading-[1.05] font-normal">{a.title}</h2>
+        <span className="num text-[13px] text-fg-2">
+          глава {p.chapter.slice(p.chapter.indexOf("-") + 1)} · стр. {p.page + 1} · {ago(p.updated_at * 1000)}
+        </span>
+        <span className="flex flex-wrap gap-2">
+          <Chip>на этом ПК глав нет</Chip>
+          {elsewhere.map(({ entry, device }) => (
+            <Chip key={entry.device_id} tone="other">
+              {onDevice(device)} {entry.label}
+            </Chip>
+          ))}
+        </span>
+        <span className="mt-auto flex flex-wrap gap-2.5">
+          <Button variant="primary" onClick={() => navigate(`/title?uid=${encodeURIComponent(a.uid)}`)}>
+            К тайтлу
+          </Button>
         </span>
       </div>
     </article>
@@ -201,24 +239,27 @@ function FeedStatus({ item }: { item: FeedItem }) {
   );
 }
 
-function recentCaption(v: RecentValue, lib: Item | undefined, other: { entry: InvEntry; device?: DeviceView } | undefined): string {
+function recentCaption(v: RecentValue, lib: Item | undefined, other: { entry: InvEntry; device?: DeviceView } | undefined, acct?: NoDirTitle): string {
   if (lib && lib.title.chapters > 0) {
     const total = v.chapters ?? lib.title.chapters;
     const readAll = lib.title.chapters > 0 && Object.keys(lib.detail.state.read).length >= total;
     return readAll ? "прочитано" : `на ПК ${lib.title.chapters} / ${total}`;
   }
   if (other) return `${onDevice(other.device)} ${other.entry.label}`;
+  const ap = acct?.progress;
+  if (ap) return `читал: гл. ${ap.chapter.slice(ap.chapter.indexOf("-") + 1)}, стр. ${ap.page + 1}`;
   return v.chapters ? `не скачано · ${v.chapters} гл.` : "не скачано";
 }
 
 export function Recent({ library, adult }: { library: Item[]; adult: boolean }) {
   const recent = useRecent();
+  const nodir = useNoDirTitles();
   const inv = useInventoryAll();
   const devices = useDevices();
   const list = visible((recent.data ?? []).map((h) => ({ ...h, adult: h.value.adult })), adult).slice(0, 6);
   if (list.length === 0) return null;
-  const href = (v: RecentValue, dir?: string) =>
-    dir ? `/title?dir=${encodeURIComponent(dir)}` : `/search?q=${encodeURIComponent(v.title)}`;
+  const href = (v: RecentValue, dir?: string, uid?: string) =>
+    dir ? `/title?dir=${encodeURIComponent(dir)}` : uid ? `/title?uid=${encodeURIComponent(uid)}` : `/search?q=${encodeURIComponent(v.title)}`;
 
   return (
     <section className="rise flex flex-col gap-3.5" style={{ ["--i" as string]: 2 }}>
@@ -229,15 +270,19 @@ export function Recent({ library, adult }: { library: Item[]; adult: boolean }) 
       <div className="grid grid-cols-6 gap-4">
         {list.map(({ key, value: v }) => {
           const l = library.find((i) => i.title.title === v.title);
-          // uid есть только у тайтлов библиотеки: чужое без папки здесь не найти.
+          const acct = l ? undefined : nodir.data?.find((a) => a.title === v.title);
+          // uid — у тайтлов библиотеки; без папки на ПК ищем по названию из инвентаря (S4).
           const uid = l?.detail.meta?.uid;
-          const e = uid ? inv.data?.[uid]?.find((x) => !x.this_device && x.count > 0) : undefined;
+          const remote = (x: InvEntry) => !x.this_device && x.count > 0;
+          const e = uid
+            ? inv.data?.[uid]?.find(remote)
+            : Object.values(inv.data ?? {}).flat().find((x) => remote(x) && x.title === v.title);
           const other = e && { entry: e, device: devices.data?.find((d) => d.id === e.device_id) };
           return (
-            <Link key={key} href={href(v, l?.title.dir)} className="group flex flex-col gap-1.5 text-fg no-underline">
+            <Link key={key} href={href(v, l?.title.dir, acct?.uid)} className="group flex flex-col gap-1.5 text-fg no-underline">
               <Cover title={v.title} src={v.cover_url} className="[@media(hover:hover)]:group-hover:shadow-[4px_4px_0_var(--accent)]" />
               <span className="text-[13px] leading-tight font-semibold">{v.title}</span>
-              <span className="num text-[11px] text-dim">{recentCaption(v, l, other)}</span>
+              <span className="num text-[11px] text-dim">{recentCaption(v, l, other, acct)}</span>
             </Link>
           );
         })}
