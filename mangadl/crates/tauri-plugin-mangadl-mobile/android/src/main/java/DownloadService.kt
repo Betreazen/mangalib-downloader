@@ -79,6 +79,30 @@ class DownloadService : Service() {
             ContextCompat.startForegroundService(ctx, intent)
         }
 
+        const val EVENTS = "mangadl.events"
+
+        /** Уведомление-событие (новые главы, обновление, удалённая команда; § 7). */
+        fun postEvent(ctx: Context, title: String, text: String) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = ctx.getSystemService(NotificationManager::class.java)
+                if (nm.getNotificationChannel(EVENTS) == null) {
+                    nm.createNotificationChannel(
+                        NotificationChannel(EVENTS, "Новые главы и обновления", NotificationManager.IMPORTANCE_DEFAULT)
+                    )
+                }
+            }
+            val n = NotificationCompat.Builder(ctx, EVENTS)
+                .setSmallIcon(android.R.drawable.stat_notify_more)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setContentIntent(openApp(ctx))
+                .build()
+            // Своё id на событие (не затирают друг друга); без POST_NOTIFICATIONS — молча.
+            runCatching { NotificationManagerCompat.from(ctx).notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), n) }
+        }
+
         private fun openApp(ctx: Context): PendingIntent? {
             val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return null
             return PendingIntent.getActivity(ctx, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

@@ -141,6 +141,19 @@ export async function startMockServer({ port = 0, catalog = DEFAULT_CATALOG } = 
         })),
       );
     }
+    // Обновления APK (S5 § 9): latest.json с записями android-* и сам «APK».
+    if (seg[0] === "update" && seg[1] === "latest.json") {
+      const apk = { url: `${origin}/update/MangaDL-99.0.0.apk` };
+      return json(res, 200, {
+        version: "99.0.0",
+        notes: "E2E-обновление",
+        platforms: { "android-x86_64": apk, "android-aarch64": apk },
+      });
+    }
+    if (seg[0] === "update" && seg[1]?.endsWith(".apk")) {
+      res.writeHead(200, { "content-type": "application/vnd.android.package-archive", connection: "close" });
+      return res.end("not a real apk");
+    }
     if (seg[0] === "img") {
       const n = Number(seg.at(-1).replace(".png", "")) || 0;
       res.writeHead(200, { "content-type": "image/png", connection: "close" });

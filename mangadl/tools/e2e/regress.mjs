@@ -17,7 +17,7 @@ const named = (dd >= 0 ? argv.slice(0, dd) : argv).filter((a) => !a.startsWith("
 
 // Порт: у каждого набора свой CDP, сценарии S4 — на 9224 (как в их README).
 const PC = [["smoke"], ["v2-regression"], ["server-smoke"], ["plugin"], ["tray", "--port", "9224"]];
-const ANDROID = [["smoke"], ["plugin"], ["storage"], ["download-bg"], ["mobile-audit"]].map((s) => [...s, "--android"]);
+const ANDROID = [["smoke"], ["plugin"], ["storage"], ["download-bg"], ["mobile-audit"], ["phone-events"]].map((s) => [...s, "--android"]);
 const plan = named.length ? named.map((n) => [n]) : android ? ANDROID : PC;
 
 const rows = [];

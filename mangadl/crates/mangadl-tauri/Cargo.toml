@@ -47,6 +47,7 @@ uuid = { version = "1", features = ["v4", "v7"] }
 reqwest = { version = "0.13.4", default-features = false, features = ["rustls", "json", "form"] }
 # oneshot/timeout для headless-моста; net/io-util — loopback-приём кода OAuth.
 tokio = { version = "1.53.0", features = ["sync", "time", "net", "io-util", "macros"] }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # protocol-asset: страницы читалки грузятся через convertFileSrc (Ф2);
