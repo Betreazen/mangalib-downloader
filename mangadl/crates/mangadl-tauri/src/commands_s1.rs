@@ -68,12 +68,10 @@ pub fn auth_status() -> AuthStatus {
 /// сразу, итог — событие `auth://done`.
 #[tauri::command]
 pub fn auth_login(app: tauri::AppHandle) -> Result<(), String> {
-    let oauth = crate::auth::OAuthClient::from_env()
-        .ok_or("сборка без MANGADL_GOOGLE_CLIENT_ID — вход через Google недоступен")?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     *hub().login_cancel.lock().unwrap_or_else(|p| p.into_inner()) = Some(tx);
     tauri::async_runtime::spawn(async move {
-        let done = match login(&app, &oauth, rx).await {
+        let done = match login(&app, rx).await {
             Ok(needs_nick) => AuthDone {
                 ok: true,
                 error: None,
@@ -93,38 +91,78 @@ pub fn auth_login(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// ПК: системный браузер + loopback + PKCE (спека §7). `nonce` не нужен.
 #[cfg(desktop)]
-fn open_browser(app: &tauri::AppHandle, url: &str) -> Result<(), String> {
+async fn google_id_token(
+    app: &tauri::AppHandle,
+    cancel: tokio::sync::oneshot::Receiver<()>,
+) -> Result<(String, Option<String>), String> {
     use tauri_plugin_opener::OpenerExt;
-    app.opener()
-        .open_url(url, None::<&str>)
-        .map_err(|e| format!("не удалось открыть браузер: {e}"))
+    let oauth = crate::auth::OAuthClient::from_env()
+        .ok_or("сборка без MANGADL_GOOGLE_CLIENT_ID — вход через Google недоступен")?;
+    let open = |url: &str| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| format!("не удалось открыть браузер: {e}"))
+    };
+    let id_token = crate::auth::login_flow(&oauth, open, cancel).await?;
+    Ok((id_token, None))
 }
 
+/// Web client ID для входа на телефоне: env процесса, иначе вшитый при сборке.
 #[cfg(not(desktop))]
-fn open_browser(_app: &tauri::AppHandle, _url: &str) -> Result<(), String> {
-    Err("вход через браузер на этой платформе — в S5".into())
+fn web_client_id() -> Option<String> {
+    std::env::var("MANGADL_GOOGLE_WEB_CLIENT_ID")
+        .ok()
+        .or_else(|| option_env!("MANGADL_GOOGLE_WEB_CLIENT_ID").map(String::from))
+        .filter(|v| !v.is_empty())
+}
+
+/// Android: Credential Manager (плагин S5). `aud` id_token = Web client ID,
+/// сервер сверяет `nonce` (спека §16, S5).
+#[cfg(not(desktop))]
+async fn google_id_token(
+    app: &tauri::AppHandle,
+    _cancel: tokio::sync::oneshot::Receiver<()>,
+) -> Result<(String, Option<String>), String> {
+    use base64::Engine;
+    let web = web_client_id().ok_or("вход на телефоне ещё не настроен (нет Web client ID)")?;
+    let nonce = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
+    let (app, n) = (app.clone(), nonce.clone());
+    // google_sign_in блокирует поток до выбора аккаунта.
+    let id_token = tauri::async_runtime::spawn_blocking(move || {
+        tauri_plugin_mangadl_mobile::google_sign_in(&app, &web, Some(&n))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok((id_token, Some(nonce)))
 }
 
 fn hostname() -> String {
     std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "ПК".into())
+        .unwrap_or_else(|_| {
+            if cfg!(desktop) {
+                "ПК"
+            } else {
+                "Телефон"
+            }
+            .into()
+        })
 }
 
 async fn login(
     app: &tauri::AppHandle,
-    oauth: &crate::auth::OAuthClient,
     cancel: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<bool, String> {
-    let id_token = crate::auth::login_flow(oauth, |url| open_browser(app, url), cancel).await?;
+    let (id_token, nonce) = google_id_token(app, cancel).await?;
     let server = server_url();
     let device = DeviceInfo {
         name: hostname(),
         platform: std::env::consts::OS.into(),
         install_id: hub().install_id(),
     };
-    let resp = client::login_google(&server, APP_VERSION, &id_token, device)
+    let resp = client::login_google(&server, APP_VERSION, &id_token, device, nonce.as_deref())
         .await
         .map_err(err)?;
     let needs_nick = activate(

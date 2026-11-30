@@ -24,6 +24,11 @@ $overlay = Join-Path ([IO.Path]::GetTempPath()) "mangadl-release-$PID.json"
 $cfg = @("--config", $overlay)
 foreach ($c in $ExtraConfig) { $cfg += @("--config", (Resolve-Path $c).Path) }
 
+# tauri-cli ищет каталог фронта по первому package.json от mangadl/ и без
+# подсказки находит tools/e2e/package.json (стенд) — beforeBuildCommand
+# `npm --prefix ../ui …` уходит в tools/ui (ENOENT). Каталог фронта — явно.
+$env:TAURI_FRONTEND_PATH = (Resolve-Path ui).Path
+
 $bundle = "target/release/bundle/nsis"
 if (Test-Path $bundle) { Remove-Item "$bundle/*" -Force }   # чтобы не схватить старый setup.exe
 # Из папки крейта: beforeBuildCommand (`npm --prefix ../ui`) считает путь от

@@ -8,6 +8,7 @@
 - `allow-open-url`
 - `allow-session-selftest`
 - `allow-google-sign-in-probe`
+- `allow-download-service-probe`
 
 ## Permission Table
 
@@ -17,6 +18,32 @@
 <th>Description</th>
 </tr>
 
+
+<tr>
+<td>
+
+`mangadl-mobile:allow-download-service-probe`
+
+</td>
+<td>
+
+Enables the download_service_probe command without any pre-configured scope.
+
+</td>
+</tr>
+
+<tr>
+<td>
+
+`mangadl-mobile:deny-download-service-probe`
+
+</td>
+<td>
+
+Denies the download_service_probe command without any pre-configured scope.
+
+</td>
+</tr>
 
 <tr>
 <td>

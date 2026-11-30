@@ -160,7 +160,17 @@ pub async fn download_chapters(
 
     let storage = FsStorage::new(&output_root);
     let library = Library::new(&output_root);
+    // Android (S5 § 7): foreground-service на время джоба — не убьётся свёрнутым.
+    #[cfg(target_os = "android")]
+    let fgs = std::sync::Mutex::new(crate::mobile_service::DownloadService::start(
+        &app,
+        &manga_title,
+    ));
     let progress = |msg: &str, ch: usize, ch_total: usize, p: usize, p_total: usize| {
+        #[cfg(target_os = "android")]
+        if let Ok(mut s) = fgs.lock() {
+            s.progress(ch, ch_total, p, p_total);
+        }
         // Потерянное событие не должно ронять скачку.
         let _ = app.emit(
             "download://progress",

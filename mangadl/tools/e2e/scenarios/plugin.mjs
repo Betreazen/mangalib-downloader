@@ -54,6 +54,30 @@ export default async function plugin({ launch, journal, android }) {
       return { credentialManager: res };
     });
 
+    await journal.step("Foreground-service скачки: старт → уведомление → стоп", async () => {
+      const svc = () => adb(app.serial, "shell", "dumpsys", "activity", "services", "dev.mangadl.app");
+      const notes = () => adb(app.serial, "shell", "dumpsys", "notification", "--noredact");
+      const text = `E2E ${Date.now()}`;
+      // Android 13+: без разрешения уведомление скрыто (сервис всё равно работает).
+      // Пользователя спросит приложение; стенд выдаёт разрешение сам.
+      adb(app.serial, "shell", "pm", "grant", "dev.mangadl.app", "android.permission.POST_NOTIFICATIONS");
+      await app.invoke("plugin:mangadl-mobile|download_service_probe", { action: "start", text });
+      await new Promise((r) => setTimeout(r, 1500));
+      const running = svc();
+      if (!/DownloadService/.test(running) || !/isForeground=true/.test(running)) {
+        throw new Error(`сервис не на переднем плане:\n${running.slice(0, 400)}`);
+      }
+      const until = async (fn, ms = 5000) => {
+        for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 300))) if (fn()) return true;
+        return false;
+      };
+      if (!(await until(() => notes().includes(text)))) throw new Error("нет постоянного уведомления с прогрессом");
+      await app.invoke("plugin:mangadl-mobile|download_service_probe", { action: "stop", text: `Готово ${text}` });
+      if (!(await until(() => !/DownloadService/.test(svc())))) throw new Error("сервис не остановился");
+      if (!(await until(() => notes().includes(`Готово ${text}`)))) throw new Error("нет итогового уведомления");
+      return { foreground: true, ongoing: true, summary: true };
+    });
+
     await journal.step("open_url открывает браузер, приложение живо", async () => {
       await app.invoke("plugin:mangadl-mobile|open_url", { url: "https://example.com" });
       let top = "";

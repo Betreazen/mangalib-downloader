@@ -1,6 +1,7 @@
 // Kotlin-часть мобильного плагина MangaDL (спека S5 § 3).
 package dev.mangadl.mobile
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -21,6 +22,7 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -45,6 +47,13 @@ class SessionArgs {
 }
 
 @InvokeArg
+class ServiceArgs {
+    var title: String? = null
+    var text: String? = null
+    var progress: Int = -1
+}
+
+@InvokeArg
 class SignInArgs {
     lateinit var serverClientId: String
     var nonce: String? = null
@@ -54,7 +63,9 @@ private const val KEY_ALIAS = "mangadl-session"
 private const val PREFS = "mangadl.session"
 private const val GCM_IV = 12
 
-@TauriPlugin
+// POST_NOTIFICATIONS (Android 13+) — алиас для встроенных команд Tauri
+// checkPermissions/requestPermissions: спрашиваем при первой скачке (спека § 7).
+@TauriPlugin(permissions = [Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications")])
 class MobilePlugin(private val activity: Activity) : Plugin(activity) {
     /** Системные отступы в dp (= CSS-пикселях WebView): бары + вырез. */
     @Command
@@ -179,5 +190,36 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
                 }
             },
         )
+    }
+
+    // ---- Foreground-service скачки (спека § 7): см. DownloadService. ----
+
+    @Command
+    fun downloadServiceStart(invoke: Invoke) {
+        val a = invoke.parseArgs(ServiceArgs::class.java)
+        DownloadService.send(activity, DownloadService.ACTION_START, a.title, a.text, a.progress)
+        invoke.resolve()
+    }
+
+    @Command
+    fun downloadServiceUpdate(invoke: Invoke) {
+        val a = invoke.parseArgs(ServiceArgs::class.java)
+        DownloadService.send(activity, DownloadService.ACTION_UPDATE, a.title, a.text, a.progress)
+        invoke.resolve()
+    }
+
+    /** `text` непустой — итоговое уведомление («Скачано 42 гл.»). */
+    @Command
+    fun downloadServiceStop(invoke: Invoke) {
+        val a = invoke.parseArgs(ServiceArgs::class.java)
+        DownloadService.send(activity, DownloadService.ACTION_STOP, a.title, a.text, -1)
+        invoke.resolve()
+    }
+
+    @Command
+    fun downloadServiceState(invoke: Invoke) {
+        val ret = JSObject()
+        ret.put("running", DownloadService.running)
+        invoke.resolve(ret)
     }
 }
