@@ -1,0 +1,19 @@
+// Релизная подпись APK (спека S5 § 14, D62). gen/android генерируется
+// `cargo tauri android init` и не в git — scripts/android-apk.sh подключает
+// этот файл в app/build.gradle.kts строкой apply(from = …).
+// Ключ и пароль только из env (их ставит android-apk.sh при SIGN=release),
+// в репо секретов нет. Без MANGADL_ANDROID_KEYSTORE ничего не меняется.
+def keystore = System.getenv("MANGADL_ANDROID_KEYSTORE")
+if (keystore) {
+    android {
+        signingConfigs {
+            release {
+                storeFile file(keystore)
+                storePassword System.getenv("MANGADL_ANDROID_KEY_PASSWORD")
+                keyAlias System.getenv("MANGADL_ANDROID_KEY_ALIAS") ?: "mangadl"
+                keyPassword System.getenv("MANGADL_ANDROID_KEY_PASSWORD")
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.release
+    }
+}

@@ -395,18 +395,20 @@ APIs & Services → Credentials → Create credentials → OAuth client ID):
   Присылать ничего не нужно: client должен просто существовать, в коде его
   id не используется. Им же подписаны сборки стенда, поэтому отдельный
   client `dev.mangadl.app.e2e` из § 4.1 не нужен.
-- [ ] **Android client (release)** — после релизного ключа (ниже), тот же
-  package, SHA-1 релизного ключа.
+- [ ] **Android client (release).** Тот же package `dev.mangadl.app`, SHA-1
+  релизного ключа: `CD:F8:14:53:77:24:B2:74:C8:A6:F3:91:56:E4:37:8B:3D:D6:7B:16`.
 - [ ] **Test users:** Gmail аккаунта телефона — в *Audience → Test users* и в
   allowlist сервера (`mangadl-server admin allow <email>`), как для ПК (D1).
 
-**Релизный ключ APK** (сейчас любой APK подписан debug-ключом, release-подписи
-в `gen/android` нет):
+**Релизный ключ APK** (D62, заведён 2026-11-30):
 
-- [ ] Решение: создать ключ на этом ПК и хранить рядом с ключом обновлений
-  (`~/.mangadl-secrets/android-release.jks`, пароль там же). Команду
-  `keytool -genkeypair -v -keystore … -alias mangadl -keyalg RSA -keysize 4096
-  -validity 10000` запустит S5, SHA-1 придёт в отчёте для client выше.
+- [x] `~/.mangadl-secrets/android-release.jks` (PKCS12, alias `mangadl`, RSA 4096,
+  до 2054), пароль — `android-release.password` рядом; вне репозитория.
+  Подпись: `SIGN=release ./scripts/android-apk.sh aarch64` — скрипт берёт ключ
+  из env `MANGADL_ANDROID_KEYSTORE` / `_KEY_ALIAS` / `_KEY_PASSWORD`, по
+  умолчанию из этих файлов, и подключает `scripts/android-signing.gradle`
+  (`gen/android` не в git). Без `SIGN` сборка остаётся с debug-подписью:
+  она нужна стенду (run-as, CDP).
 - [ ] Резервная копия ключа вне ПК. Без него обновить установленный APK
   нельзя: только удалить приложение и поставить заново.
 
@@ -417,10 +419,9 @@ APIs & Services → Credentials → Create credentials → OAuth client ID):
 - [ ] *Для разработчиков → Отладка по USB* (или *Беспроводная отладка*),
   подключить к этому ПК и принять RSA-ключ на экране телефона.
 - [ ] Сборка и установка — S5:
-  `MANGADL_GOOGLE_WEB_CLIENT_ID=<Web id> PROFILE=release ./scripts/android-apk.sh aarch64`
-  (`adb install` на подключённый телефон; что id действительно вшился —
-  S5 проверит на этой сборке: cargo запускается из gradle, а демон gradle
-  может держать старое окружение). Без USB — разрешить телефону
+  `MANGADL_GOOGLE_WEB_CLIENT_ID=<Web id> SIGN=release PROFILE=release ./scripts/android-apk.sh aarch64`
+  (`adb install` на подключённый телефон; `.so` собирает сам скрипт прямым
+  `cargo build`, переменная доходит до `option_env!` без gradle). Без USB — разрешить телефону
   «установку из неизвестных источников» для файлового менеджера и
   передать APK файлом.
 - [ ] При первом запуске: разрешить уведомления (прогресс скачки в фоне);
