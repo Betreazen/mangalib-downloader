@@ -9,7 +9,7 @@ import { downloads } from "../../app/runtime";
 import { Button } from "../../components/Button";
 import { Chip } from "../../components/Chip";
 import { Cover } from "../../components/Cover";
-import { InventoryStrip, toRanges } from "../../components/InventoryStrip";
+import { InventoryStrip, ReadStrip, scaleOf, toRanges } from "../../components/InventoryStrip";
 import { Switch } from "../../components/Switch";
 import { call } from "../../ipc/api";
 import { useDevices, useInventoryTitle, useOutputRoot } from "../../ipc/queries";
@@ -309,21 +309,25 @@ function NoDirReading({ m }: { m: TitleModel }) {
 function Where({ m }: { m: TitleModel }) {
   const inv = useInventoryTitle(m.uid);
   const devices = useDevices();
-  const total0 = Math.max(m.best?.chapters_count ?? 0, ...(m.local?.chapters ?? []).map((c) => Number(c.number) || 0));
   const here = toRanges((m.local?.chapters ?? []).map((c) => Number(c.number)));
   const others = (inv.data ?? []).filter((e) => !e.this_device && e.count > 0);
-  const total = Math.max(total0, ...others.flatMap((e) => e.segments.map((r) => r[1])));
-  if (total === 0 || (here.length === 0 && others.length === 0)) return <SentList uid={m.uid} />;
+  if (here.length === 0 && others.length === 0) return <SentList uid={m.uid} />;
+  const scale = scaleOf([here, ...others.map((e) => e.segments)], m.best?.chapters_count ?? 0);
+  const p = (m.local?.state ?? m.account?.state)?.progress;
+  const readTo = p && Number.isFinite(Number(chapterOf(p.chapter))) ? chapterOf(p.chapter) : null;
   return (
     <section className="rise flex flex-col gap-3 border-2 border-rule p-4" style={{ ["--i" as string]: 1 }}>
       <div className="flex items-baseline justify-between">
         <h2 className="font-display m-0 text-[20px] font-normal">Где лежит</h2>
-        <span className="num text-[12px] text-dim">шкала: главы 1 → {total}</span>
+        <span className="num text-[12px] text-dim">
+          шкала: гл. {scale.lo} → {scale.hi}
+        </span>
       </div>
-      {here.length > 0 && <InventoryStrip device="Этот ПК" ranges={here} total={total} thisDevice />}
+      {here.length > 0 && <InventoryStrip device="Этот ПК" ranges={here} scale={scale} thisDevice />}
       {others.map((e) => (
-        <InventoryStrip key={e.device_id} device={devices.data?.find((d) => d.id === e.device_id)?.name ?? "Устройство"} ranges={e.segments} total={total} thisDevice={false} />
+        <InventoryStrip key={e.device_id} device={devices.data?.find((d) => d.id === e.device_id)?.name ?? "Устройство"} ranges={e.segments} scale={scale} thisDevice={false} />
       ))}
+      {readTo && <ReadStrip chapter={readTo} scale={scale} />}
       <SentList uid={m.uid} />
     </section>
   );
