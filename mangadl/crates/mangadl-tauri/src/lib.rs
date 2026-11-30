@@ -9,6 +9,8 @@ pub mod account_hub;
 pub mod auth;
 pub mod commands;
 pub mod commands_s1;
+// Проверка входов на сайты (D65 п.4) — на всех платформах.
+pub mod logins;
 // Android: foreground-service на время скачки (S5 § 7).
 #[cfg(target_os = "android")]
 mod mobile_service;
@@ -285,6 +287,8 @@ macro_rules! handler {
             token_capture::login_sources,
             token_capture::open_login,
             token_capture::token_found,
+            logins::login_check,
+            logins::login_states,
             commands_s1::auth_status,
             commands_s1::auth_login,
             commands_s1::auth_cancel,
@@ -476,6 +480,7 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(not(desktop))]
     updater::init(app);
     setup_account(app);
+    logins::spawn_loop(app.handle().clone());
     devices::init(app.handle());
     autodl::init(app.handle());
     Ok(())

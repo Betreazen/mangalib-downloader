@@ -258,10 +258,13 @@ pub fn list_tokens() -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn save_token(source_id: String, token: String) -> Result<(), String> {
+pub fn save_token(app: tauri::AppHandle, source_id: String, token: String) -> Result<(), String> {
     // Значение токена НЕ логируем — только source_id (security-правило).
     tracing::debug!(ipc = "save_token", source_id, "IPC-команда");
-    crate::account_hub::save_token(&source_id, &token)
+    crate::account_hub::save_token(&source_id, &token)?;
+    // Сразу проверить новый вход: экран получит login://state.
+    crate::logins::check_soon(&app, &source_id);
+    Ok(())
 }
 
 /// Строка переноса логинов на другое устройство. Значение НЕ логируем.
@@ -283,9 +286,11 @@ pub fn tokens_import_blob(blob: String) -> Result<usize, String> {
 }
 
 #[tauri::command]
-pub fn clear_token(source_id: String) -> Result<(), String> {
+pub fn clear_token(app: tauri::AppHandle, source_id: String) -> Result<(), String> {
     tracing::debug!(ipc = "clear_token", source_id, "IPC-команда");
-    crate::account_hub::clear_token(&source_id)
+    crate::account_hub::clear_token(&source_id)?;
+    crate::logins::check_soon(&app, &source_id);
+    Ok(())
 }
 
 // ---------- Библиотека / читалка (Ф2) ----------

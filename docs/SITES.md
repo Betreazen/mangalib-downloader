@@ -97,6 +97,16 @@ mangahub/newmanga — через мост в GUI. Пометка `unverified` у
 Dev-путь: окно логина в приложении (захват JWT/cookie из webview) или ручная
 вставка Bearer; всё в `~/.mangalib_downloader/tokens.json` (не в репозитории).
 
+**Проверка входа** (`mangadl-core/src/login.rs`, CLI `login-check`, D65): вход
+нужен только *Lib, ReManga, ReadManga, Com-x, NewManga — остальным «не нужен».
+*Lib — `GET api.cdnlibs.org/api/auth/me` (+ `exp` JWT без сети); ReManga —
+`GET api.remanga.org/api/v2/users/current/` с Bearer из куки **`auth:token`**
+(старая кука `token` — не вход); Com-x — на главной ссылка `action=logout`
+и `login__name`, заглушка `/_c` = протух; ReadManga — у гостя в шапке
+`href='/internal/auth'` (зеркало узнаём редиректом: reqwest снимает Cookie
+при смене хоста). Окно входа ReadManga открывает `readmanga.ru/internal/auth`:
+главная уводит на `1.readmanga.club//` → NOT FOUND.
+
 **Прод-подход (предпочтительный):** один мастер-аккаунт на сайт, его токен
 подставляется для всех пользователей — не заставляем каждого регистрироваться.
 Токены хранить в секрет-менеджере/ENV, не в репозитории.

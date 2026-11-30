@@ -302,6 +302,20 @@ export interface ImportSummary {
 
 export type TokenOrigin = "personal" | "master" | "none";
 
+/** Состояние входа на сайт (D65): login_check / событие login://state. */
+export type LoginStateKind = "valid" | "expired" | "missing" | "not_needed" | "unknown";
+
+export interface LoginRow {
+  source_id: string;
+  state: LoginStateKind;
+  /** Имя аккаунта на сайте (valid), если сайт его отдал. */
+  account?: string;
+  /** Почему не проверилось (unknown). */
+  reason?: string;
+  /** Когда проверяли, unix-мс. */
+  checked_at: number;
+}
+
 export type HistoryKind = "search" | "recent";
 
 export interface HistoryItem<V = Record<string, unknown>> {

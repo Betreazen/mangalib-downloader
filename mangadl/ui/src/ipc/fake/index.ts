@@ -120,6 +120,9 @@ const noDir = new Map(
 /** Итоги команд, присланных «с других устройств» (смотрит e2e). */
 export const reports: Record<string, unknown> = {};
 (window as unknown as { __fakeReports: typeof reports }).__fakeReports = reports;
+/** Для e2e: сколько раз звали каждую команду и «фоновое» событие бэкенда. */
+const calls: Record<string, number> = {};
+Object.assign(window, { __fakeCalls: calls, __fakeEmit: emit });
 // Итоги автоскачки при старте — как событие tracker://auto после синка.
 if (signedIn && !emptyLib) setTimeout(() => emit("tracker://auto", D.autoOutcomes()), 0);
 const V2_FOUND: T.ImportSummary = { titles: 42, read: 1318, bookmarks: 27, logins: 4, settings: 5, tracked: 12, sites: ["mangalib", "remanga", "readmanga", "comx"], path: "D:\\Manga\\Library", last_used_ms: Date.parse("2026-11-26T20:00:00+03:00") };
@@ -455,7 +458,10 @@ const handlers: Handlers = {
   open_login: ({ sourceId }) => {
     setTimeout(() => {
       tokens.add(sourceId);
+      // Как finish_capture: проверка сразу после захвата.
+      logins.set(sourceId, { source_id: sourceId, state: "valid", checked_at: now() });
       emit("token://captured", sourceId);
+      emit("login://state", [...logins.values()]);
     }, 500);
     return null;
   },
@@ -468,12 +474,37 @@ const handlers: Handlers = {
     return { source_id: sourceId, error: null, steps: [{ name: "search", ms: 420, ok: true, detail: "3 тайтла" }, { name: "chapters", ms: 310, ok: true, detail: "374 главы" }], titles_found: 3, chapters_found: 374, pages_found: 0, detected_format: null, branches: ["84"], sample_page_urls: [], first_page_preview_b64: null };
   },
   login_sources: () => ["mangalib", "remanga", "comx", "readmanga", "hentailib", "yaoilib"],
+  login_states: () =>
+    D.SOURCES.map(
+      (s) => logins.get(s.id) ?? { source_id: s.id, state: LOGIN_SITES.includes(s.id) ? ("unknown" as const) : ("not_needed" as const), reason: "ещё не проверяли", checked_at: 0 },
+    ),
+  login_check: async ({ sources }) => {
+    await delay(300);
+    for (const s of D.SOURCES) if (!sources || sources.includes(s.id)) logins.set(s.id, fakeLogin(s.id));
+    const rows = [...logins.values()];
+    emit("login://state", rows);
+    return rows;
+  },
 };
+
+// Входы (D65): как mangadl_core::login — вход нужен только части сайтов;
+// ReManga у фейка «протух», остальные с токеном действуют.
+const LOGIN_SITES = ["mangalib", "yaoilib", "hentailib", "remanga", "readmanga", "comx", "newmanga"];
+const logins = new Map<string, T.LoginRow>();
+function fakeLogin(id: string): T.LoginRow {
+  const checked_at = now();
+  if (!LOGIN_SITES.includes(id)) return { source_id: id, state: "not_needed", checked_at };
+  if (!tokens.has(id)) return { source_id: id, state: "missing", checked_at };
+  if (id === "remanga") return { source_id: id, state: "expired", checked_at };
+  if (id === "newmanga") return { source_id: id, state: "unknown", reason: "проверка входа для этого сайта не сделана", checked_at };
+  return { source_id: id, state: "valid", account: id === "mangalib" ? "neko" : undefined, checked_at };
+}
 
 export const fakeAdapter: Adapter = {
   async call(cmd, args) {
     const h = handlers[cmd] as ((a: typeof args) => unknown) | undefined;
     if (!h) throw `фейк: команда ${cmd} ещё не реализована`;
+    calls[cmd] = (calls[cmd] ?? 0) + 1;
     // Ответ через микрозадачу — как настоящий IPC, асинхронно.
     await Promise.resolve();
     return h(args) as never;

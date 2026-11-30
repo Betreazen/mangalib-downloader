@@ -178,6 +178,15 @@ async fn cmd_record(source_id: &str, query: &str) -> i32 {
 
 /// Health-чек всех источников лёгким поиском.
 /// stub -> skip, unverified -> warn; exit ≠ 0, если упал verified.
+/// Проверка входов: значения токенов не печатаем — только состояние.
+async fn cmd_login_check(path: Option<&std::path::Path>) {
+    let toks = path.map_or_else(tokens::load_tokens, tokens::load_tokens_from);
+    for m in registry::source_meta() {
+        let st = mangadl_core::login::check_login(m.id, toks.get(m.id).map(String::as_str)).await;
+        println!("{:<12} {st:?}", m.id);
+    }
+}
+
 async fn cmd_doctor() -> i32 {
     let rows = devtools::run_doctor(&tokens::load_tokens(), "naruto").await;
     println!("{:<12} {:<10} {:>6}  РЕЗУЛЬТАТ", "ID", "СТАТУС", "МС");
@@ -287,6 +296,14 @@ async fn main() {
             std::process::exit(cmd_record(&args[1], &args[2]).await);
         }
         Some("doctor") => std::process::exit(cmd_doctor().await),
+        // login-check [--tokens <путь к tokens.json>]: состояние входа по сайтам (D65).
+        Some("login-check") => {
+            let path = args
+                .iter()
+                .position(|a| a == "--tokens")
+                .and_then(|i| args.get(i + 1));
+            cmd_login_check(path.map(std::path::Path::new)).await;
+        }
         Some("sim") => {
             let opt = |name: &str| {
                 args.iter()
