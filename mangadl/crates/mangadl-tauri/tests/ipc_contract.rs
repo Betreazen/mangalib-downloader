@@ -690,8 +690,20 @@ fn s1_commands_are_registered() {
         "titles_without_dir",
         "state_patch_uid",
         "remove_bookmark_uid",
+        "title_forget",
     ];
     assert_eq!(mangadl_tauri_lib::S1_COMMANDS, want);
+}
+
+/// `title_forget { uid }` → null; без входа — `not_signed_in`, как у
+/// остальных команд аккаунта.
+#[test]
+fn title_forget_requires_sign_in() {
+    use mangadl_tauri_lib::commands_s1::title_forget;
+    assert_eq!(
+        title_forget("u1".into()),
+        Err(mangadl_sync::ipc::ERR_NOT_SIGNED_IN.to_string())
+    );
 }
 
 /// D60: формы команд для тайтлов без папки на этом ПК (S2 подключает фейк).

@@ -2,7 +2,7 @@
 // всё» с лучшего источника, тонкая настройка спрятана в «Точнее».
 import { ChevronDown } from "lucide-react";
 import { Dialog, Popover } from "radix-ui";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Link, useLocation, useSearch } from "wouter";
 import { downloads } from "../../app/runtime";
@@ -246,25 +246,29 @@ function Reading({ m }: { m: TitleModel }) {
 }
 
 /**
- * «Удалить с этого ПК…» (D65 п.3): папка тайтла с диска. После входа прогресс
- * и закладки живут в аккаунте и остаются; без входа они в state.json папки.
+ * Диалог-подтверждение опасного действия: кнопка-триггер, заголовок, текст и
+ * «Отмена»/действие. `run` бросает — тост с ошибкой, диалог остаётся открытым.
  */
-function DeleteTitle({ m }: { m: TitleModel }) {
-  const root = useOutputRoot();
-  const signedIn = useAuth().data?.signed_in ?? false;
-  const [, navigate] = useLocation();
+function Confirm(props: {
+  trigger: string;
+  title: ReactNode;
+  children: ReactNode;
+  action: string;
+  busyText: string;
+  run: () => Promise<void>;
+  onOpenChange?: (open: boolean) => void;
+}) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const chapters = m.local?.chapters ?? [];
-  const mb = Math.round(chapters.reduce((s, c) => s + c.bytes, 0) / 1_048_576);
-  const remove = async () => {
+  const toggle = (v: boolean) => {
+    setOpen(v);
+    props.onOpenChange?.(v);
+  };
+  const go = async () => {
     setBusy(true);
     try {
-      await call("library_delete_title", { outputRoot: root, dir: m.dir! });
+      await props.run();
       setOpen(false);
-      toast(`«${m.name}» удалён с этого ПК`);
-      for (const k of ["library", "s4"]) void queryClient.invalidateQueries({ queryKey: [k] });
-      navigate("/mine");
     } catch (e) {
       toast.error(String(e)); // в т.ч. «Тайтл сейчас скачивается…»
     } finally {
@@ -272,33 +276,114 @@ function DeleteTitle({ m }: { m: TitleModel }) {
     }
   };
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root open={open} onOpenChange={toggle}>
       <Dialog.Trigger asChild>
         <Button variant="danger" size="sm" className="ml-auto mob:ml-0">
-          Удалить с этого ПК…
+          {props.trigger}
         </Button>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/55" />
         <Dialog.Content className="fixed top-1/3 left-1/2 z-50 flex w-[440px] -translate-x-1/2 flex-col gap-4 border-2 border-rule bg-panel p-6 shadow-[6px_6px_0_var(--crit)] mob:w-[calc(100%-32px)]">
-          <Dialog.Title className="font-display m-0 text-[22px] font-normal">
-            Удалить {plural(chapters.length, ["главу", "главы", "глав"])}{mb > 0 && ` (~${mb} МБ)`} с диска?
-          </Dialog.Title>
-          <Dialog.Description className="m-0 text-fg-2">
-            «{m.name}» пропадёт с этого ПК.{" "}
-            {signedIn ? "Прогресс и закладки останутся в аккаунте." : "Без входа прогресс и закладки хранятся в папке тайтла — они удалятся вместе с ней."}
-          </Dialog.Description>
+          <Dialog.Title className="font-display m-0 text-[22px] font-normal">{props.title}</Dialog.Title>
+          {props.children}
           <div className="flex justify-end gap-2.5">
             <Dialog.Close asChild>
               <Button>Отмена</Button>
             </Dialog.Close>
-            <Button variant="danger" disabled={busy} onClick={() => void remove()}>
-              {busy ? "Удаляю…" : "Удалить"}
+            <Button variant="danger" disabled={busy} onClick={() => void go()}>
+              {busy ? props.busyText : props.action}
             </Button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
+  );
+}
+
+/** «Убрать из Моё» — tombstones тайтла в аккаунте; синк разнесёт по устройствам. */
+async function forgetTitle(uid: string) {
+  await call("title_forget", { uid });
+  queryClient.removeQueries({ queryKey: ["uid-state", uid] });
+  for (const k of ["library", "s4", "history"]) void queryClient.invalidateQueries({ queryKey: [k] });
+}
+
+const FORGET_NOTE = "Прогресс и закладки удалятся на всех устройствах.";
+
+/**
+ * «Удалить с этого ПК…» (D65 п.3): папка тайтла с диска. После входа прогресс
+ * и закладки живут в аккаунте и остаются — или, с галочкой, уходят и они:
+ * тайтл пропадает из «Моё». Без входа состояние в state.json папки.
+ */
+function DeleteTitle({ m }: { m: TitleModel }) {
+  const root = useOutputRoot();
+  const signedIn = useAuth().data?.signed_in ?? false;
+  const [, navigate] = useLocation();
+  const [forget, setForget] = useState(false);
+  const canForget = signedIn && !!m.uid;
+  const chapters = m.local?.chapters ?? [];
+  const mb = Math.round(chapters.reduce((s, c) => s + c.bytes, 0) / 1_048_576);
+  const run = async () => {
+    await call("library_delete_title", { outputRoot: root, dir: m.dir! });
+    for (const k of ["library", "s4"]) void queryClient.invalidateQueries({ queryKey: [k] });
+    let msg = `«${m.name}» удалён с этого ПК`;
+    if (forget && canForget) {
+      try {
+        await forgetTitle(m.uid!);
+        msg += " и из «Моё»";
+      } catch (e) {
+        toast.error(`Папка удалена, но убрать из «Моё» не вышло: ${String(e)}`);
+      }
+    }
+    toast(msg);
+    navigate("/mine");
+  };
+  const note = !signedIn
+    ? "Без входа прогресс и закладки хранятся в папке тайтла — они удалятся вместе с ней."
+    : forget
+      ? FORGET_NOTE
+      : "Прогресс и закладки останутся в аккаунте.";
+  return (
+    <Confirm
+      trigger="Удалить с этого ПК…"
+      title={
+        <>
+          Удалить {plural(chapters.length, ["главу", "главы", "глав"])}
+          {mb > 0 && ` (~${mb} МБ)`} с диска?
+        </>
+      }
+      action="Удалить"
+      busyText="Удаляю…"
+      run={run}
+      onOpenChange={(v) => v && setForget(false)}
+    >
+      <Dialog.Description className="m-0 text-fg-2">
+        «{m.name}» пропадёт с этого ПК{forget && canForget ? " и из «Моё»" : ""}. {note}
+      </Dialog.Description>
+      {canForget && (
+        <label className="flex cursor-pointer items-start gap-2.5 text-[14px]">
+          <input type="checkbox" checked={forget} onChange={(e) => setForget(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[var(--crit)]" />
+          <span>Убрать и из «Моё» — прогресс и закладки удалятся на всех устройствах</span>
+        </label>
+      )}
+    </Confirm>
+  );
+}
+
+/** «Убрать из Моё» для тайтла без папки на этом ПК (только из аккаунта). */
+function ForgetTitle({ m }: { m: TitleModel }) {
+  const [, navigate] = useLocation();
+  const run = async () => {
+    await forgetTitle(m.account!.uid);
+    toast(`«${m.name}» убран из «Моё»`);
+    navigate("/mine");
+  };
+  return (
+    <Confirm trigger="Убрать из «Моё»…" title={`Убрать «${m.name}» из «Моё»?`} action="Убрать" busyText="Убираю…" run={run}>
+      <Dialog.Description className="m-0 text-fg-2">
+        {FORGET_NOTE} Отслеживание снимется. Главы, скачанные на других устройствах, останутся на их дисках.
+      </Dialog.Description>
+    </Confirm>
   );
 }
 
@@ -351,6 +436,7 @@ function NoDirReading({ m }: { m: TitleModel }) {
         </span>
         <Switch checked={tracked} onChange={(v) => void setTracked(v)} label="Отслеживать новые главы" />
         {tracked && <AutodlSwitch m={m} />}
+        <ForgetTitle m={m} />
       </div>
       {marks.length > 0 && (
         <ul aria-label="Закладки" className="m-0 flex list-none flex-wrap gap-2 p-0">

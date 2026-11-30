@@ -332,6 +332,13 @@ const handlers: Handlers = {
     t.state = { ...t.state, bookmarks };
     return t.state;
   },
+  // «Убрать из Моё» — тайтл уходит из аккаунта (и «Недавно смотрел» по названию).
+  title_forget: ({ uid }) => {
+    const title = noDir.get(uid)?.title;
+    noDir.delete(uid);
+    if (title) history.recent = history.recent.filter((h) => (h.value as { title?: string }).title !== title);
+    return null;
+  },
   // S4-03
   devices_list: () => (signedIn ? D.devices(now()).filter((d) => !revoked.has(d.id)) : []),
   device_revoke: ({ id }) => (revoked.add(id), null),
@@ -526,7 +533,7 @@ function fakeLogin(id: string): T.LoginRow {
 const NEEDS_SIGN_IN = new Set<string>([
   "auth_logout", "set_nick", "nick_check", "sync_now", "import_v2_apply", "import_v2_file",
   "history_push", "history_list", "history_remove", "history_clear", "settings_get", "settings_patch",
-  "state_by_uid", "titles_without_dir", "state_patch_uid", "remove_bookmark_uid",
+  "state_by_uid", "titles_without_dir", "state_patch_uid", "remove_bookmark_uid", "title_forget",
 ]);
 
 export const fakeAdapter: Adapter = {

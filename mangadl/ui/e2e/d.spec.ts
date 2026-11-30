@@ -120,6 +120,20 @@ test.describe("Тайтлы без папки на этом ПК (S1, D60)", () 
     await expect(page.getByRole("heading", { level: 1, name: "Бродяга" })).toBeVisible();
   });
 
+  test("«Убрать из Моё» у тайтла без папки → подтверждение → карточки нет", async ({ page }) => {
+    await page.goto("/?fake=default#/title?uid=uid-%D0%A5%D0%BE%D0%B4%D1%8F%D1%87%D0%B8%D0%B9%20%D0%B7%D0%B0%D0%BC%D0%BE%D0%BA");
+    await expect(page.getByRole("heading", { level: 1, name: "Ходячий замок" })).toBeVisible();
+    await page.getByRole("button", { name: "Убрать из «Моё»…" }).click();
+    const dlg = page.getByRole("dialog", { name: "Убрать «Ходячий замок» из «Моё»?" });
+    await expect(dlg.getByText(/удалятся на всех устройствах/)).toBeVisible();
+    await dlg.getByRole("button", { name: "Убрать", exact: true }).click();
+    await expect(page.getByText("«Ходячий замок» убран из «Моё»")).toBeVisible();
+    await expect(page).toHaveURL(/#\/mine$/);
+    await page.getByRole("tab", { name: /Не на этом ПК/ }).click();
+    await expect(page.getByRole("link", { name: /Бродяга/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Ходячий замок/ })).toHaveCount(0);
+  });
+
   test("Тайтл по uid: где остановился, закладки и «отслеживать» без глав на ПК", async ({ page }) => {
     await page.goto("/?fake=default#/title?uid=uid-%D0%91%D1%80%D0%BE%D0%B4%D1%8F%D0%B3%D0%B0");
     await expect(page.getByText("Остановились: гл. 120, стр. 5")).toBeVisible();

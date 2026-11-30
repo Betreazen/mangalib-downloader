@@ -91,3 +91,72 @@ async fn title_downloaded_on_two_devices_from_different_sites_becomes_one_uid() 
     let st = p.b.title_state(&mb.uid).unwrap();
     assert_eq!(st.read.len(), 2, "старый uid ведёт к склеенному тайтлу");
 }
+
+/// «Убрать из Моё»: tombstones тайтла и его состояния уходят через outbox,
+/// другое устройство их принимает (LWW), тайтл не возвращается в «без папки».
+/// Инвентарь чужого устройства не трогаем — его пишет только владелец.
+#[tokio::test]
+async fn forgotten_title_is_gone_everywhere_and_stays_gone() {
+    use std::collections::HashSet;
+    let srv = TestServer::start().await;
+    let p = pair(&srv);
+    let mut m = mangadl_core::MangaMeta::new("Берсерк");
+    m.sources.insert("mangalib".into(), "1".into());
+    let uid = m.uid.clone();
+    p.a.put_title(&m).unwrap();
+    p.a.put_local(Kind::Tracked, &uid, "", Some(json!(true)))
+        .unwrap();
+    p.a.put_local(
+        Kind::Progress,
+        &uid,
+        "",
+        Some(json!({"chapter": "1-114", "page": 24})),
+    )
+    .unwrap();
+    let bm = json!({"chapter": "1-3", "page": 2, "note": ""});
+    p.a.put_local(Kind::Bookmark, &uid, "1-3:2", Some(bm))
+        .unwrap();
+    p.a.put_local(Kind::Read, &uid, "1-1", Some(json!({})))
+        .unwrap();
+    let inv = json!({"count": 1});
+    let dev_a = p.a.device_id().to_string();
+    p.a.put_local(Kind::Inventory, &uid, &dev_a, Some(inv))
+        .unwrap();
+    let recent = json!({"title": "Берсерк", "source_id": "mangalib", "manga_id": "1"});
+    let other = json!({"title": "Фрирен", "source_id": "mangalib", "manga_id": "2"});
+    p.a.put_local(Kind::Recent, "", "mangalib:1", Some(recent))
+        .unwrap();
+    p.a.put_local(Kind::Recent, "", "mangalib:2", Some(other))
+        .unwrap();
+    p.ca.sync(&p.a).await.unwrap();
+    p.cb.sync(&p.b).await.unwrap();
+    let none = HashSet::new();
+    assert_eq!(p.b.titles_without(&none).unwrap().len(), 1);
+
+    // B: «Убрать из Моё» — 5 полей тайтла + «Недавно смотрел» по источнику.
+    assert_eq!(p.b.forget_title(&uid).unwrap(), 6);
+    assert_eq!(p.b.pending().unwrap(), 6, "tombstones легли в outbox");
+    assert!(p.b.titles_without(&none).unwrap().is_empty());
+    assert_eq!(p.b.forget_title(&uid).unwrap(), 0, "повтор — no-op");
+    p.cb.sync(&p.b).await.unwrap();
+    p.ca.sync(&p.a).await.unwrap();
+    p.cb.sync(&p.b).await.unwrap();
+
+    for acc in [&p.a, &p.b] {
+        assert!(acc.titles_without(&none).unwrap().is_empty());
+        assert_eq!(acc.title_state(&uid).unwrap(), Default::default());
+        assert_eq!(acc.title_meta(&uid).unwrap(), None);
+        let rec = acc.get(Kind::Title, &uid, "").unwrap().unwrap();
+        assert!(rec.value.is_none(), "tombstone записи title");
+        let keys: Vec<String> = acc
+            .history_list(mangadl_sync::ipc::HistoryKind::Recent)
+            .unwrap()
+            .into_iter()
+            .map(|h| h.key)
+            .collect();
+        assert_eq!(keys, ["mangalib:2"], "чужой тайтл в истории остался");
+        let inv = acc.get(Kind::Inventory, &uid, &dev_a).unwrap().unwrap();
+        assert!(inv.value.is_some(), "инвентарь A пишет только A");
+    }
+    assert_eq!(p.a.all_records().unwrap(), p.b.all_records().unwrap());
+}
