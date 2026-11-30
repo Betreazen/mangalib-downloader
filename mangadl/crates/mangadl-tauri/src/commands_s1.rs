@@ -400,3 +400,43 @@ pub fn history_clear(kind: HistoryKind) -> Result<usize, String> {
 pub fn token_sources() -> Vec<TokenSource> {
     crate::account_hub::token_sources()
 }
+
+// ---------- Тайтлы без папки на этом ПК (D60) ----------
+
+/// Состояние тайтла по uid (та же проекция, что `state_get`) + метаданные
+/// из аккаунта: экран тайтла, скачанного только на другом устройстве.
+#[tauri::command]
+pub fn state_by_uid(uid: String) -> Result<UidState, String> {
+    hub().require()?.account.state_by_uid(&uid).map_err(err)
+}
+
+/// Тайтлы аккаунта, у которых нет папки в `outputRoot/Library` этого ПК.
+#[tauri::command]
+pub fn titles_without_dir(output_root: String) -> Result<Vec<RemoteTitle>, String> {
+    let a = hub().require()?;
+    let lib = mangadl_core::Library::new(&output_root);
+    a.account
+        .titles_without(&mangadl_account::remote::local_uids(&lib))
+        .map_err(err)
+}
+
+/// `state_patch` по uid — для тайтла без папки (прогресс, закладки, отслеживание).
+#[tauri::command]
+pub fn state_patch_uid(
+    uid: String,
+    patch: mangadl_core::TitleState,
+) -> Result<mangadl_core::TitleState, String> {
+    let a = hub().require()?;
+    let st = a.account.patch_state(&uid, &patch).map_err(err)?;
+    hub().kick();
+    Ok(st)
+}
+
+/// `remove_bookmark` по uid (tombstone).
+#[tauri::command]
+pub fn remove_bookmark_uid(uid: String, key: String) -> Result<mangadl_core::TitleState, String> {
+    let a = hub().require()?;
+    let st = a.account.remove_bookmark(&uid, &key).map_err(err)?;
+    hub().kick();
+    Ok(st)
+}

@@ -95,3 +95,35 @@ pub const ERR_UNSYNCED_PREFIX: &str = "unsynced:";
 pub const ERR_OFFLINE: &str = "offline";
 pub const ERR_SIGNED_OUT: &str = "signed_out";
 pub const ERR_UPGRADE: &str = "upgrade_required";
+
+/// Метаданные тайтла из записи `title` аккаунта (для тайтла без папки на ПК).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct TitleMeta {
+    pub title: String,
+    pub cover_url: String,
+    /// source_id → manga_id на сайте.
+    pub sources: std::collections::BTreeMap<String, String>,
+    pub adult: bool,
+}
+
+/// `state_by_uid`: состояние тайтла по uid (та же форма TitleState, что
+/// `state_get`) + метаданные из аккаунта; `meta` = null, если записи title нет.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UidState {
+    pub uid: String,
+    pub state: mangadl_core::TitleState,
+    pub meta: Option<TitleMeta>,
+}
+
+/// `titles_without_dir`: тайтл аккаунта, которого нет в `Library/` этого ПК
+/// (скачан на другом устройстве). `updated_at` — последняя правка, мс.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RemoteTitle {
+    pub uid: String,
+    pub title: String,
+    pub cover_url: String,
+    pub adult: bool,
+    pub tracked: bool,
+    pub progress: Option<mangadl_core::library::Progress>,
+    pub updated_at: i64,
+}
