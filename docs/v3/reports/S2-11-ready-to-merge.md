@@ -62,7 +62,7 @@
   без флаков) · `npm run build` ✓, фейка в `dist/` нет — на `@tauri-apps/api` 2.12.
 - Rust после последней правки (`title_state` в `commands.rs`): `cargo fmt
   --check` ✓ · `clippy --workspace --all-targets -D warnings` ✓.
-  `cargo test -p mangadl-tauri` — TAURI_TESTS. Полный `cargo test --workspace`
+  `cargo test -p mangadl-tauri` — ✓ 41 (17 + 24; прогон после слияния S4-03, см. S2-12). Полный `cargo test --workspace`
   не дождалась: под нагрузкой ПК он висел больше часа без вывода,
   остановила. Мои правки Rust — только `commands.rs`, гейт `v3`
   оркестратор гоняет при вливании.

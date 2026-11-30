@@ -110,11 +110,14 @@ export async function launchSignedIn({ launch, server }, { name = "e2e-pc", nick
     await app.invoke("set_nick", { nick });
     await app.page.reload();
   } else if (me.nick) {
-    // Засеянный дом не знает ник: при входе Google его отдаёт сервер, а синк
-    // ник не переносит (клиент S1 берёт его только из входа и set_nick).
-    // Ставим тот же ник пользователя — сервер примет свой же.
+    // Засеянный дом не знает ник: его приносит первый синк (S1-05, auth://nick).
     await app.invoke("sync_now");
-    if (!(await app.invoke("auth_status")).nick) await app.invoke("set_nick", { nick: me.nick });
+    const deadline = Date.now() + 20_000;
+    while (!(await app.invoke("auth_status")).nick) {
+      if (Date.now() > deadline) throw new Error("ник не пришёл синком за 20 с");
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    // Окно стартовало без ника и стоит на онбординге — открыть заново с ником.
     await app.page.reload();
   }
   if (me.nick || nick) {

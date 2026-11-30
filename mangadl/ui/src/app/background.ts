@@ -43,6 +43,9 @@ on("notify://open", ({ route }) => {
   if (to) navigate(to);
 });
 
+// Ник сменили на другом устройстве: профиль, аватар и сайдбар читают auth_status.
+on("auth://nick", () => void queryClient.invalidateQueries({ queryKey: ["auth"] }));
+
 // ---- S4: синк приносит инвентарь, устройства и статусы команд ----
 
 on("sync://done", () => void queryClient.invalidateQueries({ queryKey: ["s4"] }));

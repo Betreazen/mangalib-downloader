@@ -107,6 +107,8 @@ export interface Events {
   "token://captured": string;
   "auth://done": T.AuthDone;
   "sync://done": T.SyncDone;
+  /** Ник сменили на другом устройстве; auth_status.nick уже новый (S1-05). */
+  "auth://nick": string;
   "tray://check-now": unknown;
   /** "title:<uid>" | "about" | свой маршрут "/…" (notify_show фронта) | null */
   "notify://open": { route: string | null };
