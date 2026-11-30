@@ -22,7 +22,7 @@ $overlay = Join-Path ([IO.Path]::GetTempPath()) "mangadl-release-$PID.json"
    plugins = @{ updater = @{ pubkey = $pub; endpoints = @($Endpoint) } } } |
   ConvertTo-Json -Depth 6 | Set-Content $overlay -Encoding utf8
 $cfg = @("--config", $overlay)
-foreach ($c in $ExtraConfig) { $cfg += @("--config", $c) }
+foreach ($c in $ExtraConfig) { $cfg += @("--config", (Resolve-Path $c).Path) }
 
 # tauri-cli ищет каталог фронта по первому package.json от mangadl/ и без
 # подсказки находит tools/e2e/package.json (стенд) — beforeBuildCommand
@@ -31,7 +31,11 @@ $env:TAURI_FRONTEND_PATH = (Resolve-Path ui).Path
 
 $bundle = "target/release/bundle/nsis"
 if (Test-Path $bundle) { Remove-Item "$bundle/*" -Force }   # чтобы не схватить старый setup.exe
-cargo tauri build --bundles nsis @cfg -- --no-default-features
+# Из папки крейта: beforeBuildCommand (`npm --prefix ../ui`) считает путь от
+# неё, а не от того места, откуда запущен скрипт (как в tools/e2e/build.mjs).
+Push-Location "crates/mangadl-tauri"
+try { cargo tauri build --bundles nsis @cfg -- --no-default-features }
+finally { Pop-Location }
 if ($LASTEXITCODE) { throw "cargo tauri build упал ($LASTEXITCODE)" }
 Remove-Item $overlay
 
