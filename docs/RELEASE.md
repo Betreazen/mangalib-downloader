@@ -34,21 +34,25 @@
 2. Собрать и подписать (PowerShell):
 
    ```powershell
-   ./mangadl/scripts/release.ps1 -Notes "что нового"
+   ./mangadl/scripts/release.ps1 -Notes "что нового" -Publish
    ```
 
    По умолчанию скрипт берёт ключ, пароль и открытый ключ из
-   `~/.mangadl-secrets/updater.key*` (параметры `-KeyPath`, `-PasswordPath`,
+   `~/.mangadl-secrets/updater.key*` (параметры `-KeyPath`, `-PasswordFile`,
    `-PubKeyFile`), а endpoint — `https://193-181-219-218.sslip.io/v1/update/latest.json`
    (`-Endpoint`). Если задан env `TAURI_SIGNING_PRIVATE_KEY`, берётся он.
    Скрипт собирает NSIS без devtools, подписывает его и пишет
    `mangadl/target/release-publish/latest.json` и
    `files/MangaDL_<версия>_x64-setup.exe` (+ `.sig`). Выставленный им env
    ключа в конце убирается.
-3. **Выложить на tidewill.** `-Upload` напрямую не годится: каталог
-   принадлежит `mangadl`, а `tidewill_main` пишет туда только через sudo.
-   Сначала установщик, потом манифест — чтобы манифест не указывал на файл,
-   которого ещё нет:
+3. **Выкладка на tidewill** — тот же запуск с `-Publish` (или отдельно:
+   `release.ps1 -SkipBuild -Publish` — выложить уже собранное, ключ не
+   нужен). Каталог принадлежит `mangadl`, поэтому скрипт копирует файлы в
+   `~/mangadl-release` и ставит их `sudo install`: сначала установщик и
+   подпись, потом `latest.json`. Затем проверяет снаружи, что сервер отдаёт
+   новую версию и установщик доступен по URL, и пишет в лог
+   «Опубликовано, latest.json = <версия>». Если sudo без пароля нет — то же
+   вручную:
 
    ```powershell
    $v = "<версия>"; $rel = "mangadl/target/release-publish"
