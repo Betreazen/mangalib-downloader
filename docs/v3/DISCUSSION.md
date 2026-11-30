@@ -281,6 +281,11 @@
 - **D56. Боевой сервер развёрнут** на tidewill:
   `https://193-181-219-218.sslip.io` (Caddy rustcraft-web, systemd,
   секреты в `/etc/mangadl/server.env` 0600). SSE через Caddy проверен.
+- **D57 (2026-11-30). Версии Tauri перед релиз-кандидатом:** фронт пинит
+  `@tauri-apps/api ~2.12` под Rust `tauri 2.12.7` (иначе `cargo tauri
+  build` отказывается: «mismatched Tauri packages»); обновление крейта
+  tauri — после ПК-фазы. Скрипты сборки задают `TAURI_FRONTEND_PATH=ui`:
+  tauri-cli иначе находит `tools/e2e/package.json`.
 
 ## Открытые вопросы
 

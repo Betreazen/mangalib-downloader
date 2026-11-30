@@ -4,6 +4,7 @@ const COMMANDS: &[&str] = &[
     "open_url",
     "session_selftest",
     "google_sign_in_probe",
+    "download_service_probe",
 ];
 
 fn main() {

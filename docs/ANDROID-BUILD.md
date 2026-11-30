@@ -95,7 +95,7 @@ build` для повседневной работы не нужен. Эмуля�
 | Раскладка на диск | `FsStorage` | переиспользуется как есть — app-dir на Android это обычный путь ФС |
 | mobile entry / cdylib | `lib.rs` (`mobile_entry_point`), `Cargo.toml` (`crate-type`) | готово |
 | SAF-папка (произвольная) | — | **follow-up** (см. §«Хранилище» ниже) |
-| foreground-service | — | **follow-up** (см. §«Фоновая скачка») |
+| foreground-service | `tauri-plugin-mangadl-mobile` (`DownloadService`) + `mangadl-tauri/src/mobile_service.rs` | **готово** (v3-S5, см. §«Фоновая скачка») |
 
 Решение по хранилищу (ponytail): на Android v1 пишем в **app external files
 dir** — это реальный путь файловой системы, `FsStorage` работает без изменений
@@ -219,18 +219,22 @@ CARGO_TARGET_DIR="C:/mdlt" cargo tauri android build --apk -- --no-default-featu
   `OutputStorage` (`SafStorage`) поверх `tauri-plugin-fs`/JNI DocumentFile.
   Ядро не меняется — оно знает только трейт.
 
-## Фоновая скачка
+## Фоновая скачка (сделано, v3-S5)
 
-Длинная скачка не должна убиваться ОС. Порядок (follow-up):
+Пока идёт скачка, работает foreground-service `dev.mangadl.mobile.DownloadService`
+(тип `dataSync`) из плагина `tauri-plugin-mangadl-mobile`: постоянное уведомление
+«Тайтл · гл. N / M · стр.» с прогрессом и итоговое «Скачано глав: N». Скачка идёт
+в Rust в том же процессе, сервис только не даёт системе убить процесс свёрнутым.
 
-1. Android foreground-service с уведомлением на время джоба
-   (`FOREGROUND_SERVICE` + `POST_NOTIFICATIONS`, Android 13+).
-2. Прогресс — те же события `download://progress` в уведомление.
-3. Устойчивость к обрывам уже есть: `skip-existing`/докачка в `service.rs`
-   (перезапуск джоба продолжает с недокачанного).
-
-Минимально для первого APK можно ограничиться keep-awake на время активного
-экрана — foreground-service доложить, когда появится длинная фоновая скачка.
+- Встроено в `download_chapters` (`mangadl-tauri/src/mobile_service.rs`, точка
+  в `commands.rs` под `cfg(android)`): сервис живёт один джоб (очередь — на
+  фронте), Drop-guard останавливает его при любом выходе.
+- Разрешение `POST_NOTIFICATIONS` (Android 13+) спрашивается при первой скачке,
+  не задерживая её; без него сервис работает, уведомления скрыты.
+- `START_NOT_STICKY`: убили процесс — докачка при следующем открытии
+  (`skip-existing` в `service.rs`).
+- Проверка: `node tools/e2e/run.mjs download-bg --android` (40 глав, приложение
+  свёрнуто, итог в уведомлении, все главы на диске).
 
 ## AVIF на Android
 

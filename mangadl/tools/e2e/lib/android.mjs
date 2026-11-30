@@ -102,6 +102,10 @@ export async function launchAndroidApp({ cdpPort, apk = DEFAULT_APK, mockUrl, en
   }
   adb(s, "shell", "am", "force-stop", PKG);
   adb(s, "shell", "pm", "clear", PKG); // чистые данные приложения на каждый прогон
+  // Разрешение на уведомления выдаём заранее: на первой скачке приложение
+  // спрашивает его (S5 § 7), и системный диалог перекрыл бы клики сценария.
+  // Сценарий, проверяющий сам диалог, делает `pm revoke`.
+  adb(s, "shell", "pm", "grant", PKG, "android.permission.POST_NOTIFICATIONS");
 
   const vars = { ...env };
   if (mockUrl) {
