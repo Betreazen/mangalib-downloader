@@ -37,3 +37,6 @@ graphify-out/
 client_secret_*.json
 *secret*.txt
 *.env
+
+# Документация проекта — только локально (в репозитории не публикуется)
+docs/

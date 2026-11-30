@@ -663,7 +663,7 @@ mod tests {
     #[test]
     fn readmanga_on_grouple_profile_resumes_sso() {
         for u in [
-            "https://1.grouple.co/user/axelokosto",
+            "https://1.grouple.co/user/someone",
             "https://3.grouple.co/",
             "https://3.grouple.co/private/index",
         ] {
