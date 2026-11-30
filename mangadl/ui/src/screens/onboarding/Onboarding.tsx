@@ -11,6 +11,7 @@ import { Button } from "../../components/Button";
 import { TrayAutostart } from "../../components/TrayAutostart";
 import { call, on } from "../../ipc/api";
 import { useAuth, useBootstrap, useOutputRoot, usePatchSettings, useSettings } from "../../ipc/queries";
+import { loginError } from "../../lib/loginError";
 import { device } from "../../state/device";
 
 export const NICK_RE = /^[A-Za-zА-Яа-яЁё0-9_]{3,24}$/;
@@ -46,7 +47,7 @@ export function Onboarding() {
   const step = params?.step ?? "login";
   if (step === "login") return <Login />;
   return (
-    <div className="mx-auto flex min-h-full max-w-[760px] flex-col gap-8 px-8 py-10">
+    <div className="mx-auto flex min-h-full max-w-[760px] flex-col gap-8 px-8 py-10 mob:gap-6 mob:px-4 mob:pt-5 mob:pb-[calc(var(--safe-b)+20px)]">
       <Steps step={step} />
       {step === "nick" && <Nick />}
       {step === "import" && <Import />}
@@ -60,13 +61,13 @@ function Steps({ step }: { step: string }) {
   const list = [["nick", "Ник и 18+"], ...(found(scan.data) ? [["import", "Прошлая версия"]] : []), ["setup", "Папка и тема"]];
   const cur = list.findIndex(([id]) => id === step);
   return (
-    <ol className="m-0 flex list-none gap-3 p-0" aria-label="Шаги">
+    <ol className="m-0 flex list-none gap-3 p-0 mob:gap-2" aria-label="Шаги">
       {list.map(([id, label], i) => (
         <li
           key={id}
           aria-current={i === cur ? "step" : undefined}
           className={clsx(
-            "flex flex-1 items-center gap-2 border-2 px-3 py-2.5 text-[13px]",
+            "flex min-w-0 flex-1 items-center gap-2 border-2 px-3 py-2.5 text-[13px] mob:gap-1.5 mob:px-2 mob:py-2 mob:text-[12px] mob:leading-tight",
             i === cur ? "border-rule bg-accent font-semibold text-accent-fg" : i < cur ? "border-ok text-ok" : "border-rule-soft text-dim",
           )}
         >
@@ -109,24 +110,29 @@ function Login() {
     });
   };
 
+  // Телефон (mob:): одна колонка — сверху компактная плашка (полоса + текст +
+  // узкая полоса сбоку), ниже вход; кнопка и ошибка — на первом экране 360×780.
   return (
-    <div className="flex min-h-full">
-      <section className="relative grid min-w-0 flex-[1_1_560px] grid-cols-6 grid-rows-6 gap-3 border-r-2 border-rule p-10" aria-hidden="true">
-        <div className="halftone col-[1/5] row-[1/3] border-2 border-rule bg-accent" />
-        <div className="col-[5/7] row-[1/4] border-2 border-rule bg-bg-deep [background-image:radial-gradient(rgba(233,234,240,.22)_1.2px,transparent_1.5px)] [background-size:7px_7px]" />
-        <div className="col-[1/5] row-[3/6] flex flex-col justify-end gap-4 border-2 border-rule bg-bg-deep p-7">
-          <span className="font-display text-[44px] leading-none text-accent-2">漫</span>
-          <p className="font-display m-0 text-[46px] leading-[1.02] text-balance">Манга с 13 сайтов в одном месте</p>
-          <p className="m-0 max-w-[40ch] text-[16px] text-fg-2">
+    <div className="flex min-h-full mob:flex-col">
+      <section
+        className="relative grid min-w-0 flex-[1_1_560px] grid-cols-6 grid-rows-6 gap-3 border-r-2 border-rule p-10 mob:flex-none mob:grid-cols-[minmax(0,1fr)_20px] mob:grid-rows-[10px_auto] mob:gap-2 mob:border-r-0 mob:border-b-2 mob:p-4"
+        aria-hidden="true"
+      >
+        <div className="halftone col-[1/5] row-[1/3] border-2 border-rule bg-accent mob:col-[1/3] mob:row-[1/2]" />
+        <div className="col-[5/7] row-[1/4] border-2 border-rule bg-bg-deep [background-image:radial-gradient(rgba(233,234,240,.22)_1.2px,transparent_1.5px)] [background-size:7px_7px] mob:hidden" />
+        <div className="col-[1/5] row-[3/6] flex flex-col justify-end gap-4 border-2 border-rule bg-bg-deep p-7 mob:col-[1/2] mob:row-[2/3] mob:gap-2 mob:p-4">
+          <span className="font-display text-[44px] leading-none text-accent-2 mob:text-[26px]">漫</span>
+          <p className="font-display m-0 text-[46px] leading-[1.02] text-balance mob:text-[24px] mob:leading-[1.1]">Манга с 13 сайтов в одном месте</p>
+          <p className="m-0 max-w-[40ch] text-[16px] text-fg-2 mob:text-[13px] mob:leading-snug">
             Ищет сразу везде, качает оттуда, где глав больше всего. Прогресс и закладки сами переезжают между твоими устройствами.
           </p>
         </div>
-        <div className="halftone col-[5/7] row-[4/7] border-2 border-rule bg-accent-2" />
-        <div className="col-[1/5] row-[6/7] border-2 border-rule bg-bg-deep [background-image:radial-gradient(rgba(233,234,240,.22)_1.2px,transparent_1.5px)] [background-size:7px_7px]" />
+        <div className="halftone col-[5/7] row-[4/7] border-2 border-rule bg-accent-2 mob:col-[2/3] mob:row-[2/3]" />
+        <div className="col-[1/5] row-[6/7] border-2 border-rule bg-bg-deep [background-image:radial-gradient(rgba(233,234,240,.22)_1.2px,transparent_1.5px)] [background-size:7px_7px] mob:hidden" />
       </section>
-      <section className="flex min-w-0 flex-[0_1_460px] flex-col justify-center gap-5 px-12 py-16">
+      <section className="flex min-w-0 flex-[0_1_460px] flex-col justify-center gap-5 px-12 py-16 mob:flex-auto mob:justify-start mob:gap-4 mob:px-4 mob:pt-5 mob:pb-[calc(var(--safe-b)+20px)]">
         <span className="eyebrow">MangaDL · вход</span>
-        <h1 className="font-display m-0 text-[30px] font-normal">Войди, чтобы начать</h1>
+        <h1 className="font-display m-0 text-[30px] font-normal mob:text-[24px]">Войди, чтобы начать</h1>
         {state === "wait" ? (
           <div role="status" className="flex items-center justify-between gap-3 border-2 border-rule-soft p-4">
             <span>Ждём ответа из браузера…</span>
@@ -145,10 +151,10 @@ function Login() {
         )}
         {state === "denied" && (
           <p role="alert" className="m-0 border-2 border-crit p-3 text-[14px] text-crit">
-            {/не допущен/i.test(error) ? "Аккаунт не допущен. Напиши администратору, чтобы он добавил твой email, и попробуй снова." : error}
+            {loginError(error)}
           </p>
         )}
-        <p className="m-0 text-[13px] leading-relaxed text-dim">
+        <p className="m-0 text-[13px] leading-relaxed text-dim mob:text-[14px] mob:leading-normal">
           Откроется браузер. После входа вернись сюда — окно продолжит само. Доступ по приглашению: email должен быть в списке у администратора.
         </p>
       </section>
@@ -180,9 +186,10 @@ function Card({ on, title, children, onClick, swatch }: { on: boolean; title: st
 
 function Nav({ back, next, nextLabel = "Дальше", busy, extra, left }: { back?: () => void; next: () => void; nextLabel?: string; busy?: boolean; extra?: ReactNode; left?: ReactNode }) {
   return (
-    <div className="mt-auto flex items-center justify-between gap-3 pt-4">
-      {left ?? (back ? <Button onClick={back}>Назад</Button> : <span />)}
-      <span className="flex gap-2.5">
+    // Телефон: столбик на всю ширину, основная кнопка сверху (под большой палец).
+    <div className="mt-auto flex items-center justify-between gap-3 pt-4 mob:flex-col-reverse mob:items-stretch">
+      {left ?? (back ? <Button onClick={back}>Назад</Button> : <span className="mob:hidden" />)}
+      <span className="flex gap-2.5 mob:flex-col-reverse">
         {extra}
         <Button variant="primary" onClick={next} disabled={busy}>
           {nextLabel}
@@ -232,10 +239,10 @@ function Nick() {
   return (
     <>
       <section className="flex flex-col gap-4">
-        <h1 className="font-display m-0 text-[30px] font-normal">Как тебя подписывать?</h1>
-        <div className="flex items-center gap-4">
+        <h1 className="font-display m-0 text-[30px] font-normal mob:text-[24px]">Как тебя подписывать?</h1>
+        <div className="flex items-center gap-4 mob:gap-3">
           <Avatar nick={nick || "?"} size={76} />
-          <label className="flex flex-1 flex-col gap-1.5">
+          <label className="flex min-w-0 flex-1 flex-col gap-1.5">
             <span className="eyebrow">Ник</span>
             <input
               value={nick}
@@ -246,7 +253,7 @@ function Nick() {
               }}
               aria-invalid={!!err}
               aria-describedby="nick-hint"
-              className="border-2 border-rule bg-bg-deep px-3 py-2.5 text-[18px] text-fg"
+              className="min-w-0 border-2 border-rule bg-bg-deep px-3 py-2.5 text-[18px] text-fg"
             />
           </label>
         </div>
@@ -259,7 +266,7 @@ function Nick() {
         <h2 id="adult-h" className="font-display m-0 text-[20px] font-normal">
           Взрослый контент
         </h2>
-        <div role="radiogroup" aria-labelledby="adult-h" className="flex gap-3">
+        <div role="radiogroup" aria-labelledby="adult-h" className="flex gap-3 mob:flex-col">
           <Card on={!adult} title="Скрывать 18+" onClick={() => patch.mutate({ adult: false })}>
             HentaiLib и YaoiLib не ищутся. Тайтлы с меткой 18+ не видны в поиске, топе, «Моём» и истории.
           </Card>
@@ -320,16 +327,19 @@ function Import() {
   return (
     <>
       <section className="flex flex-col gap-2">
-        <h1 className="font-display m-0 text-[30px] font-normal">Нашли библиотеку прошлой версии</h1>
-        <span className="num text-[13px] text-dim">
+        <h1 className="font-display m-0 text-[30px] font-normal mob:text-[24px]">Нашли библиотеку прошлой версии</h1>
+        <span className="num text-[13px] break-all text-dim">
           {s.path || s.outputRoot}
           {s.last_used_ms != null && ` · последний запуск v2: ${new Date(s.last_used_ms).toLocaleDateString("ru-RU", { day: "numeric", month: "long" })}`}
         </span>
       </section>
-      <div className="grid grid-cols-4 border-2 border-rule shadow-[6px_6px_0_var(--accent-2)]">
+      <div className="grid grid-cols-4 border-2 border-rule shadow-[6px_6px_0_var(--accent-2)] mob:grid-cols-2">
         {stats.map(([n, l]) => (
-          <div key={l} className="flex flex-col gap-1 border-r-2 border-rule-soft p-4 last:border-r-0">
-            <b className="font-display text-[32px] leading-none font-normal">{n.toLocaleString("ru-RU")}</b>
+          <div
+            key={l}
+            className="flex min-w-0 flex-col gap-1 border-r-2 border-rule-soft p-4 last:border-r-0 mob:p-3 mob:nth-[2n]:border-r-0 mob:nth-[-n+2]:border-b-2"
+          >
+            <b className="font-display text-[32px] leading-none font-normal mob:text-[26px]">{n.toLocaleString("ru-RU")}</b>
             <span className="eyebrow">{l}</span>
           </div>
         ))}
@@ -372,7 +382,7 @@ function Setup() {
 
   return (
     <>
-      <h1 className="font-display m-0 text-[30px] font-normal">Последние штрихи</h1>
+      <h1 className="font-display m-0 text-[30px] font-normal mob:text-[24px]">Последние штрихи</h1>
       <section className="flex flex-col gap-2">
         <span className="eyebrow">Куда качать мангу на этом ПК</span>
         <div className="flex gap-2.5">
@@ -380,7 +390,7 @@ function Setup() {
             value={root}
             onChange={(e) => device.setState({ outputRoot: e.target.value })}
             aria-label="Папка для манги"
-            className="num flex-1 border-2 border-rule-soft bg-bg-deep px-3 py-2.5 text-[14px] text-fg"
+            className="num min-w-0 flex-1 border-2 border-rule-soft bg-bg-deep px-3 py-2.5 text-[14px] text-fg"
           />
           <Button onClick={() => void pick()}>Выбрать…</Button>
         </div>
@@ -393,7 +403,7 @@ function Setup() {
         <span id="theme-h" className="eyebrow">
           Тема
         </span>
-        <div role="radiogroup" aria-labelledby="theme-h" className="flex gap-3">
+        <div role="radiogroup" aria-labelledby="theme-h" className="flex gap-3 mob:flex-col">
           <Card on={theme === "dark"} title="Тушь" swatch={["#6d85ff", "#0f1016", "#ff5c9e"]} onClick={() => patch.mutate({ theme: "dark" })}>
             тёмная, по умолчанию
           </Card>
