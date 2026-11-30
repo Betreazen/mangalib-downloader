@@ -70,7 +70,8 @@ mkdir -p "$GEN/app/src/main/jniLibs/$ABI"
 cp "$CARGO_TARGET_DIR/$TARGET/$PROFILE/libmangadl_tauri_lib.so" "$GEN/app/src/main/jniLibs/$ABI/"
 # Символы Rust раздувают .so до сотен МБ, а gradle-strip их не берёт
 # (симлинк-обход) — стрипаем сами, иначе APK ~600 МБ вместо десятков.
-"$NDKBIN/llvm-strip.exe" --strip-unneeded "$GEN/app/src/main/jniLibs/$ABI/libmangadl_tauri_lib.so"
+# NO_STRIP=1 — оставить символы (нативные стеки через debuggerd с именами функций).
+[ "${NO_STRIP:-}" = 1 ] || "$NDKBIN/llvm-strip.exe" --strip-unneeded "$GEN/app/src/main/jniLibs/$ABI/libmangadl_tauri_lib.so"
 
 # Токены лежат плейнтекстом в app-config-dir: не отдаём их в облачный
 # Auto Backup. Манифест генерируется `cargo tauri android init` — патчим

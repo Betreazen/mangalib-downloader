@@ -167,21 +167,22 @@ pub async fn download_chapters(
         &manga_title,
     ));
     let progress = |msg: &str, ch: usize, ch_total: usize, p: usize, p_total: usize| {
+        let event = ProgressEvent {
+            message: msg.to_string(),
+            chapters_done: ch,
+            chapters_total: ch_total,
+            pages_done: p,
+            pages_total: p_total,
+        };
+        // Android: emit — из потока сервиса, не из потока скачки (на Android
+        // emit может заблокироваться в канале wry, и скачка вставала).
         #[cfg(target_os = "android")]
         if let Ok(mut s) = fgs.lock() {
-            s.progress(ch, ch_total, p, p_total);
+            s.progress(event);
+            return;
         }
         // Потерянное событие не должно ронять скачку.
-        let _ = app.emit(
-            "download://progress",
-            ProgressEvent {
-                message: msg.to_string(),
-                chapters_done: ch,
-                chapters_total: ch_total,
-                pages_done: p,
-                pages_total: p_total,
-            },
-        );
+        let _ = app.emit("download://progress", event);
     };
     let cancelled = || CANCEL.load(Ordering::Relaxed);
     let manga = service::MangaRef {

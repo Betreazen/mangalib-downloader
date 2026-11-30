@@ -25,13 +25,20 @@ class DownloadService : Service() {
         const val ACTION_START = "dev.mangadl.mobile.START"
         const val ACTION_UPDATE = "dev.mangadl.mobile.UPDATE"
         const val ACTION_STOP = "dev.mangadl.mobile.STOP"
-        const val EXTRA_TITLE = "title"
         const val EXTRA_TEXT = "text"
         const val EXTRA_PROGRESS = "progress" // 0..100, -1 = неизвестно
 
         @Volatile
         var running = false
             private set
+
+        /** Живой экземпляр — для остановки без startService (из фона он запрещён). */
+        @Volatile
+        private var instance: DownloadService? = null
+
+        /** STOP пришёл раньше, чем сервис стартовал (короткий джоб) — итог для него. */
+        @Volatile
+        private var pendingStop: String? = null
 
         fun ensureChannel(ctx: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -43,70 +50,84 @@ class DownloadService : Service() {
             }
         }
 
+        @Volatile
+        private var title = "MangaDL"
+
         fun send(ctx: Context, action: String, title: String?, text: String?, progress: Int) {
+            title?.let { this.title = it }
+            if (action == ACTION_UPDATE) {
+                // Не через startService: из фона Android его запрещает
+                // (BackgroundServiceStartNotAllowedException) — обновляем уведомление
+                // сервиса напрямую. Без разрешения POST_NOTIFICATIONS — молча.
+                if (running) {
+                    runCatching { NotificationManagerCompat.from(ctx).notify(ONGOING_ID, ongoing(ctx, text ?: "", progress)) }
+                }
+                return
+            }
+            if (action == ACTION_STOP) {
+                val svc = instance
+                if (svc != null) svc.finish(text ?: "") else pendingStop = text ?: ""
+                return
+            }
+            pendingStop = null
             val intent = Intent(ctx, DownloadService::class.java)
                 .setAction(action)
-                .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_TEXT, text)
                 .putExtra(EXTRA_PROGRESS, progress)
-            if (action == ACTION_START) ContextCompat.startForegroundService(ctx, intent) else ctx.startService(intent)
+            // ponytail: старт из фона (удалённая команда при свёрнутом приложении)
+            // Android 12+ может запретить — тогда скачка идёт без сервиса.
+            ContextCompat.startForegroundService(ctx, intent)
         }
-    }
 
-    private var title = "MangaDL"
+        private fun openApp(ctx: Context): PendingIntent? {
+            val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName) ?: return null
+            return PendingIntent.getActivity(ctx, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        }
+
+        fun ongoing(ctx: Context, text: String, progress: Int) =
+            NotificationCompat.Builder(ctx, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(openApp(ctx))
+                .setProgress(100, progress.coerceIn(0, 100), progress < 0)
+                .build()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureChannel(this)
-        intent?.getStringExtra(EXTRA_TITLE)?.let { title = it }
         val text = intent?.getStringExtra(EXTRA_TEXT) ?: ""
         val progress = intent?.getIntExtra(EXTRA_PROGRESS, -1) ?: -1
-        when (intent?.action) {
-            ACTION_STOP -> {
-                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                if (text.isNotEmpty()) postSummary(text)
-                running = false
-                stopSelf()
-            }
-            ACTION_UPDATE -> if (running) {
-                // Без разрешения POST_NOTIFICATIONS (Android 13+) уведомление не видно,
-                // но сервис работает — это не ошибка.
-                runCatching { NotificationManagerCompat.from(this).notify(ONGOING_ID, ongoing(text, progress)) }
-            }
-            else -> {
-                val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-                } else {
-                    0
-                }
-                ServiceCompat.startForeground(this, ONGOING_ID, ongoing(text, progress), type)
-                running = true
-            }
+        val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        } else {
+            0
         }
+        ServiceCompat.startForeground(this, ONGOING_ID, ongoing(this, text, progress), type)
+        instance = this
+        running = true
+        pendingStop?.let { pendingStop = null; finish(it) }
         return START_NOT_STICKY // после убийства процесса докачка — при следующем открытии
+    }
+
+    /** Стоп с итоговым уведомлением (пустой текст — без итога). */
+    fun finish(summary: String) {
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        if (summary.isNotEmpty()) postSummary(summary)
+        running = false
+        instance = null
+        stopSelf()
     }
 
     override fun onDestroy() {
         running = false
+        if (instance === this) instance = null
         super.onDestroy()
     }
-
-    private fun openApp(): PendingIntent? {
-        val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return null
-        return PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    }
-
-    private fun ongoing(text: String, progress: Int) =
-        NotificationCompat.Builder(this, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle(title)
-            .setContentText(text)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setContentIntent(openApp())
-            .setProgress(100, progress.coerceIn(0, 100), progress < 0)
-            .build()
 
     private fun postSummary(text: String) {
         val n = NotificationCompat.Builder(this, CHANNEL)
@@ -114,7 +135,7 @@ class DownloadService : Service() {
             .setContentTitle("MangaDL")
             .setContentText(text)
             .setAutoCancel(true)
-            .setContentIntent(openApp())
+            .setContentIntent(openApp(this))
             .build()
         runCatching { NotificationManagerCompat.from(this).notify(SUMMARY_ID, n) }
     }
