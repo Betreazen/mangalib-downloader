@@ -57,6 +57,28 @@ export WRY_ANDROID_LIBRARY=mangadl_tauri_lib
 export WRY_ANDROID_KOTLIN_FILES_OUT_DIR="$GEN/app/src/main/java/dev/mangadl/app/generated"
 export TAURI_ANDROID_PROJECT_PATH="$GEN"
 
+# SIGN=release — релизная подпись (спека S5 § 14, D62): gradle-вариант Release,
+# ключ из env MANGADL_ANDROID_KEYSTORE / _KEY_ALIAS / _KEY_PASSWORD, по умолчанию —
+# из ~/.mangadl-secrets (как release.ps1). Пароль не печатается. Без SIGN —
+# debug-подпись: её ждёт стенд (run-as, CDP), в т.ч. при PROFILE=release.
+VARIANT=Debug
+if [ "${SIGN:-}" = release ]; then
+  VARIANT=Release
+  SECRETS="${MANGADL_SECRETS:-$HOME/.mangadl-secrets}"
+  export MANGADL_ANDROID_KEYSTORE="${MANGADL_ANDROID_KEYSTORE:-$SECRETS/android-release.jks}"
+  export MANGADL_ANDROID_KEY_ALIAS="${MANGADL_ANDROID_KEY_ALIAS:-mangadl}"
+  if [ -z "${MANGADL_ANDROID_KEY_PASSWORD:-}" ] && [ -f "$SECRETS/android-release.password" ]; then
+    MANGADL_ANDROID_KEY_PASSWORD="$(tr -d '\r\n' < "$SECRETS/android-release.password")"
+    export MANGADL_ANDROID_KEY_PASSWORD
+  fi
+  if [ ! -f "$MANGADL_ANDROID_KEYSTORE" ] || [ -z "${MANGADL_ANDROID_KEY_PASSWORD:-}" ]; then
+    echo "нет релизного ключа: нужен $MANGADL_ANDROID_KEYSTORE и пароль (MANGADL_ANDROID_KEY_PASSWORD или android-release.password)" >&2
+    exit 2
+  fi
+  # gradle получает путь Windows (Git Bash отдал бы /c/...)
+  MANGADL_ANDROID_KEYSTORE="$(cygpath -w "$MANGADL_ANDROID_KEYSTORE")"
+fi
+
 echo "== фронт =="
 npm --prefix "$ROOT/ui" run build
 
@@ -80,12 +102,19 @@ MANIFEST="$GEN/app/src/main/AndroidManifest.xml"
 if ! grep -q 'android:allowBackup' "$MANIFEST"; then
   sed -i 's/<application/<application android:allowBackup="false"/' "$MANIFEST"
 fi
+# Релизная подпись: gen/android не в git — подключаем scripts/android-signing.gradle
+# (идемпотентно; без ключа в env он ничего не делает).
+GRADLE_APP="$GEN/app/build.gradle.kts"
+if ! grep -q 'android-signing.gradle' "$GRADLE_APP"; then
+  printf '\napply(from = "../../../../../scripts/android-signing.gradle")\n' >> "$GRADLE_APP"
+fi
 
 echo "== APK =="
-(cd "$GEN" && ./gradlew.bat "assemble${FLAVOR}Debug" \
-  -x "rustBuild${FLAVOR}Debug" -x rustBuildUniversalDebug --console=plain)
+(cd "$GEN" && ./gradlew.bat "assemble${FLAVOR}${VARIANT}" \
+  -x "rustBuild${FLAVOR}${VARIANT}" -x "rustBuildUniversal${VARIANT}" --console=plain)
 
-APK="$GEN/app/build/outputs/apk/$OUT/debug/app-$OUT-debug.apk"
+V=$(echo "$VARIANT" | tr 'A-Z' 'a-z')
+APK="$GEN/app/build/outputs/apk/$OUT/$V/app-$OUT-$V.apk"
 echo "APK: $APK"
 
 if [ "$ACTION" = "install" ]; then
