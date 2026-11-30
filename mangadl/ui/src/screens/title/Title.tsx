@@ -1,7 +1,7 @@
 // Тайтл (UI-SPEC § 5, D29; макеты Title/TitleMore): главная кнопка «Скачать
 // всё» с лучшего источника, тонкая настройка спрятана в «Точнее».
-import { ChevronDown } from "lucide-react";
-import { Dialog, Popover } from "radix-ui";
+import { ChevronDown, Play } from "lucide-react";
+import { Dialog } from "radix-ui";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { Link, useLocation, useSearch } from "wouter";
@@ -12,16 +12,19 @@ import { Cover } from "../../components/Cover";
 import { InventoryStrip, ReadStrip, scaleOf, toRanges } from "../../components/InventoryStrip";
 import { Switch } from "../../components/Switch";
 import { call } from "../../ipc/api";
-import { useAuth, useDevices, useInventoryTitle, useOutputRoot } from "../../ipc/queries";
+import { useAuth, useDevices, useHere, useInventoryTitle, useOutputRoot } from "../../ipc/queries";
 import { queryClient } from "../../app/runtime";
 import type { ChapterInfo, Select, TitleState } from "../../ipc/types";
 import { canonKey } from "../../lib/remote";
 import { chapterSources, missing, visibleChapters } from "../../lib/chapters";
 import { plural } from "../../lib/format";
+import { chapterOfKey, readTarget } from "../../lib/reading";
+import { onDevice } from "../../lib/remote";
 import { useUi } from "../../state/ui";
+import { FromChapter, MoreMenu } from "./actions";
 import { More } from "./More";
 import { useChapters, useTitleModel, type TitleModel } from "./model";
-import { AutodlSwitch, DevicePicker, HERE, keysOf, SentList, useSend } from "./remote";
+import { AutodlSwitch, DevicePicker, HERE, keysOf, SentList, useOtherDevices, useSend } from "./remote";
 
 const byNumber = (a: ChapterInfo, b: ChapterInfo) => Number(a.number) - Number(b.number);
 
@@ -71,11 +74,11 @@ export function Title() {
             type="button"
             aria-expanded={false}
             onClick={() => setMore(true)}
-            className="flex cursor-pointer items-center justify-between border-2 border-rule-soft px-5 py-4 text-left [@media(hover:hover)]:hover:border-fg"
+            className="flex cursor-pointer items-center justify-between border-2 border-rule-soft px-5 py-4 text-left mob:px-4 mob:py-3 [@media(hover:hover)]:hover:border-fg"
           >
-            <span className="flex items-baseline gap-3">
-              <span className="font-display text-[20px]">Точнее</span>
-              <span className="text-[13px] text-dim">источник, перевод, выбор глав</span>
+            <span className="flex items-baseline gap-3 mob:flex-col mob:gap-0.5">
+              <span className="font-display text-[20px] mob:text-[18px]">Точнее</span>
+              <span className="text-[13px] text-dim mob:text-[12px]">источник, перевод, выбор глав</span>
             </span>
             <ChevronDown size={18} aria-hidden="true" />
           </button>
@@ -87,19 +90,20 @@ export function Title() {
 
 /** Шапка в режиме «Точнее» (макет TitleMore): герой сворачивается. */
 function Compact({ m, onClose }: { m: TitleModel; onClose: () => void }) {
-  const here = m.local?.chapters.length ?? 0;
+  const n = m.local?.chapters.length ?? 0;
+  const here = useHere();
   const total = m.best?.chapters_count;
   return (
-    <header className="flex items-center gap-4">
-      <Cover title={m.name} src={m.cover} label={0} className="w-16" />
+    <header className="flex items-center gap-4 mob:gap-3">
+      <Cover title={m.name} src={m.cover} label={0} className="w-16 mob:w-12" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <h1 className="font-display m-0 truncate text-[30px] leading-none font-normal mob:text-[22px] mob:leading-tight mob:whitespace-normal">{m.name}</h1>
+        <h1 className="font-display m-0 truncate text-[30px] leading-none font-normal mob:text-[20px] mob:leading-tight mob:whitespace-normal">{m.name}</h1>
         <span className="num text-[12px] text-dim">
-          {m.sources.length} источников{here > 0 && ` · на этом ПК ${here}${total ? ` из ${total}` : ""}`}
+          {m.sources.length} источников{n > 0 && ` · ${here.at} ${n}${total ? ` из ${total}` : ""}`}
         </span>
         <LocalSources m={m} />
       </div>
-      <Button aria-expanded onClick={onClose}>
+      <Button aria-expanded onClick={onClose} className="mob:px-3 mob:py-2">
         Точнее <ChevronDown size={14} aria-hidden="true" className="rotate-180" />
       </Button>
     </header>
@@ -112,6 +116,8 @@ function Hero({ m }: { m: TitleModel }) {
   const all = visibleChapters(chapters.data ?? [], "auto");
   const [target, setTarget] = useState(HERE);
   const remote = useInventoryTitle(m.uid);
+  const others = useOtherDevices();
+  const [, navigate] = useLocation();
   // «Недостающее» — относительно выбранного устройства (его ключи из инвентаря).
   const theirKeys = new Set(remote.data?.find((e) => e.device_id === target)?.keys ?? []);
   const lack = (target === HERE ? missing(all, m.localKeys) : all.filter((c) => !theirKeys.has(canonKey(c)))).filter((c) => !c.paid);
@@ -123,89 +129,98 @@ function Hero({ m }: { m: TitleModel }) {
     if (target === HERE) enqueue(source_id, manga_id, chapters);
     else void send(target, source_id, manga_id, select);
   };
+  const fromChapter = (n: number) => go(all.filter((c) => Number(c.number) >= n), { kind: "from", chapter: String(n) });
   const d = m.details;
   const alt = [...new Set(m.title?.matches.flatMap((x) => x.result.alt_titles) ?? [])].filter((a) => a !== m.name);
   const searching = m.agg.isPending || (!!m.agg.data && !m.title);
-
+  const srcText = best ? `лучший источник: ${sourceName(best.result.source_id)}` : searching ? "ищу источники…" : "источник не найден";
+  // Читать можно скачанное здесь; прогресс — из аккаунта (мог прийти с другого устройства).
+  const read = m.local && m.dir ? readTarget(m.dir, m.local) : null;
+  const progress = (m.local?.state ?? m.account?.state)?.progress;
+  const from = progress ? chapterOfKey(progress.chapter) : undefined;
+  const noDl = !best || all.length === 0;
+  const picker = m.uid && others.length > 0 ? <DevicePicker m={m} value={target} onChange={setTarget} /> : null;
+  const there = target === HERE ? null : onDevice(others.find((x) => x.id === target));
 
   return (
-    <section className="rise grid grid-cols-[250px_minmax(0,1fr)] gap-9 mob:grid-cols-1 mob:gap-5">
-      <Cover title={m.name} src={m.cover} label={34} className="w-[250px] shadow-[8px_8px_0_var(--accent-2)] mob:w-[160px]" />
-      <div className="flex min-w-0 flex-col gap-3.5">
-        <div className="flex flex-wrap gap-2">
-          {d?.genres.map((g) => <Chip key={g}>{g}</Chip>)}
-          {d?.status && <Chip>{d.status}</Chip>}
-          {d?.author && <Chip>{d.author}</Chip>}
-          {m.adultTitle && <Chip tone="adult">18+</Chip>}
+    <section className="rise grid grid-cols-[250px_minmax(0,1fr)] gap-9 mob:flex mob:flex-col mob:gap-4">
+      <Cover title={m.name} src={m.cover} label={34} className="w-[250px] shadow-[8px_8px_0_var(--accent-2)] mob:hidden" />
+      <div className="flex min-w-0 flex-col gap-3.5 mob:gap-3">
+        {/* На телефоне обложка сжимается и встаёт рядом с названием — меньше прокрутки. */}
+        <div className="flex items-end gap-4">
+          <Cover title={m.name} src={m.cover} label={16} className="hidden w-[104px] shadow-[5px_5px_0_var(--accent-2)] mob:block" />
+          <div className="flex min-w-0 flex-col gap-3.5 mob:gap-2">
+            <div className="flex flex-wrap gap-2 mob:gap-1.5">
+              {d?.genres.map((g) => <Chip key={g}>{g}</Chip>)}
+              {d?.status && <Chip>{d.status}</Chip>}
+              {d?.author && <Chip>{d.author}</Chip>}
+              {m.adultTitle && <Chip tone="adult">18+</Chip>}
+            </div>
+            <h1 className="font-display m-0 text-[56px] leading-[1.02] font-normal [overflow-wrap:anywhere] mob:text-[26px] mob:leading-[1.08]">{m.name}</h1>
+            {alt.length > 0 && <span className="text-[15px] text-fg-2 mob:text-[13px]">{alt.join(" · ")}</span>}
+          </div>
         </div>
-        <h1 className="font-display m-0 text-[56px] leading-[1.02] font-normal mob:text-[32px]">{m.name}</h1>
-        {alt.length > 0 && <span className="text-[15px] text-fg-2">{alt.join(" · ")}</span>}
-        {d?.description && <p className="m-0 max-w-[62ch] text-[15px] text-fg-2">{d.description}</p>}
+        {d?.description && <p className="m-0 max-w-[62ch] text-[15px] text-fg-2 mob:text-[14px]">{d.description}</p>}
 
-        <div className="mt-2 flex flex-wrap items-start gap-2.5">
+        {/* Ряд ПК: всё на виду. Телефон: «Читать» крупно, «Скачать всё» и «⋯». */}
+        <div className="mt-2 flex flex-wrap items-start gap-2.5 mob:mt-1 mob:grid mob:grid-cols-[minmax(0,1fr)_auto] mob:gap-2">
+          {read && (
+            <Button variant="primary" className="mob:col-span-2 mob:h-12 mob:min-w-0 mob:py-0" onClick={() => navigate(read.href)}>
+              <Play size={15} aria-hidden="true" fill="currentColor" className="shrink-0" />
+              <span className="truncate">{read.label}</span>
+            </Button>
+          )}
           <Button
-            variant="primary"
-            disabled={!best || all.length === 0}
-            sub={best ? `лучший источник: ${sourceName(best.result.source_id)}` : searching ? "ищу источники…" : "источник не найден"}
+            variant={read ? "secondary" : "primary"}
+            disabled={noDl}
+            sub={srcText}
+            subClassName="mob:hidden"
+            className="mob:h-11 mob:min-w-0 mob:py-0"
             onClick={() => go(all, { kind: "all" })}
           >
-            Скачать всё{all.length > 0 && ` · ${all.length} гл.`}
+            <span className="truncate">Скачать всё{all.length > 0 && ` · ${all.length} гл.`}</span>
           </Button>
-          <Button disabled={!best || lack.length === 0} onClick={() => go(lack, keysOf(lack))}>
-            Недостающее · {lack.length} гл.
-          </Button>
-          <FromChapter
-            disabled={!best || all.length === 0}
-            onPick={(n) => go(all.filter((c) => Number(c.number) >= n), { kind: "from", chapter: String(n) })}
+          <div className="contents mob:hidden">
+            <Button disabled={!best || lack.length === 0} onClick={() => go(lack, keysOf(lack))}>
+              Недостающее · {lack.length} гл.
+            </Button>
+            <FromChapter disabled={noDl} initial={from} onPick={fromChapter} />
+            {picker}
+          </div>
+          <MoreMenu
+            className="!hidden mob:!inline-flex mob:h-11"
+            disabled={noDl}
+            lack={best ? lack.length : 0}
+            onLack={() => go(lack, keysOf(lack))}
+            from={from}
+            onFrom={fromChapter}
+            picker={picker}
           />
-          <DevicePicker m={m} value={target} onChange={setTarget} />
+          <span className="num hidden text-[12px] text-dim mob:col-span-2 mob:block">
+            {srcText}
+            {there && <span className="text-link"> · {there}</span>}
+          </span>
         </div>
+        {!read && <NoChaptersHint m={m} />}
         <Reading m={m} />
       </div>
     </section>
   );
 }
 
-/** «С главы…»: поповер с номером главы. */
-function FromChapter({ disabled, onPick }: { disabled: boolean; onPick: (n: number) => void }) {
-  const [n, setN] = useState("");
-  const [open, setOpen] = useState(false);
+/** Глав на этом устройстве нет: где остановились (с другого устройства) и что сделать. */
+function NoChaptersHint({ m }: { m: TitleModel }) {
+  const here = useHere();
+  const p = (m.local?.state ?? m.account?.state)?.progress;
+  if (!m.local && !m.account) return null;
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger asChild>
-        <Button disabled={disabled}>С главы…</Button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content sideOffset={6} align="start" className="z-50 border-2 border-rule bg-panel p-3 shadow-[4px_4px_0_var(--accent)]">
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const v = Number(n);
-              if (Number.isFinite(v) && v > 0) {
-                setOpen(false);
-                onPick(v);
-              }
-            }}
-          >
-            <label className="num text-[13px] text-dim" htmlFor="from-ch">
-              гл.
-            </label>
-            <input
-              id="from-ch"
-              autoFocus
-              inputMode="numeric"
-              value={n}
-              onChange={(e) => setN(e.target.value)}
-              className="num w-24 border-2 border-rule-soft bg-bg-deep px-2 py-1.5 text-fg"
-            />
-            <Button type="submit" variant="primary" size="sm">
-              Скачать
-            </Button>
-          </form>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover.Root>
+    <p className="m-0 text-[14px] text-fg-2">
+      {p ? `Остановились: гл. ${chapterOfKey(p.chapter)}, стр. ${p.page + 1}` : "Ещё не читали"}
+      <span className="text-dim">
+        {" "}
+        · {here.at} глав нет — скачайте, чтобы читать
+      </span>
+    </p>
   );
 }
 
@@ -219,8 +234,6 @@ function Reading({ m }: { m: TitleModel }) {
   if (m.account) return <NoDirReading m={m} />;
   if (!m.local || !m.dir) return null;
   const st = m.local.state;
-  const p = st.progress;
-  const ch = p ? m.local.chapters.find((c) => c.key === p.chapter) : m.local.chapters[0];
   const tracked = st.tracked?.value ?? false;
   const setTracked = async (value: boolean) => {
     const state: TitleState = await call("state_patch", {
@@ -230,14 +243,8 @@ function Reading({ m }: { m: TitleModel }) {
     });
     queryClient.setQueryData(["library", root, "title", m.dir], { ...m.local!, state });
   };
-  const href = ch ? `/read?dir=${encodeURIComponent(m.dir)}&ch=${encodeURIComponent(ch.dir)}&p=${p?.page ?? 0}` : null;
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-6">
-      {href && (
-        <Link href={href} className="text-[15px] font-semibold text-link">
-          ▶ {p ? `Продолжить: гл. ${ch?.number}, стр. ${p.page + 1}` : "Читать с начала"}
-        </Link>
-      )}
+    <div className="mt-1 flex flex-wrap items-center gap-6 mob:mt-0 mob:gap-x-4 mob:gap-y-3">
       <Switch checked={tracked} onChange={(v) => void setTracked(v)} label="Отслеживать новые главы" />
       {tracked && <AutodlSwitch m={m} />}
       <DeleteTitle m={m} />
@@ -311,7 +318,7 @@ async function forgetTitle(uid: string) {
 const FORGET_NOTE = "Прогресс и закладки удалятся на всех устройствах.";
 
 /**
- * «Удалить с этого ПК…» (D65 п.3): папка тайтла с диска. После входа прогресс
+ * «Удалить с этого ПК/телефона…» (D65 п.3): папка тайтла с диска. После входа прогресс
  * и закладки живут в аккаунте и остаются — или, с галочкой, уходят и они:
  * тайтл пропадает из «Моё». Без входа состояние в state.json папки.
  */
@@ -320,13 +327,14 @@ function DeleteTitle({ m }: { m: TitleModel }) {
   const signedIn = useAuth().data?.signed_in ?? false;
   const [, navigate] = useLocation();
   const [forget, setForget] = useState(false);
+  const here = useHere();
   const canForget = signedIn && !!m.uid;
   const chapters = m.local?.chapters ?? [];
   const mb = Math.round(chapters.reduce((s, c) => s + c.bytes, 0) / 1_048_576);
   const run = async () => {
     await call("library_delete_title", { outputRoot: root, dir: m.dir! });
     for (const k of ["library", "s4"]) void queryClient.invalidateQueries({ queryKey: [k] });
-    let msg = `«${m.name}» удалён с этого ПК`;
+    let msg = `«${m.name}» удалён ${here.from}`;
     if (forget && canForget) {
       try {
         await forgetTitle(m.uid!);
@@ -345,7 +353,7 @@ function DeleteTitle({ m }: { m: TitleModel }) {
       : "Прогресс и закладки останутся в аккаунте.";
   return (
     <Confirm
-      trigger="Удалить с этого ПК…"
+      trigger={`Удалить ${here.from}…`}
       title={
         <>
           Удалить {plural(chapters.length, ["главу", "главы", "глав"])}
@@ -358,7 +366,7 @@ function DeleteTitle({ m }: { m: TitleModel }) {
       onOpenChange={(v) => v && setForget(false)}
     >
       <Dialog.Description className="m-0 text-fg-2">
-        «{m.name}» пропадёт с этого ПК{forget && canForget ? " и из «Моё»" : ""}. {note}
+        «{m.name}» пропадёт {here.from}{forget && canForget ? " и из «Моё»" : ""}. {note}
       </Dialog.Description>
       {canForget && (
         <label className="flex cursor-pointer items-start gap-2.5 text-[14px]">
@@ -398,7 +406,7 @@ function LocalSources({ m }: { m: TitleModel }) {
   );
 }
 
-const chapterOf = (key: string) => key.slice(key.indexOf("-") + 1);
+const chapterOf = chapterOfKey;
 
 /**
  * Тайтл без папки на этом ПК (S1, D60): где остановился и закладки — с других
@@ -407,7 +415,6 @@ const chapterOf = (key: string) => key.slice(key.indexOf("-") + 1);
 function NoDirReading({ m }: { m: TitleModel }) {
   const a = m.account!;
   const st = a.state;
-  const p = st.progress;
   const marks = Object.entries(st.bookmarks);
   const tracked = st.tracked?.value ?? false;
   const setTracked = async (value: boolean) => {
@@ -428,12 +435,8 @@ function NoDirReading({ m }: { m: TitleModel }) {
     }
   };
   return (
-    <div className="mt-1 flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-6">
-        <span className="text-[15px] text-fg-2">
-          {p ? `Остановились: гл. ${chapterOf(p.chapter)}, стр. ${p.page + 1}` : "Ещё не читали"}
-          <span className="text-dim"> · на этом ПК глав нет — скачайте, чтобы читать</span>
-        </span>
+    <div className="mt-1 flex flex-col gap-2 mob:mt-0">
+      <div className="flex flex-wrap items-center gap-6 mob:gap-x-4 mob:gap-y-3">
         <Switch checked={tracked} onChange={(v) => void setTracked(v)} label="Отслеживать новые главы" />
         {tracked && <AutodlSwitch m={m} />}
         <ForgetTitle m={m} />
@@ -465,6 +468,7 @@ function NoDirReading({ m }: { m: TitleModel }) {
 function Where({ m }: { m: TitleModel }) {
   const inv = useInventoryTitle(m.uid);
   const devices = useDevices();
+  const self = useHere();
   const here = toRanges((m.local?.chapters ?? []).map((c) => Number(c.number)));
   const others = (inv.data ?? []).filter((e) => !e.this_device && e.count > 0);
   if (here.length === 0 && others.length === 0) return <SentList uid={m.uid} />;
@@ -479,7 +483,7 @@ function Where({ m }: { m: TitleModel }) {
           шкала: гл. {scale.lo} → {scale.hi}
         </span>
       </div>
-      {here.length > 0 && <InventoryStrip device="Этот ПК" ranges={here} scale={scale} thisDevice />}
+      {here.length > 0 && <InventoryStrip device={self.name} ranges={here} scale={scale} thisDevice />}
       <LocalSources m={m} />
       {others.map((e) => (
         <InventoryStrip key={e.device_id} device={devices.data?.find((d) => d.id === e.device_id)?.name ?? "Устройство"} ranges={e.segments} scale={scale} thisDevice={false} />

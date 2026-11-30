@@ -59,7 +59,7 @@ export function Top() {
           <span className="text-[13px] text-dim">MangaLib + ReManga + Senkuro · байесовский балл, оценки приведены к 10</span>
         </div>
         <span className="num text-[12px] text-dim">{busy ? "собираю…" : c ? `обновлено ${ago(c.updated_at * 1000)}` : "кэша ещё нет"}</span>
-        <Button disabled={busy} onClick={() => void refresh()}>
+        <Button disabled={busy} onClick={() => void refresh()} className="mob:px-3 mob:py-2 mob:text-[13px]">
           {busy ? "Собираю…" : "Обновить"}
         </Button>
       </header>
@@ -124,18 +124,18 @@ function Leader({ e, place, mine }: { e: TopEntry; place: number; mine: boolean 
     <Link
       href={find(e)}
       className={clsx(
-        "relative mt-4 flex gap-4 border-2 border-rule bg-panel p-4 pt-5 text-fg no-underline",
+        "relative mt-4 flex gap-4 border-2 border-rule bg-panel p-4 pt-5 text-fg no-underline mob:mt-3 mob:gap-3 mob:p-3 mob:pt-4",
         // Один акцент на экран: розовая тень только у первого места.
         place === 1 ? "shadow-[6px_6px_0_var(--accent-2)]" : "[@media(hover:hover)]:hover:shadow-[4px_4px_0_var(--accent)]",
       )}
     >
       {/* Место — на углу кадра, как номер страницы манги. */}
-      <span className="font-display absolute -top-7 left-2 text-[52px] leading-none text-accent-2-fg">{place}</span>
-      <Cover title={e.title} src={e.cover} label={0} className="w-20" />
+      <span className="font-display absolute -top-7 left-2 text-[52px] leading-none text-accent-2-fg mob:-top-5 mob:text-[36px]">{place}</span>
+      <Cover title={e.title} src={e.cover} label={0} className="w-20 self-start mob:w-14" />
       <div className="flex min-w-0 flex-col gap-1.5">
-        <b className="font-display text-[18px] leading-tight font-normal">{e.title}</b>
+        <b className="font-display text-[18px] leading-tight font-normal mob:text-[16px]">{e.title}</b>
         <span className="flex flex-col gap-1">
-          <b className="font-display text-[30px] leading-none font-normal">{score(e.score)}</b>
+          <b className="font-display text-[30px] leading-none font-normal mob:text-[24px]">{score(e.score)}</b>
           <span className="h-1.5 w-full bg-hover">
             <i className="block h-full bg-accent" style={{ width: `${(e.score / 10) * 100}%` }} />
           </span>

@@ -1,4 +1,4 @@
-// Тайтл × устройства (S4, D19/D22): «на этот ПК ▾», «скачать на другом
+// Тайтл × устройства (S4, D19/D22): «на этот ПК/телефон ▾», «скачать на другом
 // устройстве», статусы отправленных команд, галочка автоскачки.
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
@@ -8,7 +8,7 @@ import { Button } from "../../components/Button";
 import { Chip } from "../../components/Chip";
 import { Switch } from "../../components/Switch";
 import { call } from "../../ipc/api";
-import { useAutoRule, useDevices, useSent } from "../../ipc/queries";
+import { useAutoRule, useDevices, useHere, useSent } from "../../ipc/queries";
 import type { ChapterInfo, DeviceView, Select, Sent } from "../../ipc/types";
 import { ago, plural } from "../../lib/format";
 import { canonKey, onDevice } from "../../lib/remote";
@@ -21,19 +21,20 @@ export function useOtherDevices(): DeviceView[] {
   return (useDevices().data ?? []).filter((d) => !d.this_device);
 }
 
-/** Куда качать: этот ПК или другое устройство. Без uid тайтла (нет в библиотеке) — только сюда. */
+/** Куда качать: это устройство или другое. Без uid тайтла (нет в библиотеке) — только сюда. */
 export function DevicePicker({ m, value, onChange }: { m: TitleModel; value: string; onChange: (id: string) => void }) {
   const others = useOtherDevices();
+  const here = useHere();
   if (!m.uid || others.length === 0) return null;
   return (
-    <label className="relative">
+    <label className="relative mob:min-w-0 mob:flex-[3_1_0]">
       <span className="sr-only">Куда скачать</span>
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="cursor-pointer appearance-none border-2 border-rule-soft bg-bg py-[11px] pr-9 pl-[18px] text-sm font-semibold text-fg"
+        className="w-full cursor-pointer appearance-none truncate border-2 border-rule-soft bg-bg py-[11px] pr-9 pl-[18px] text-sm font-semibold text-fg mob:h-11 mob:py-0 mob:pl-3"
       >
-        <option value={HERE}>на этот ПК</option>
+        <option value={HERE}>{here.to}</option>
         {others.map((d) => (
           <option key={d.id} value={d.id}>
             {onDevice(d)}

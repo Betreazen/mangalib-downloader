@@ -127,8 +127,12 @@ export const trackReports = (): T.TrackReport[] => [
   { dir: "Человек-бензопила", title: "Человек-бензопила", new_chapters: 1, downloaded: 0, errors: [] },
 ];
 
-export const devices = (now: number): T.DeviceView[] => [
-  { id: "dev-pc", name: "Этот ПК", platform: "windows", app_version: "3.0.0", created_at: now - 90 * 86400_000, last_seen: now, current: true, this_device: true, chapters: 6120 },
+/** phone (`&platform=android`): это устройство — телефон Realme, ПК — одно из других. */
+export const devices = (now: number, phone = false): T.DeviceView[] => [
+  ...(phone
+    ? [{ id: "dev-realme", name: "Realme", platform: "android", app_version: "3.0.0", created_at: now - 86400_000, last_seen: now, current: true, this_device: true, chapters: 372 }]
+    : []),
+  { id: "dev-pc", name: phone ? "ПК" : "Этот ПК", platform: "windows", app_version: "3.0.0", created_at: now - 90 * 86400_000, last_seen: now, current: !phone, this_device: !phone, chapters: 6120 },
   { id: "dev-laptop", name: "Ноутбук", platform: "windows", app_version: "3.0.0", created_at: now - 60 * 86400_000, last_seen: now - 3 * 3600_000, current: false, this_device: false, chapters: 1830 },
   { id: "dev-phone", name: "Телефон", platform: "android", app_version: "3.0.0", created_at: now - 30 * 86400_000, last_seen: now - 26 * 3600_000, current: false, this_device: false, chapters: 410 },
 ];

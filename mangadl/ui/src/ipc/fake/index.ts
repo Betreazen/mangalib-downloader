@@ -371,7 +371,7 @@ const handlers: Handlers = {
     return null;
   },
   // S4-03
-  devices_list: () => (signedIn ? D.devices(now()).filter((d) => !revoked.has(d.id)) : []),
+  devices_list: () => (signedIn ? D.devices(now(), PHONE).filter((d) => !revoked.has(d.id)) : []),
   device_revoke: ({ id }) => (revoked.add(id), null),
   inventory_all: () =>
     Object.fromEntries(Object.entries(inv).map(([uid, list]) => [uid, list.map(({ segments: _s, keys: _k, ...e }) => e)])),

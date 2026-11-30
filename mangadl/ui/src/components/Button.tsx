@@ -10,6 +10,8 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: "md" | "sm";
   /** Вторая строка мелким текстом: «лучший источник: ReManga». */
   sub?: string;
+  /** Классы второй строки (например, `mob:hidden` — на телефоне без неё). */
+  subClassName?: string;
 }
 
 const base =
@@ -28,12 +30,12 @@ const sizes = {
   sm: { primary: "px-3 py-1.5 text-[13px]", other: "px-2.5 py-[5px] text-xs" },
 };
 
-export function Button({ variant = "secondary", size = "md", sub, className, children, ...rest }: ButtonProps) {
+export function Button({ variant = "secondary", size = "md", sub, subClassName, className, children, ...rest }: ButtonProps) {
   const pad = sizes[size][variant === "primary" ? "primary" : "other"];
   return (
     <button type="button" className={clsx(base, variants[variant], pad, sub && "flex-col gap-0.5", className)} {...rest}>
       {children}
-      {sub && <span className="font-sans text-[11px] font-medium opacity-80">{sub}</span>}
+      {sub && <span className={clsx("font-sans text-[11px] font-medium opacity-80", subClassName)}>{sub}</span>}
     </button>
   );
 }

@@ -10,12 +10,13 @@ import { Button } from "../components/Button";
 import { Chip } from "../components/Chip";
 import { Cover } from "../components/Cover";
 import { call } from "../ipc/api";
-import { useAutoOutcomes, useDevices, useInventoryAll, useLibraryDetails, useNoDirTitles, useOutputRoot, useRecent, useSettings, useTracker } from "../ipc/queries";
+import { useAutoOutcomes, useDevices, useHere, useInventoryAll, useLibraryDetails, useNoDirTitles, useOutputRoot, useRecent, useSettings, useTracker } from "../ipc/queries";
 import type { DeviceView, FeedItem, InvEntry, LibraryTitle, LibraryTitleDetail, NoDirTitle, RecentValue, TrackReport } from "../ipc/types";
 import { onDevice } from "../lib/remote";
 import { visible } from "../lib/adult";
 import { dedupeRecent, type KnownTitle } from "../lib/recent";
 import { ago, plural, range } from "../lib/format";
+import { readTarget } from "../lib/reading";
 import { useDownloadsState } from "../state/downloads";
 
 type Item = { title: LibraryTitle; detail: LibraryTitleDetail };
@@ -62,6 +63,7 @@ function useElsewhere(uid: string | undefined): { entry: InvEntry; device?: Devi
 
 function Continue({ items, pending }: { items: Item[]; pending: boolean }) {
   const [, navigate] = useLocation();
+  const here = useHere();
   const cur = items
     .filter((i) => i.detail.state.progress)
     .sort((a, b) => b.detail.state.progress!.updated_at - a.detail.state.progress!.updated_at)[0];
@@ -94,11 +96,12 @@ function Continue({ items, pending }: { items: Item[]; pending: boolean }) {
   const nums = d.chapters.map((c) => Number(c.number)).filter(Number.isFinite);
   const pageOf = ch ? `стр. ${p.page + 1} / ${ch.pages}` : `стр. ${p.page + 1}`;
   const where = ch ? [ch.volume && `том ${ch.volume}`, `глава ${ch.number}`].filter(Boolean).join(" · ") : p.chapter;
-  const read = `/read?dir=${encodeURIComponent(t.dir)}&ch=${encodeURIComponent(ch?.dir ?? "")}&p=${p.page}`;
+  // Глава прогресса могла прийти синком и не лежать здесь — тогда ближайшая скачанная.
+  const read = readTarget(t.dir, d);
 
   return (
     <article className="rise flex gap-[22px] border-2 border-rule bg-panel p-[22px] shadow-[6px_6px_0_var(--accent-2)] mob:gap-4 mob:p-4">
-      <Cover title={t.title} src={t.cover_url} label={26} className="w-[170px] mob:w-[104px] mob:shrink-0" />
+      <Cover title={t.title} src={t.cover_url} label={26} className="w-[170px] mob:w-[104px] mob:shrink-0 mob:self-start" />
       <div className="flex min-w-0 flex-col gap-3">
         <span className="eyebrow">Продолжить чтение</span>
         <h2 className="font-display m-0 text-[30px] leading-[1.05] font-normal mob:text-[22px]">{t.title}</h2>
@@ -107,7 +110,7 @@ function Continue({ items, pending }: { items: Item[]; pending: boolean }) {
         </span>
         <Bar value={ch ? (p.page + 1) / ch.pages : 0} label="Прочитано в главе" className="w-full max-w-[340px]" />
         <span className="flex flex-wrap gap-2">
-          {nums.length > 0 && <Chip tone="ok">на ПК гл. {range(Math.min(...nums), Math.max(...nums))}</Chip>}
+          {nums.length > 0 && <Chip tone="ok">{here.short} гл. {range(Math.min(...nums), Math.max(...nums))}</Chip>}
           {elsewhere.map(({ entry, device }) => (
             <Chip key={entry.device_id} tone="other">
               {onDevice(device)} {entry.label}
@@ -115,9 +118,11 @@ function Continue({ items, pending }: { items: Item[]; pending: boolean }) {
           ))}
         </span>
         <span className="mt-auto flex flex-wrap gap-2.5">
-          <Button variant="primary" onClick={() => navigate(read)}>
-            Продолжить
-          </Button>
+          {read && (
+            <Button variant="primary" onClick={() => navigate(read.href)}>
+              {read.resume ? "Продолжить" : read.label}
+            </Button>
+          )}
           <Button onClick={() => navigate(`/title?dir=${encodeURIComponent(t.dir)}`)}>К главам</Button>
         </span>
       </div>
@@ -128,10 +133,11 @@ function Continue({ items, pending }: { items: Item[]; pending: boolean }) {
 /** «Продолжить чтение» для тайтла без глав на этом ПК: читалки нет, ведём в тайтл. */
 function NoDirHero({ a, elsewhere }: { a: NoDirTitle; elsewhere: { entry: InvEntry; device?: DeviceView }[] }) {
   const [, navigate] = useLocation();
+  const here = useHere();
   const p = a.progress!;
   return (
     <article className="rise flex gap-[22px] border-2 border-rule bg-panel p-[22px] shadow-[6px_6px_0_var(--accent-2)] mob:gap-4 mob:p-4">
-      <Cover title={a.title} src={a.cover_url} label={26} className="w-[170px] mob:w-[104px] mob:shrink-0" />
+      <Cover title={a.title} src={a.cover_url} label={26} className="w-[170px] mob:w-[104px] mob:shrink-0 mob:self-start" />
       <div className="flex min-w-0 flex-col gap-3">
         <span className="eyebrow">Продолжить чтение</span>
         <h2 className="font-display m-0 text-[30px] leading-[1.05] font-normal mob:text-[22px]">{a.title}</h2>
@@ -139,7 +145,7 @@ function NoDirHero({ a, elsewhere }: { a: NoDirTitle; elsewhere: { entry: InvEnt
           глава {p.chapter.slice(p.chapter.indexOf("-") + 1)} · стр. {p.page + 1} · {ago(p.updated_at * 1000)}
         </span>
         <span className="flex flex-wrap gap-2">
-          <Chip>на этом ПК глав нет</Chip>
+          <Chip>{here.at} глав нет</Chip>
           {elsewhere.map(({ entry, device }) => (
             <Chip key={entry.device_id} tone="other">
               {onDevice(device)} {entry.label}
@@ -241,11 +247,11 @@ function FeedStatus({ item }: { item: FeedItem }) {
   );
 }
 
-function recentCaption(v: RecentValue, lib: Item | undefined, other: { entry: InvEntry; device?: DeviceView } | undefined, acct?: NoDirTitle): string {
+function recentCaption(v: RecentValue, lib: Item | undefined, other: { entry: InvEntry; device?: DeviceView } | undefined, acct: NoDirTitle | undefined, short: string): string {
   if (lib && lib.title.chapters > 0) {
     const total = v.chapters ?? lib.title.chapters;
     const readAll = lib.title.chapters > 0 && Object.keys(lib.detail.state.read).length >= total;
-    return readAll ? "прочитано" : `на ПК ${lib.title.chapters} / ${total}`;
+    return readAll ? "прочитано" : `${short} ${lib.title.chapters} / ${total}`;
   }
   if (other) return `${onDevice(other.device)} ${other.entry.label}`;
   const ap = acct?.progress;
@@ -258,6 +264,7 @@ export function Recent({ library, adult }: { library: Item[]; adult: boolean }) 
   const nodir = useNoDirTitles();
   const inv = useInventoryAll();
   const devices = useDevices();
+  const here = useHere();
   // Одна карточка на тайтл: записи с разных источников склеиваются (lib/recent).
   const known: KnownTitle[] = [
     ...library.map((i) => ({ id: i.detail.meta?.uid || `dir:${i.title.dir}`, title: i.detail.meta?.title ?? i.title.title, sources: i.detail.meta?.sources })),
@@ -298,7 +305,7 @@ export function Recent({ library, adult }: { library: Item[]; adult: boolean }) 
             <Link key={key} href={href(v, l?.title.dir, acct?.uid)} className="group flex flex-col gap-1.5 text-fg no-underline">
               <Cover title={v.title} src={v.cover_url} className="[@media(hover:hover)]:group-hover:shadow-[4px_4px_0_var(--accent)]" />
               <span className="text-[13px] leading-tight font-semibold">{v.title}</span>
-              <span className="num text-[11px] text-dim">{recentCaption(v, l, other, acct)}</span>
+              <span className="num text-[11px] text-dim">{recentCaption(v, l, other, acct, here.short)}</span>
             </Link>
           );
         })}

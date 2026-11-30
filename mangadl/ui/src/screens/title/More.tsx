@@ -5,7 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { Button } from "../../components/Button";
 import { Chip } from "../../components/Chip";
 import { Cover } from "../../components/Cover";
-import { useDevices, useInventoryTitle } from "../../ipc/queries";
+import { useDevices, useHere, useInventoryTitle } from "../../ipc/queries";
 import type { ChapterInfo, SourceMatch } from "../../ipc/types";
 import { branches, byVolume, inRange, keyOf, missing, parseRange, visibleChapters } from "../../lib/chapters";
 import { sourceName, useEnqueue } from "./Title";
@@ -27,6 +27,7 @@ export function More({ m }: { m: TitleModel }) {
   const enqueue = useEnqueue(m);
   const send = useSend(m);
   const [target, setTarget] = useState(HERE);
+  const here = useHere();
 
   const list = useMemo(() => visibleChapters(chapters.data ?? [], branch), [chapters.data, branch]);
   const shown = list.filter((c) => inRange(c, parseRange(filter)));
@@ -107,15 +108,16 @@ export function More({ m }: { m: TitleModel }) {
       </div>
 
       <footer className="sticky bottom-0 z-10 -mx-9 flex flex-wrap items-center justify-between gap-4 border-t-2 border-rule bg-bg-deep px-9 py-3.5 mob:bottom-[var(--tabs-h)] mob:-mx-4 mob:gap-2 mob:px-4 mob:py-2.5">
-        <span className="num text-[13px] text-fg-2">
-          <b className="text-[18px] text-fg">{chosen.length}</b> гл. выбрано{avg > 0 && chosen.length > 0 && ` · ~${mb} МБ`}{src && ` · ${sourceName(src.result.source_id)}, ${branchLabel}`}
+        <span className="num text-[13px] text-fg-2 mob:w-full mob:text-[12px]">
+          <b className="text-[18px] text-fg mob:text-[16px]">{chosen.length}</b> гл. выбрано{avg > 0 && chosen.length > 0 && ` · ~${mb} МБ`}{src && ` · ${sourceName(src.result.source_id)}, ${branchLabel}`}
         </span>
-        <span className="flex items-center gap-2.5">
+        <span className="flex items-center gap-2.5 mob:w-full mob:flex-wrap mob:gap-2">
           <DevicePicker m={m} value={target} onChange={setTarget} />
           {/* D65 п.7: те же (том, номер) уже лежат с другого источника — заменить. */}
           {target === HERE && src && replace.length > 0 && (
             <Button
-              title={`Заменит ${replace.length} гл. на этом ПК версией с этого источника`}
+              title={`Заменит ${replace.length} гл. ${here.at} версией с этого источника`}
+              className="mob:h-11 mob:py-0"
               onClick={() => enqueue(src.result.source_id, src.result.manga_id, chosen, true)}
             >
               Перекачать с {sourceName(src.result.source_id)} · {chosen.length} гл.
@@ -123,6 +125,7 @@ export function More({ m }: { m: TitleModel }) {
           )}
           <Button
             variant="primary"
+            className="whitespace-nowrap mob:h-11 mob:flex-[1_0_auto] mob:py-0"
             disabled={!src || chosen.length === 0}
             onClick={() => {
               if (!src) return;
@@ -131,7 +134,8 @@ export function More({ m }: { m: TitleModel }) {
               else void send(target, source_id, manga_id, keysOf(chosen), branch === "auto" ? null : branch || null);
             }}
           >
-            Скачать выбранное
+            <span className="mob:hidden">Скачать выбранное</span>
+            <span className="hidden mob:inline">Скачать</span>
           </Button>
         </span>
       </footer>
@@ -197,6 +201,7 @@ type Row = { kind: "vol"; volume: string } | { kind: "ch"; c: ChapterInfo };
 function ChapterList({ m, chapters, ids, onToggle }: { m: TitleModel; chapters: ChapterInfo[]; ids: Set<string>; onToggle: (c: ChapterInfo) => void }) {
   const inv = useInventoryTitle(m.uid);
   const devices = useDevices();
+  const here = useHere();
   const parent = useRef<HTMLDivElement>(null);
   const rows: Row[] = byVolume(chapters).flatMap((g) => [{ kind: "vol" as const, volume: g.volume }, ...g.chapters.map((c) => ({ kind: "ch" as const, c }))]);
   const v = useVirtualizer({ count: rows.length, getScrollElement: () => parent.current, estimateSize: (i) => (rows[i]?.kind === "vol" ? 30 : 37), overscan: 12 });
@@ -205,7 +210,7 @@ function ChapterList({ m, chapters, ids, onToggle }: { m: TitleModel; chapters: 
 
   const status = (c: ChapterInfo) => {
     if (c.paid) return <Chip tone="lock">платная</Chip>;
-    if (m.localKeys.has(keyOf(c))) return <Chip tone="ok">на этом ПК</Chip>;
+    if (m.localKeys.has(keyOf(c))) return <Chip tone="ok">{here.chip}</Chip>;
     const dev = others.find((e) => e.keys.has(canonKey(c)));
     if (dev) return <Chip tone="other">{onDevice(devices.data?.find((d) => d.id === dev.id))}</Chip>;
     if (Number(c.number) > maxLocal && maxLocal > 0) return <Chip tone="go">новая</Chip>;

@@ -19,7 +19,7 @@ test.describe("Моё", () => {
     await expect(page.getByRole("link", { name: /Бродяга/ })).toBeVisible();
     await page.getByRole("tab", { name: /Все/ }).click();
     await page.getByLabel("Искать в моём").fill("монст");
-    await expect(page.getByRole("link", { name: /Монстр/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Монстр/ }).first()).toBeVisible(); // карточка (+ кнопка «Читать»)
     await expect(page.getByRole("link", { name: /Берсерк/ })).toHaveCount(0);
   });
 

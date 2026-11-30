@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { queryClient } from "../app/runtime";
 import { device, useDevice } from "../state/device";
 import { call, has } from "./api";
+import { hereOf, type Here } from "../lib/here";
 import type { AutoOutcome, HistoryKind, LibraryTitleDetail, RecentValue, SyncedSettings, HistoryItem } from "./types";
 
 export const useBootstrap = () =>
@@ -13,6 +14,9 @@ export const useBootstrap = () =>
 /** Телефон (Android-сборка: bootstrap.desktop = false). Раскладка — `mob:`,
  * а этот флаг — про возможности и тексты: трей, клавиши, «этот ПК». */
 export const usePhone = () => useBootstrap().data?.desktop === false;
+
+/** Подписи «Этот ПК» / «Этот телефон» (lib/here) — по тому же признаку usePhone. */
+export const useHere = (): Here => hereOf(usePhone());
 
 export const useAuth = () => useQuery({ queryKey: ["auth"], queryFn: () => call("auth_status") });
 

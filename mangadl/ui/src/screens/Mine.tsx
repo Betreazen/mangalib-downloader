@@ -3,6 +3,7 @@
 // «Проверить новые главы», «Докачать недостающее» с планом и подтверждением.
 import NumberFlow from "@number-flow/react";
 import clsx from "clsx";
+import { Play } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -12,11 +13,12 @@ import { Bar } from "../components/Bar";
 import { Button } from "../components/Button";
 import { Cover } from "../components/Cover";
 import { call, has } from "../ipc/api";
-import { useAutoOutcomes, useDevices, useInventoryAll, useLibraryDetails, useNoDirTitles, useOutputRoot, useSettings, useTracker } from "../ipc/queries";
+import { useAutoOutcomes, useDevices, useHere, useInventoryAll, useLibraryDetails, useNoDirTitles, useOutputRoot, useSettings, useTracker } from "../ipc/queries";
 import type { DeviceView, InvEntry, LibraryTitle, LibraryTitleDetail, NoDirTitle, RestoreJob } from "../ipc/types";
 import { onDevice } from "../lib/remote";
 import { visible } from "../lib/adult";
 import { ago, plural } from "../lib/format";
+import { readTarget } from "../lib/reading";
 import { missingKeys, needsRestore } from "../lib/restore";
 import { useUi } from "../state/ui";
 
@@ -67,6 +69,7 @@ export function Mine() {
   const devices = useDevices();
   const auto = useAutoOutcomes();
   const adult = useSettings().data?.adult ?? false;
+  const here = useHere();
 
   const local: Item[] = lib.items.map((x) => {
     const uid = x.detail.meta?.uid;
@@ -113,7 +116,7 @@ export function Mine() {
 
   const stats: [number, string][] = [
     [local.length, plural(local.length, ["тайтл", "тайтла", "тайтлов"]).split(" ")[1]!],
-    [local.reduce((s, i) => s + total(i), 0), "глав на ПК"],
+    [local.reduce((s, i) => s + total(i), 0), `глав ${here.short}`],
     [local.reduce((s, i) => s + readCount(i), 0), "прочитано"],
     [local.reduce((s, i) => s + Object.keys(i.lib!.detail.state.bookmarks).length, 0), "закладок"],
     [local.filter(test.tracked).length, "отслеживаю"],
@@ -129,8 +132,8 @@ export function Mine() {
 
       <div className="rise flex self-start border-2 border-rule mob:flex-wrap mob:self-stretch">
         {stats.map(([n, l], k) => (
-          <div key={l} className="flex flex-col gap-1 border-r-2 border-rule-soft px-4 py-2.5 last:border-r-0 mob:min-w-[30%] mob:flex-1 mob:px-3">
-            <b className={clsx("font-display text-[28px] leading-none font-normal", k === stats.length - 1 && "text-accent-2-fg")}>
+          <div key={l} className="flex flex-col gap-1 border-r-2 border-rule-soft px-4 py-2.5 last:border-r-0 mob:min-w-[30%] mob:flex-1 mob:px-2.5 mob:py-2">
+            <b className={clsx("font-display text-[28px] leading-none font-normal mob:text-[20px]", k === stats.length - 1 && "text-accent-2-fg")}>
               <NumberFlow value={n} locales="ru-RU" />
             </b>
             <span className="eyebrow">{l}</span>
@@ -151,7 +154,7 @@ export function Mine() {
                 onClick={() => navigate(id === "all" ? "/mine" : `/mine?f=${id}`, { replace: true })}
                 className={clsx("cursor-pointer border-2 px-3 py-1.5 text-[13px] font-semibold", filter === id ? "border-rule bg-fg text-bg" : "border-rule-soft text-fg-2")}
               >
-                {label}
+                {id === "away" ? `Не ${here.at}` : label}
                 {n > 0 && <span className="num font-normal"> · {n}</span>}
               </button>
             );
@@ -209,13 +212,15 @@ function Tile({ i, badge }: { i: Item; badge: number }) {
         ? "прочитано"
         : `${r} / ${t}${p ? ` · стр. ${p.page + 1}` : ""}`;
   const uid = i.acct?.uid ?? (i.key.startsWith("remote:") ? i.key.slice(7) : "");
+  // «Читать/Продолжить» прямо с карточки — только если главы скачаны здесь.
+  const read = i.lib ? readTarget(i.key, i.lib.detail) : null;
   const href = i.lib
     ? `/title?dir=${encodeURIComponent(i.key)}`
     : uid && has("state_by_uid")
       ? `/title?uid=${encodeURIComponent(uid)}`
       : `/search?q=${encodeURIComponent(i.title)}`;
   return (
-    <li>
+    <li className="relative">
       <Link href={href} className="group flex flex-col gap-1.5 text-fg no-underline">
         <div className="relative">
           <Cover title={i.title} src={i.cover} dim={away} className="[@media(hover:hover)]:group-hover:shadow-[4px_4px_0_var(--accent)]" />
@@ -226,6 +231,20 @@ function Tile({ i, badge }: { i: Item; badge: number }) {
         <span className={clsx("num text-[11px]", isDone(i) ? "text-ok" : away && (i.remote || i.acct) ? "text-link" : "text-dim")}>{cap}</span>
         {there && !away && <span className="num text-[11px] text-link">{there}</span>}
       </Link>
+      {read && (
+        // Отдельная ссылка поверх обложки (вложенные <a> недопустимы); слой — по размеру обложки 3:4.
+        <div className="pointer-events-none absolute inset-x-0 top-0 aspect-[3/4]">
+          <Link
+            href={read.href}
+            title={read.label}
+            aria-label={`${read.resume ? "Продолжить" : "Читать"} «${i.title}»: ${read.chapter}`}
+            className="num pointer-events-auto absolute top-1.5 left-1.5 flex h-9 items-center gap-1.5 border-2 border-rule bg-accent px-2.5 text-[12px] font-semibold text-accent-fg no-underline shadow-[2px_2px_0_var(--rule)] mob:h-10 mob:px-2 [@media(hover:hover)]:hover:-translate-px"
+          >
+            <Play size={13} fill="currentColor" aria-hidden="true" />
+            {read.chapter}
+          </Link>
+        </div>
+      )}
     </li>
   );
 }
@@ -274,7 +293,7 @@ function CheckNow() {
   };
   const last = tracker.data?.last_run;
   return (
-    <Button disabled={running} onClick={() => void check()} title={last ? `проверено ${ago(last * 1000)}` : "ещё не проверял"}>
+    <Button disabled={running} onClick={() => void check()} className="mob:px-3 mob:py-2 mob:text-[13px]" title={last ? `проверено ${ago(last * 1000)}` : "ещё не проверял"}>
       {running ? "Проверяю…" : "Проверить новые главы"}
     </Button>
   );
@@ -315,7 +334,7 @@ function Restore({ items }: { items: Item[] }) {
 
   return (
     <>
-      <Button disabled={busy || need.length === 0} onClick={() => void build()} className="!border-accent-2 !text-accent-2-fg">
+      <Button disabled={busy || need.length === 0} onClick={() => void build()} className="!border-accent-2 !text-accent-2-fg mob:px-3 mob:py-2 mob:text-[13px]">
         {busy ? "Строю план…" : `Докачать недостающее${lost ? ` · ${lost} гл.` : ""}`}
       </Button>
       <Dialog.Root open={!!plan} onOpenChange={(o) => !o && setPlan(null)}>
