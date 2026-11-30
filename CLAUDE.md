@@ -59,8 +59,9 @@ mangadl/
                           S1: account_hub.rs, auth.rs, commands_s1.rs, session_store.rs;
                           S4: tray.rs, notify.rs, updater.rs, device_config.rs
                           (device.json), pc_stubs.rs (заглушки для мобилы)
-  ui/                     Svelte 5: Поиск/Тайтл/Библиотека/Читалка/Кабинет/
-                          Топ-100/Загрузки/Настройки + QaPanel
+  ui/                     React 19 + TS + Tailwind v4: src/ipc (api, tauri, fake),
+                          src/screens (Главная, Поиск, Тайтл, Читалка, Моё, Топ-100,
+                          Онбординг, Настройки, QA), e2e/ (Playwright, compare.mjs)
   tools/e2e/              E2E-стенд .exe (CDP + Playwright, mock-сайт; README)
   (сценарии S4 — трей, тосты, обновление — тоже в tools/e2e)
   scripts/release.ps1     подписанный релиз + latest.json (docs/RELEASE.md)
@@ -75,6 +76,8 @@ docs/                     ARCHITECTURE, SITES, ANDROID-BUILD, AVIF-BUILD,
 ```bash
 cd mangadl
 npm --prefix ui run build                   # фронт (после правок ui/ — обязательно)
+npm --prefix ui run dev:fake                # фронт на фейковом IPC (без Tauri), :5173
+npm --prefix ui test && npm --prefix ui run e2e   # Vitest + Playwright (фейк)
 cargo run -p mangadl-tauri                  # GUI
 cargo test --workspace                      # PR-гейт (сеть не нужна)
 cargo run -p mangadl-cli -- doctor          # health-чек всех сайтов (live)
@@ -140,6 +143,9 @@ emulator -avd mangadl                       # эмулятор Pixel 6 / Android
   обходы в docs/ANDROID-BUILD.md.
 - reqwest: фича называется `rustls`, не `rustls-tls`; mangadex требует
   НЕ-браузерный User-Agent.
+- Git Bash переписывает аргумент, начинающийся с `/`, в путь Windows
+  (`/` → `C:/Program Files/Git/`): `node e2e/shots.mjs / Main` снимал чужой
+  адрес. Маршруты скриптам — без ведущего `/` (или `MSYS_NO_PATHCONV=1`).
 - Тесты `mangadl-tauri` не должны вызывать код, линкующий API окна
   (`WebviewWindow::close` в Drop и т.п.): тестовому exe без манифеста
   comctl v6 Windows не даёт стартовать (`0xc0000139`) — падают ВСЕ его тесты.

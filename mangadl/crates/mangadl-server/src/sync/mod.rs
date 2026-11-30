@@ -59,9 +59,12 @@ async fn sync(
         .db
         .call(move |c| {
             let tx = c.transaction()?;
-            let out = store::apply_sync(&tx, &st2.cipher, &user_id, req, now)?;
+            let (mut resp, changed) = store::apply_sync(&tx, &st2.cipher, &user_id, req, now)?;
+            resp.nick = tx.query_row("SELECT nick FROM users WHERE id=?1", [&user_id], |r| {
+                r.get(0)
+            })?;
             tx.commit()?;
-            Ok(out)
+            Ok((resp, changed))
         })
         .await?;
     if let Some(seq) = changed {

@@ -238,6 +238,52 @@ pub fn request_notification_permission<R: Runtime>(app: &AppHandle<R>) -> Result
     }
 }
 
+/// Общая папка (спека § 8): есть ли «Доступ ко всем файлам» и где папка MangaDL.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageStatus {
+    pub all_files: bool,
+    pub shared_dir: String,
+}
+
+pub fn storage_status<R: Runtime>(app: &AppHandle<R>) -> Result<StorageStatus, String> {
+    #[cfg(target_os = "android")]
+    return android::call(app, "storageStatus", ());
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        only_android()
+    }
+}
+
+/// Открыть системный экран «Доступ ко всем файлам»; результат — повторным
+/// [`storage_status`] (экран не возвращает ответа).
+pub fn storage_request_all_files<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    return android::call(app, "storageRequestAllFiles", ());
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = app;
+        only_android()
+    }
+}
+
+/// IPC-обёртки с теми же именами, что у Rust-API (имя команды = имя функции).
+mod cmd {
+    use super::StorageStatus;
+    use tauri::{AppHandle, Runtime};
+
+    #[tauri::command]
+    pub async fn storage_status<R: Runtime>(app: AppHandle<R>) -> Result<StorageStatus, String> {
+        super::storage_status(&app)
+    }
+
+    #[tauri::command]
+    pub async fn storage_request_all_files<R: Runtime>(app: AppHandle<R>) -> Result<(), String> {
+        super::storage_request_all_files(&app)
+    }
+}
+
 #[tauri::command]
 async fn insets<R: Runtime>(app: AppHandle<R>) -> Result<Insets, String> {
     #[cfg(target_os = "android")]
@@ -323,7 +369,9 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             open_url,
             session_selftest,
             google_sign_in_probe,
-            download_service_probe
+            download_service_probe,
+            cmd::storage_status,
+            cmd::storage_request_all_files
         ])
         .setup(|_app, _api| {
             #[cfg(target_os = "android")]

@@ -10,7 +10,7 @@
 //   (`{"event":"command","id":…,"state":…}` и т.п.) — стенд собирает их в `events`.
 //
 // Если S4 решит иначе — правится только этот файл.
-import { spawn, execFile } from "node:child_process";
+import { spawn, execFile, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -40,6 +40,7 @@ export function deviceSim({
   if (!fs.existsSync(bin)) throw new Error(`нет device-sim: ${bin} (пишет S4, § 11.3)`);
   const base = () => ["--server", server, "--name", name, "--library", library, ...(session ? ["--session", session] : [])];
   let serveProc = null;
+  let closed = null; // промис первого close()
   const events = [];
 
   return {
@@ -85,15 +86,36 @@ export function deviceSim({
       }
       throw new Error(`device-sim: событие не пришло за ${timeoutMs} мс`);
     },
+    /**
+     * Идемпотентно (S4-03: второй close() висел — у убитого процесса exitCode
+     * ещё null, а 'exit' уже прошёл). Ждём выхода с таймаутом, затем
+     * taskkill /T /F по дереву.
+     */
     async close({ keep = false } = {}) {
-      if (serveProc && serveProc.exitCode === null) {
-        serveProc.kill();
-        await new Promise((r) => serveProc.once("exit", r));
-      }
-      if (!keep) fs.rmSync(library, { recursive: true, force: true });
+      if (closed) return closed;
+      closed = (async () => {
+        const p = serveProc;
+        if (p && p.exitCode === null && p.signalCode === null) {
+          const exited = new Promise((r) => p.once("exit", r));
+          p.kill();
+          const ok = await Promise.race([exited.then(() => true), sleep(5000).then(() => false)]);
+          if (!ok && process.platform === "win32") {
+            try {
+              execFileSync("taskkill", ["/PID", String(p.pid), "/T", "/F"], { stdio: "ignore" });
+            } catch {
+              /* уже вышел */
+            }
+            await Promise.race([exited, sleep(5000)]);
+          }
+        }
+        if (!keep) fs.rmSync(library, { recursive: true, force: true });
+      })();
+      return closed;
     },
   };
 }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const safeJson = (line) => {
   try {

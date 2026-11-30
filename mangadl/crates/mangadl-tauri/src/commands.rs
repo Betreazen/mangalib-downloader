@@ -342,13 +342,18 @@ pub async fn library_title(
     safe_component(&dir)?;
     let lib = Library::new(&output_root);
     allow_library_assets(&app, &lib);
-    tauri::async_runtime::spawn_blocking(move || LibraryTitleDetail {
-        meta: lib.read_meta(&dir),
-        state: lib.read_state(&dir),
-        chapters: reader::chapter_list(&lib.title_dir(&dir)),
+    tauri::async_runtime::spawn_blocking(move || -> Result<LibraryTitleDetail, String> {
+        // Состояние — тот же источник, что у state_get: после входа — БД
+        // аккаунта, а не state.json v2 (иначе экраны показывают устаревшее).
+        let state = title_state(&lib, &dir)?;
+        Ok(LibraryTitleDetail {
+            meta: lib.read_meta(&dir),
+            state,
+            chapters: reader::chapter_list(&lib.title_dir(&dir)),
+        })
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -394,10 +399,15 @@ fn account_title(
 pub fn state_get(output_root: String, dir: String) -> Result<TitleState, String> {
     tracing::debug!(ipc = "state_get", dir, "IPC-команда");
     safe_component(&dir)?;
-    let lib = Library::new(&output_root);
-    match account_title(&lib, &dir) {
+    title_state(&Library::new(&output_root), &dir)
+}
+
+/// Состояние тайтла: проекция записей аккаунта, без входа — state.json v2.
+/// Общее для state_get и library_title.
+fn title_state(lib: &Library, dir: &str) -> Result<TitleState, String> {
+    match account_title(lib, dir) {
         Some((a, uid)) => a.account.title_state(&uid).map_err(|e| e.to_string()),
-        None => Ok(lib.read_state(&dir)),
+        None => Ok(lib.read_state(dir)),
     }
 }
 
@@ -766,11 +776,20 @@ pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {
     .flatten()
 }
 
-/// На Android выбор произвольной папки недоступен — отдаём app-каталог, чтобы
-/// фронт показал реальный путь записи (кнопка «выбрать» = вернуть app-dir).
+/// Android (S5 § 8): с «Доступом ко всем файлам» — общая папка MangaDL
+/// (переживает удаление приложения, видна файловым менеджерам). Без него —
+/// открываем системный экран разрешения и пока отдаём app-каталог; после
+/// разрешения повторное «выбрать» вернёт общую папку.
 #[cfg(not(desktop))]
 #[tauri::command]
 pub async fn pick_output_dir(app: tauri::AppHandle) -> Option<String> {
     tracing::debug!(ipc = "pick_output_dir", "IPC-команда");
-    Some(app_output_dir(&app))
+    use tauri_plugin_mangadl_mobile as mobile;
+    match mobile::storage_status(&app) {
+        Ok(st) if st.all_files => Some(st.shared_dir),
+        _ => {
+            let _ = mobile::storage_request_all_files(&app);
+            Some(app_output_dir(&app))
+        }
+    }
 }

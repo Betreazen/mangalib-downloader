@@ -35,6 +35,8 @@ static EMITTED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Default::defaul
 /// Последний список устройств — подписи «с телефона» офлайн.
 static DEVICES: LazyLock<Mutex<Vec<DeviceRow>>> = LazyLock::new(Default::default);
 
+// Только для тоста отправителю (ПК): на Android мёртвый код (android-clippy).
+#[cfg(desktop)]
 fn device_name(id: &str) -> String {
     DEVICES
         .lock()

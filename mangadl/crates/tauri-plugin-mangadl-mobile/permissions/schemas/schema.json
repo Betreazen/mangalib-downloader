@@ -355,10 +355,34 @@
           "markdownDescription": "Denies the session_selftest command without any pre-configured scope."
         },
         {
-          "description": "Всё, что нужно фронту MangaDL: системные отступы, открытие ссылки и пробы стенда (без выдачи секретов).\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-open-url`\n- `allow-session-selftest`\n- `allow-google-sign-in-probe`\n- `allow-download-service-probe`",
+          "description": "Enables the storage_request_all_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-request-all-files",
+          "markdownDescription": "Enables the storage_request_all_files command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_request_all_files command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-request-all-files",
+          "markdownDescription": "Denies the storage_request_all_files command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the storage_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-storage-status",
+          "markdownDescription": "Enables the storage_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the storage_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-storage-status",
+          "markdownDescription": "Denies the storage_status command without any pre-configured scope."
+        },
+        {
+          "description": "Всё, что нужно фронту MangaDL: системные отступы, открытие ссылки, общая папка и пробы стенда (без выдачи секретов).\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-open-url`\n- `allow-storage-status`\n- `allow-storage-request-all-files`\n- `allow-session-selftest`\n- `allow-google-sign-in-probe`\n- `allow-download-service-probe`",
           "type": "string",
           "const": "default",
-          "markdownDescription": "Всё, что нужно фронту MangaDL: системные отступы, открытие ссылки и пробы стенда (без выдачи секретов).\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-open-url`\n- `allow-session-selftest`\n- `allow-google-sign-in-probe`\n- `allow-download-service-probe`"
+          "markdownDescription": "Всё, что нужно фронту MangaDL: системные отступы, открытие ссылки, общая папка и пробы стенда (без выдачи секретов).\n#### This default permission set includes:\n\n- `allow-insets`\n- `allow-open-url`\n- `allow-storage-status`\n- `allow-storage-request-all-files`\n- `allow-session-selftest`\n- `allow-google-sign-in-probe`\n- `allow-download-service-probe`"
         }
       ]
     }

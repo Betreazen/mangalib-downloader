@@ -20,6 +20,8 @@
   инвентаре; `admin revoke` ПК → его главы пропадают у телефона (хук
   отзыва).
 - Сценарий трея на стенде — 7/7 (после перехода сценариев на `lib/proc.mjs`).
+- **На настоящем .exe** (`node tools/e2e/run.mjs s4-remote --port 9224`: приложение = «ПК», device-sim = «телефон», сервер 8789) — 7/7: вход восстановлен, `library_list` → инвентарь у телефона, команда телефона → `remote_commands_pending`, `remote_command_report(done)` → done у телефона, `devices_list`/`autodl_*`, `device_revoke` → сессия телефона 401. `tray` на том же exe — 7/7.
+- `installed-e2e` после фикса пароля упирается в проверку версий `tauri` 2.12.7 против `@tauri-apps/api` 2.11.1 (пин S2 во фронте) — повтор после слияния React-фронта.
 
 ## Сделано
 
@@ -71,10 +73,38 @@ S4 в крейте S1, нужен и Tauri, и device-sim):
 
 ## Гейт
 
-Между отчётами по правилу нагрузки — только свои крейты:
-`cargo clippy -p mangadl-account -p mangadl-tauri -p device-sim
---all-targets -D warnings` — ok; `cargo test -p mangadl-account --lib devices`
-6/6; tauri/server/core — ok. Полный гейт — ниже, перед отправкой.
+После `git merge v3` (S3-05, S5-04), CARGO_BUILD_JOBS=4:
+
+```text
+cargo fmt --all --check                                — ok
+cargo clippy --workspace --all-targets -- -D warnings  — exit 0
+cargo test --workspace                                 — exit 0, 40 бинарей ok, 0 упавших
+cargo check -p mangadl-tauri --no-default-features     — exit 0
+```
+
+Новое: account `devices` 6 (publish, process ×2, sender, правила,
+plan_hint), tauri `autodl` 2, server `devices` 6 (в т.ч. хук отзыва).
+Android-clippy (`device_name` под `cfg(desktop)`, замечание S5) — отдельным
+коммитом.
+
+## Формы событий S4 (полностью)
+
+| Событие | Полезная нагрузка | Когда |
+| --- | --- | --- |
+| `remote://command` | `{id, command: RemoteCommand}` | после синка: новая или возобновлённая команда для этого устройства (раз за запуск) |
+| `remote://cancel` | `{id}` | отправитель отменил принятую команду |
+| `remote://state` | `{id, command, status: CommandStatus}` | моя команда закончена у получателя (один раз) |
+| `tracker://auto` | `[{uid, title, action: "download"|"notify", count}]` | итог пачки подсказок трекера / прохода клиентского таймера |
+| `tray://check-now` | `null` | пункт трея «Проверить новые главы» |
+| `notify://open` | `{route: "title:<uid>"|"about"|null}` | клик по уведомлению |
+| `update://available` | `{version}` | нашлась новая версия |
+| `update://progress` | `{downloaded, total?}` | загрузка обновления |
+
+`RemoteCommand = {target, from, uid, title, cover_url, source_id, manga_id,
+branch_id?, select, created_at}`; `CommandStatus = {state, done?, failed?,
+locked?, error?, at}`. Отдельного `inventory://changed` нет: инвентарь
+приходит синком, экраны перечитывают `inventory_all`/`inventory_title` по
+`sync://done` (S1).
 
 ## Решения по ходу
 

@@ -13,8 +13,10 @@
     "windows": [
       {
         "title": "MangaDL",
-        "width": 1100,
-        "height": 780
+        "width": 1280,
+        "height": 820,
+        "minWidth": 900,
+        "minHeight": 640
       }
     ],
     "security": {
@@ -40,7 +42,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFBOTRFNjdBRjhCNDQ1M0MKUldROFJiVDRldWFVcXVKVUhYMXJqalJrdVFzeXE4dG9BOUJleDFHWG94YUp1R3pzczU4dm90bk0K",
       "endpoints": [
         "https://193-181-219-218.sslip.io/v1/update/latest.json"
       ],

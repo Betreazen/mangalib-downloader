@@ -5,17 +5,17 @@
 
 | Сессия | Сейчас | Ждёт | Последний отчёт |
 | --- | --- | --- | --- |
-| S1 | подготовка релиз-кандидата (release.ps1, сценарии) | фронт S2 в v3 | S1-06 сессия Android (влит) |
-| S2 | этап F: мост убран, стенд против сервера → «фронт готов к слиянию» | — | S2-10 этап F (б, в закрыты) |
-| S3 | E2E полного цикла трекера, covered(), ARCHITECTURE (S3-06) | — | S3-05 клиент SSE + подсказки (влит) |
-| S4 | подключение IPC S4 к экранам S2; ARCHITECTURE/RELEASE | фронт S2 в v3 | S4-03 IPC на БД, device-sim, обновление вживую (влит) |
+| S1 | финальный РК (release-rc на React) → S1-08 | — | S1-07 конвейер РК (влит) |
+| S2 | поддержка соседей, ARCHITECTURE/CLAUDE под React (S2-13) | — | S2-12 этап G, фронт ВЛИТ в v3 |
+| S3 | выкатка 21a95c8 на tidewill; дальше — поддержка и выкатка РК | — | S3-06 E2E полного цикла (влит), S3 по спеке закрыт |
+| S4 | installed-e2e, tray, s4-remote на React; title/cover_url в InvEntry | — | S4-03 IPC на БД, device-sim, обновление вживую (влит) |
 | S5 | S5-07: общая папка («Доступ ко всем файлам») | — | S5-06 foreground-service (влит) |
 
 ## Ждёт решения пользователя
 
 - **Приёмка живого входа (для пользователя, в конце):** `mangadl/scripts/s1-acceptance.ps1`, шаги — docs/v3/S1-SIM.md «Приёмка на tidewill».
 - **Для S5 (Android, позже):** Web OAuth client в том же проекте Google (GOOGLE-OAUTH.md §7), его ID — в `MANGADL_GOOGLE_CLIENT_IDS` на tidewill и `MANGADL_GOOGLE_WEB_CLIENT_ID` при сборке APK; Android client с SHA-1 ключа подписи.
-- **Оркестратор перед РК:** ключ подписи updater (`cargo tauri signer generate`) в `C:/Users/ampro/.mangadl-secrets/`, pubkey в tauri.conf.json (S4).
+- **Ключ подписи updater — готов** (D58): `C:/Users/ampro/.mangadl-secrets/updater.key` (+ .password, .pub); pubkey передан S4.
 - Google OAuth client Desktop — **готов и проверен** (проект `mangadl-516216`,
   секрет в `C:/Users/ampro/.mangadl-secrets/google-oauth-desktop.json`).
   Allowlist — `C:/Users/ampro/.mangadl-secrets/allowlist.txt` (D54).
@@ -42,6 +42,8 @@
 - 2026-11-30 — S1-04/05 (52735a1, конфликты с S4-02 сведены оркестратором), S3-04 (981b256), S2-07 bytes + disk_free (fb438bd). Сервер на tidewill выкачен с devices/update (S3, 21:23 UTC).
 - 2026-11-30 — гейт v3 зелёный (36 наборов); S5-04 мобильный плагин (0e4bcd0).
 - 2026-11-30 — S1-05 итог (adafc47). Сервер на tidewill = v3 @ 5739692 (выкачен из git archive, 22:23 UTC).
+- 2026-11-30 — гейт v3 зелёный после S4-03 (40 наборов); S3-06, S1-07, S5 close()+regress (ee61027).
+- 2026-11-30 — **React-фронт S2 влит в v3** (11f692f, этапы A–G, Svelte удалён); синк ника S1; правки S4 (pubkey D58).
 
 ## Сервер tidewill (ведёт S3)
 

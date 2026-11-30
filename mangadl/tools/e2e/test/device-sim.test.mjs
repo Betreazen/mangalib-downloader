@@ -18,5 +18,6 @@ test("device-sim: команды, сессия, serve, уборка", async () =
   const e = await sim.waitEvent((x) => x.event === "command" && x.id >= 2, 5000);
   assert.equal(e.state, "done");
   await sim.close();
+  await sim.close(); // идемпотентно: второй вызов не висит (S4-03)
   assert.equal(fs.existsSync(sim.library), false, "папка «диска» удалена");
 });

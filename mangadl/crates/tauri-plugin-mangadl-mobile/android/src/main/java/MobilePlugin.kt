@@ -6,6 +6,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.Settings
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -221,5 +224,28 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
         val ret = JSObject()
         ret.put("running", DownloadService.running)
         invoke.resolve(ret)
+    }
+
+    // ---- Общая папка (спека § 8): «Доступ ко всем файлам». ----
+
+    /** Есть ли доступ ко всем файлам и где общая папка MangaDL. */
+    @Command
+    fun storageStatus(invoke: Invoke) {
+        val ret = JSObject()
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+        ret.put("allFiles", granted)
+        ret.put("sharedDir", java.io.File(Environment.getExternalStorageDirectory(), "MangaDL").absolutePath)
+        invoke.resolve(ret)
+    }
+
+    /** Открыть системный экран разрешения (результат — повторным storageStatus). */
+    @Command
+    fun storageRequestAllFiles(invoke: Invoke) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + activity.packageName))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            activity.startActivity(intent)
+        }
+        invoke.resolve()
     }
 }
