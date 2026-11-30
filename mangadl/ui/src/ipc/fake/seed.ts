@@ -13,7 +13,7 @@ function done(title: string, sourceId: string, nums: number[], report: Partial<D
   return {
     id: -nums[0]!, outputRoot: FAKE_ROOT, title, sourceId, mangaId: title, cover: null, adult: null, chapters: nums.map(ch), origin,
     status: "done", progress: null, error: null,
-    report: { manga_title: title, chapters_done: 0, chapters_failed: 0, chapters_locked: 0, chapters_unreleased: 0, chapters_skipped: 0, errors: [], output_dir: title, cancelled: false, ...report },
+    report: { manga_title: title, chapters_done: 0, chapters_failed: 0, chapters_locked: 0, chapters_unreleased: 0, chapters_skipped: 0, errors: [], output_dir: title, cancelled: false, paused: false, chapters_remaining: 0, ...report },
   };
 }
 

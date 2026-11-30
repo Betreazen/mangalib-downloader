@@ -262,6 +262,7 @@ macro_rules! handler {
             commands::get_chapters,
             commands::download_chapters,
             commands::cancel_download,
+            commands::pause_download,
             commands::list_tokens,
             commands::save_token,
             commands::clear_token,

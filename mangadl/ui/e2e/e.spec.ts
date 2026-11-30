@@ -32,6 +32,30 @@ test.describe("Загрузки", () => {
     await expect(sheet.getByText("Пауза: очередь ждёт.")).toBeVisible();
     expect(await axe(page)).toEqual([]);
   });
+
+  test("пауза посреди задания: глава докачивается, остаток ждёт в начале очереди (D65 п.9)", async ({ page }) => {
+    // Фейк качает страницы по таймеру: время стоит и идёт только шагами теста,
+    // иначе на загруженной машине глава 171 успевает докачаться до клика.
+    const t0 = new Date("2026-11-29T18:00:00+03:00");
+    await page.clock.install({ time: t0 });
+    await page.clock.pauseAt(new Date(t0.getTime() + 1));
+    await page.goto("/?fake=default#/");
+    const open = page.getByRole("button", { name: /Загрузки/ }).first();
+    while (!(await open.isVisible())) await page.clock.runFor(20);
+    await open.click();
+    const sheet = page.getByRole("dialog", { name: "Загрузки" });
+    await expect(sheet.getByText("глава 1 из 2")).toBeVisible();
+    await sheet.getByRole("button", { name: "Пауза" }).click();
+    await expect(sheet.getByText("пауза после этой главы")).toBeVisible();
+    await page.clock.runFor(10_000);
+    await expect(sheet.getByText("Пауза: очередь ждёт.")).toBeVisible();
+    await expect(sheet.getByText("пауза · 1 гл. в очереди")).toBeVisible();
+    const first = sheet.getByRole("listitem").first();
+    await expect(first).toContainText("Дандадан");
+    await expect(first).toContainText("гл. 172");
+    await sheet.getByRole("button", { name: "Продолжить" }).click();
+    await expect(sheet.getByText("глава 1 из 1")).toBeVisible();
+  });
 });
 
 test.describe("Настройки", () => {
@@ -56,6 +80,19 @@ test.describe("Настройки", () => {
     await dlg.getByRole("button", { name: "Всё равно выйти" }).click();
     await expect(page).toHaveURL(/#\/welcome\/login$/);
   });
+
+  for (const scenario of ["default", "logout-locked"]) {
+    test(`«Выйти» сразу открывает экран входа, тоста not_signed_in нет (${scenario})`, async ({ page }) => {
+      await page.goto(`/?fake=${scenario}#/settings/account`);
+      await expect(page.getByRole("button", { name: "Сменить ник" })).toBeVisible();
+      await page.getByRole("button", { name: "Выйти", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Войди, чтобы начать" })).toBeVisible();
+      await expect(page).toHaveURL(/#\/welcome\/login$/);
+      // Фоновые запросы после выхода отвечают not_signed_in — сырой код не всплывает.
+      await page.getByRole("button", { name: /Google/ }).first().waitFor();
+      await expect(page.getByText("not_signed_in")).toHaveCount(0);
+    });
+  }
 
   test("сайты: 18+ прячет HentaiLib/YaoiLib, вход через окно", async ({ page }) => {
     await page.goto("/?fake=default#/settings/sites");

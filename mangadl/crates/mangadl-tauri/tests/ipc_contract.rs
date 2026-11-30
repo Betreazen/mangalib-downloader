@@ -255,6 +255,9 @@ fn download_report_and_job_opts_match_frontend() {
         "errors",
         "output_dir",
         "cancelled",
+        // Пауза после главы (D44/Q-S2-7): остаток фронт ставит в начало очереди.
+        "paused",
+        "chapters_remaining",
     ] {
         assert!(keys(&v).iter().any(|x| x == k), "нет поля {k}");
     }

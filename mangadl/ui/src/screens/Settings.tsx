@@ -16,7 +16,7 @@ import { Switch } from "../components/Switch";
 import { TrayAutostart } from "../components/TrayAutostart";
 import { call, has, on } from "../ipc/api";
 import { useAuth, useAutoRule, useBootstrap, useDevices, useOutputRoot, usePatchSettings, useSettings } from "../ipc/queries";
-import type { AutoMode, DeviceView, LoginRow } from "../ipc/types";
+import type { AuthStatus, AutoMode, DeviceView, LoginRow } from "../ipc/types";
 import { ago } from "../lib/format";
 import { device } from "../state/device";
 import { NICK_RE } from "./onboarding/Onboarding";
@@ -133,14 +133,17 @@ function Account() {
   const logout = async (force: boolean) => {
     try {
       await call("auth_logout", { force });
-      setUnsynced(null);
-      await queryClient.invalidateQueries({ queryKey: ["auth"] });
-      navigate("/welcome/login");
     } catch (e) {
       const m = /^unsynced:(\d+)/.exec(String(e));
-      if (m) setUnsynced(Number(m[1]));
-      else toast.error(String(e));
+      if (m) return setUnsynced(Number(m[1]));
+      // Сбой после стирания сессии (или повторный «Выйти»): вход уже снят —
+      // решает auth_status ниже, а не текст ошибки.
+      toast.error(String(e));
     }
+    setUnsynced(null);
+    // Гейт входа (Shell) смотрит на ["auth"]: перечитываем его сразу.
+    await queryClient.refetchQueries({ queryKey: ["auth"] });
+    if (!queryClient.getQueryData<AuthStatus>(["auth"])?.signed_in) navigate("/welcome/login");
   };
   const importFile = async () => {
     try {

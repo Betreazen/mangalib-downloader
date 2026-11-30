@@ -1,15 +1,32 @@
 // Синглтоны приложения: кэш запросов, очередь загрузок и подписки на события
 // IPC (одна на всё приложение, без отписки — как в v2).
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, type Query } from "@tanstack/react-query";
 import { call, on } from "../ipc/api";
+import { muteSignedOutToasts } from "../lib/signedOut";
 import { createDownloads } from "../state/downloads";
-import type { SyncedSettings } from "../ipc/types";
+import type { AuthStatus, SyncedSettings } from "../ipc/types";
 
 export const queryClient = new QueryClient({
   defaultOptions: {
     // IPC локальный: ретраи только маскируют ошибку, окно и так в фокусе.
     queries: { retry: false, refetchOnWindowFocus: false, staleTime: 30_000 },
   },
+});
+
+// Запрос, опоздавший к выходу, есть на любом экране — его not_signed_in не всплывает.
+muteSignedOutToasts();
+
+// Вышли из аккаунта (signed_in true → false): фоновые запросы прошлого
+// аккаунта отменяем, его кэш сбрасываем — гейт входа и экраны начинают с нуля.
+let signedIn: boolean | undefined;
+queryClient.getQueryCache().subscribe((e) => {
+  if (e.type !== "updated" || e.query.queryKey[0] !== "auth") return;
+  const now = (e.query.state.data as AuthStatus | undefined)?.signed_in;
+  if (signedIn && now === false) {
+    const others = { predicate: (q: Query) => q.queryKey[0] !== "auth" && q.queryKey[0] !== "bootstrap" };
+    void queryClient.cancelQueries(others).then(() => queryClient.removeQueries(others));
+  }
+  if (now !== undefined) signedIn = now;
 });
 
 const synced = () => queryClient.getQueryData<SyncedSettings>(["settings"]) ?? {};
@@ -27,6 +44,7 @@ export const downloads = createDownloads({
       adult: t.adult,
     }),
   cancel: () => call("cancel_download"),
+  pause: () => call("pause_download"),
   opts: () => ({ make_cbz_files: synced().makeCbz ?? false, skip_existing: synced().skipExisting ?? true }),
 });
 
