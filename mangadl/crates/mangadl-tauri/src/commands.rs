@@ -664,8 +664,15 @@ pub async fn top_refresh(app: tauri::AppHandle) -> Result<TopCache, String> {
         .collect();
     let (entries, errors) = top::collect(&sources, top::PER_SITE_LIMIT).await;
     if entries.is_empty() {
-        // Все сайты легли — кэш не затираем пустым топом.
-        return Err(format!("Топ не собрался: {}", errors.join("; ")));
+        // Все сайты легли — кэш не затираем пустым топом. Ошибок может не быть
+        // (сайты ответили пустым каталогом или ни одного не создалось) — тогда
+        // говорим это, а не «Топ не собрался:» с пустым хвостом.
+        let why = if errors.is_empty() {
+            "сайты не вернули ни одного тайтла".to_string()
+        } else {
+            errors.join("; ")
+        };
+        return Err(format!("Топ не собрался: {why}"));
     }
     let cache = TopCache {
         version: 1,
