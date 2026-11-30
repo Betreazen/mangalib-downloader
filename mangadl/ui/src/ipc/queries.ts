@@ -10,6 +10,10 @@ import type { AutoOutcome, HistoryKind, LibraryTitleDetail, RecentValue, SyncedS
 export const useBootstrap = () =>
   useQuery({ queryKey: ["bootstrap"], queryFn: () => call("app_bootstrap"), staleTime: Infinity });
 
+/** Телефон (Android-сборка: bootstrap.desktop = false). Раскладка — `mob:`,
+ * а этот флаг — про возможности и тексты: трей, клавиши, «этот ПК». */
+export const usePhone = () => useBootstrap().data?.desktop === false;
+
 export const useAuth = () => useQuery({ queryKey: ["auth"], queryFn: () => call("auth_status") });
 
 export const useSettings = () =>

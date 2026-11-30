@@ -28,6 +28,9 @@ export const scenario = (new URLSearchParams(location.search).get("fake") ?? "de
 
 const now = () => Date.now();
 const STILL = new URLSearchParams(location.search).has("still");
+/** `&platform=android` — фейк в роли телефона: bootstrap.desktop = false
+ * (команды трея при этом есть — на Android это заглушки, как в pc_stubs.rs). */
+const PHONE = new URLSearchParams(location.search).get("platform") === "android";
 const delay = (ms: number) =>
   new Promise((r) => setTimeout(r, scenario === "slow" ? ms * 10 : ms));
 
@@ -173,7 +176,7 @@ function mergeState(cur: T.TitleState, patch: Partial<T.TitleState>): T.TitleSta
 type Handlers = { [K in Cmd]?: (a: Args<K>) => Ret<K> | Promise<Ret<K>> };
 
 const handlers: Handlers = {
-  app_bootstrap: () => ({ mode: "", devtools: true, desktop: true, sources: D.SOURCES }),
+  app_bootstrap: () => ({ mode: "", devtools: true, desktop: !PHONE, sources: D.SOURCES }),
   default_output_dir: () => D.FAKE_ROOT,
   // e2e подменяет выбор папки через `__fakePick` (смена папки → перенос библиотеки).
   pick_output_dir: () => (window as unknown as { __fakePick?: string }).__fakePick ?? D.FAKE_ROOT,
