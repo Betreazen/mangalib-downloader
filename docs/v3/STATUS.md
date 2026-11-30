@@ -15,7 +15,7 @@
 
 - **Приёмка живого входа (для пользователя, в конце):** `mangadl/scripts/s1-acceptance.ps1`, шаги — docs/v3/S1-SIM.md «Приёмка на tidewill».
 - **Для S5 (Android, позже):** Web OAuth client в том же проекте Google (GOOGLE-OAUTH.md §7), его ID — в `MANGADL_GOOGLE_CLIENT_IDS` на tidewill и `MANGADL_GOOGLE_WEB_CLIENT_ID` при сборке APK; Android client с SHA-1 ключа подписи.
-- **Оркестратор перед РК:** ключ подписи updater (`cargo tauri signer generate`) в `C:SERSMPRO.MANGADL-SECRETS`, PUBKEY � TAURI.CONF.JSON (S4).
+- **Оркестратор перед РК:** ключ подписи updater (`cargo tauri signer generate`) в `C:/Users/ampro/.mangadl-secrets/`, pubkey в tauri.conf.json (S4).
 - Google OAuth client Desktop — **готов и проверен** (проект `mangadl-516216`,
   секрет в `C:/Users/ampro/.mangadl-secrets/google-oauth-desktop.json`).
   Allowlist — `C:/Users/ampro/.mangadl-secrets/allowlist.txt` (D54).
