@@ -53,10 +53,27 @@ pub struct DownloadReport {
     /// Папка тайтла относительно корня хранилища.
     pub output_dir: String,
     pub cancelled: bool,
+    /// Остановлено «Паузой» после текущей главы (D44/Q-S2-7) — не отмена.
+    pub paused: bool,
+    /// Сколько глав с конца списка не начаты из-за стопа (отмена/пауза):
+    /// по паузе фронт возвращает их в начало очереди.
+    pub chapters_remaining: usize,
     /// Тайтл уже качается другим вызовом — ничего не сделано («отложено», не ошибка).
     /// На фронт не уходит: IPC-команда превращает это в Err.
     #[serde(skip)]
     pub busy: bool,
+}
+
+/// Ошибка в отчёте при остановке между главами.
+const CANCELLED_MSG: &str = "Отменено пользователем.";
+
+impl DownloadReport {
+    /// Стоп между главами был паузой, а не отменой: остаток не теряется.
+    pub fn mark_paused(&mut self) {
+        self.cancelled = false;
+        self.paused = true;
+        self.errors.retain(|e| e != CANCELLED_MSG);
+    }
 }
 
 /// (событие, глав готово, глав всего, страниц готово, страниц всего) —
@@ -169,8 +186,10 @@ pub async fn download_chapters(
     for (idx, ch) in chapters.iter().enumerate() {
         let i = idx + 1;
         if should_cancel.is_some_and(|f| f()) {
+            // Флаг смотрим только между главами: идущая глава докачивается.
             report.cancelled = true;
-            report.errors.push("Отменено пользователем.".into());
+            report.chapters_remaining = total - idx;
+            report.errors.push(CANCELLED_MSG.into());
             break;
         }
         let label = ch.label();

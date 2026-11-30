@@ -270,7 +270,19 @@ pub async fn auth_logout(force: bool) -> Result<(), String> {
     }
     let dir = a.account.dir().to_path_buf();
     drop(a); // закрыть БД до удаления папки: Windows держит открытый файл
-    std::fs::remove_dir_all(&dir).map_err(|e| format!("не удалось удалить данные аккаунта: {e}"))
+             // БД может ещё держать идущий синк (свой Arc<Active>) — ждём, пока отпустит.
+             // Сессия уже стёрта: сбой уборки не делает выход ошибкой, иначе фронт
+             // оставался в Настройках, а повторный «Выйти» отвечал not_signed_in.
+    for attempt in 1..=10 {
+        match std::fs::remove_dir_all(&dir) {
+            Ok(()) => break,
+            Err(e) if attempt == 10 => {
+                tracing::warn!(error = %e, "папка аккаунта не удалена при выходе")
+            }
+            Err(_) => tokio::time::sleep(std::time::Duration::from_millis(300)).await,
+        }
+    }
+    Ok(())
 }
 
 #[tauri::command]

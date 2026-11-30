@@ -4,7 +4,7 @@ import type { DownloadReport } from "../ipc/types";
 
 const report = (t: string): DownloadReport => ({
   manga_title: t, chapters_done: 1, chapters_failed: 0, chapters_locked: 0,
-  chapters_unreleased: 0, chapters_skipped: 0, errors: [], output_dir: t, cancelled: false,
+  chapters_unreleased: 0, chapters_skipped: 0, errors: [], output_dir: t, cancelled: false, paused: false, chapters_remaining: 0,
 });
 const task = (title: string): Omit<Task, "id"> => ({
   outputRoot: "R", title, sourceId: "s", mangaId: title, cover: null, chapters: [], adult: null,
@@ -21,10 +21,13 @@ function manualRunner() {
       return new Promise((resolve, reject) => pending.push({ title: t.title, resolve, reject }));
     },
     cancel: async () => null,
+    pause: async () => void pauses++,
     opts: () => ({ make_cbz_files: cbz, skip_existing: true }),
   };
-  return { runner, pending, seenOpts, setCbz: (v: boolean) => (cbz = v) };
+  let pauses = 0;
+  return { runner, pending, seenOpts, setCbz: (v: boolean) => (cbz = v), pauses: () => pauses };
 }
+const ch = (n: number) => ({ chapter_id: String(n), volume: "", number: String(n), name: "", team: "", branch_id: null });
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe("очередь загрузок", () => {
@@ -82,6 +85,35 @@ describe("очередь загрузок", () => {
     expect(m.pending).toHaveLength(1);
     d.setPaused(false);
     expect(d.store.getState().job!.title).toBe("B");
+  });
+
+  it("пауза посреди задания: стоп после главы, остаток — в начало очереди, «Продолжить» с него", async () => {
+    const m = manualRunner();
+    const d = createDownloads(m.runner);
+    d.enqueue([{ ...task("A"), chapters: [1, 2, 3].map(ch) }, task("B")]);
+    d.setPaused(true);
+    expect(m.pauses()).toBe(1); // ядро просят остановиться после текущей главы
+    m.pending[0]!.resolve({ ...report("A"), paused: true, chapters_remaining: 2 });
+    await tick();
+    const s = d.store.getState();
+    expect(s.job).toBeNull();
+    expect(s.queue.map((t) => [t.title, t.chapters.map((c) => c.number)])).toEqual([["A", ["2", "3"]], ["B", []]]);
+    expect(s.history[0]!.report!.paused).toBe(true);
+    d.setPaused(false);
+    expect(m.pending.map((p) => p.title)).toEqual(["A", "A"]);
+    expect(d.store.getState().queue.map((t) => t.title)).toEqual(["B"]);
+  });
+
+  it("пауза без идущего задания ядро не зовёт; отмена остаток не возвращает", async () => {
+    const m = manualRunner();
+    const d = createDownloads(m.runner);
+    d.setPaused(true);
+    expect(m.pauses()).toBe(0);
+    d.setPaused(false);
+    d.enqueue([{ ...task("A"), chapters: [1, 2].map(ch) }]);
+    m.pending[0]!.resolve({ ...report("A"), cancelled: true, chapters_remaining: 1 });
+    await tick();
+    expect(d.store.getState().queue).toEqual([]);
   });
 
   it("перестановка и удаление трогают только ожидающие", () => {

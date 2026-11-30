@@ -86,6 +86,10 @@ export interface DownloadReport {
   errors: string[];
   output_dir: string;
   cancelled: boolean;
+  /** Остановлено «Паузой» после текущей главы (D44/Q-S2-7). */
+  paused: boolean;
+  /** Сколько глав с конца списка не начато (стоп отменой или паузой). */
+  chapters_remaining: number;
 }
 
 export interface DownloadProgress {

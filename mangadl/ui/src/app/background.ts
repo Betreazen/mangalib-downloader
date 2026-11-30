@@ -105,6 +105,8 @@ export function remoteReport(j: Job) {
   const r = j.report;
   if (j.status === "error" || !r) return void report(j.remoteId, { state: "failed", error: j.error ?? "ошибка" });
   if (r.cancelled) return void report(j.remoteId, { state: "cancelled" });
+  // Пауза: остаток вернулся в очередь с тем же remoteId — итог отправим по нему.
+  if (r.paused) return;
   void report(j.remoteId, { state: "done", done: r.chapters_done, failed: r.chapters_failed, locked: r.chapters_locked });
 }
 downloads.store.subscribe((s, prev) => {
@@ -133,7 +135,7 @@ if (has("tray_status")) {
     }
     // Готовая задача — системное уведомление (показывать ли, решает S4).
     const fresh = s.history[0];
-    if (fresh && fresh !== prev.history[0] && fresh.status === "done" && fresh.report && !fresh.report.cancelled) {
+    if (fresh && fresh !== prev.history[0] && fresh.status === "done" && fresh.report && !fresh.report.cancelled && !fresh.report.paused) {
       void call("notify_show", {
         note: { title: "Скачано", body: `${fresh.title}: ${fresh.report.chapters_done} гл.`, route: `/title?dir=${encodeURIComponent(fresh.report.output_dir)}` },
       }).catch(() => {});

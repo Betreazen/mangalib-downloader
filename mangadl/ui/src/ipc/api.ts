@@ -27,6 +27,8 @@ export interface Commands {
     T.DownloadReport,
   ];
   cancel_download: [void, null];
+  /** Остановиться после текущей главы (D44/Q-S2-7). */
+  pause_download: [void, null];
   library_list: [{ outputRoot: string }, T.LibraryTitle[]];
   library_title: [{ outputRoot: string; dir: string }, T.LibraryTitleDetail];
   reader_pages: [{ outputRoot: string; dir: string; chapterDir: string }, T.ReaderPages];

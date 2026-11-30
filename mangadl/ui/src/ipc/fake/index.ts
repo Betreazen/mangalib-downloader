@@ -18,7 +18,9 @@ export type Scenario =
   | "slow"
   | "downloading"
   /** Пришла команда «скачать на этом устройстве» с телефона (S4). */
-  | "remote";
+  | "remote"
+  /** «Выйти»: сессия стёрта, но папку аккаунта не удалить (файл занят). */
+  | "logout-locked";
 
 export const scenario = (new URLSearchParams(location.search).get("fake") ?? "default") as Scenario;
 
@@ -94,6 +96,8 @@ const history: Record<T.HistoryKind, T.HistoryItem[]> = {
   recent: emptyLib ? [] : (D.recent(now()) as unknown as T.HistoryItem[]),
 };
 let cancel = false;
+let pause = false;
+let loggedOut = false;
 const prefs = { tray: true, autostart: false };
 // S4: устройства, инвентарь, правила, команды
 const revoked = new Set<string>();
@@ -353,12 +357,15 @@ const handlers: Handlers = {
 
   download_chapters: async ({ mangaTitle, chapters }) => {
     cancel = false;
-    const report: T.DownloadReport = { manga_title: mangaTitle, chapters_done: 0, chapters_failed: 0, chapters_locked: 0, chapters_unreleased: 0, chapters_skipped: 0, errors: [], output_dir: mangaTitle, cancelled: false };
+    pause = false;
+    const report: T.DownloadReport = { manga_title: mangaTitle, chapters_done: 0, chapters_failed: 0, chapters_locked: 0, chapters_unreleased: 0, chapters_skipped: 0, errors: [], output_dir: mangaTitle, cancelled: false, paused: false, chapters_remaining: 0 };
     for (let c = 0; c < chapters.length; c++) {
+      // Как в ядре: пауза смотрится только между главами.
+      if (pause && !cancel) return { ...report, paused: true, chapters_remaining: chapters.length - c };
       const total = D.pagesOf(Number(chapters[c]?.number) || c);
       // Первая глава стартует с середины: Главная по макету «стр. 13 / 21».
       for (let p = c === 0 ? 13 : 0; p <= total; p++) {
-        if (cancel) return { ...report, cancelled: true };
+        if (cancel) return { ...report, cancelled: true, chapters_remaining: chapters.length - c };
         emit("download://progress", { message: `Глава ${chapters[c]?.number}`, chapters_done: c, chapters_total: chapters.length, pages_done: p, pages_total: total });
         // ?still — замереть после первого события: стабильные снимки (e2e, отчёты).
         if (STILL) await new Promise(() => {});
@@ -370,6 +377,10 @@ const handlers: Handlers = {
   },
   cancel_download: () => {
     cancel = true;
+    return null;
+  },
+  pause_download: () => {
+    pause = true;
     return null;
   },
 
@@ -392,6 +403,9 @@ const handlers: Handlers = {
   auth_logout: ({ force }) => {
     if (scenario === "offline" && !force) throw `unsynced:${auth.pending}`;
     auth = { ...auth, signed_in: false, user: null, nick: null };
+    loggedOut = true;
+    // Как на Windows, когда БД аккаунта ещё держит идущий синк: сессия уже стёрта.
+    if (scenario === "logout-locked") throw "не удалось удалить данные аккаунта: файл занят";
     return null;
   },
   set_nick: async ({ nick }) => {
@@ -470,10 +484,19 @@ const handlers: Handlers = {
   login_sources: () => ["mangalib", "remanga", "comx", "readmanga", "hentailib", "yaoilib"],
 };
 
+const NEEDS_SIGN_IN = new Set<string>([
+  "auth_logout", "set_nick", "nick_check", "sync_now", "import_v2_apply", "import_v2_file",
+  "history_push", "history_list", "history_remove", "history_clear", "settings_get", "settings_patch",
+  "state_by_uid", "titles_without_dir", "state_patch_uid", "remove_bookmark_uid",
+]);
+
 export const fakeAdapter: Adapter = {
   async call(cmd, args) {
     const h = handlers[cmd] as ((a: typeof args) => unknown) | undefined;
     if (!h) throw `фейк: команда ${cmd} ещё не реализована`;
+    // Как S1 (account_hub::require): после выхода команды аккаунта — not_signed_in
+    // (до входа фейк их терпит: сценарии онбординга открывают шаги напрямую).
+    if (loggedOut && !auth.signed_in && NEEDS_SIGN_IN.has(cmd)) throw "not_signed_in";
     // Ответ через микрозадачу — как настоящий IPC, асинхронно.
     await Promise.resolve();
     return h(args) as never;

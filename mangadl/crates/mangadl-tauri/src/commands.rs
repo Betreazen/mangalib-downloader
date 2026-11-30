@@ -55,6 +55,8 @@ pub struct ProgressEvent {
 
 /// Флаг отмены текущей скачки (одна активная скачка на приложение).
 static CANCEL: AtomicBool = AtomicBool::new(false);
+/// «Пауза» (D44/Q-S2-7): тот же стоп между главами, но отчёт — paused.
+static PAUSE: AtomicBool = AtomicBool::new(false);
 /// Rust-инвариант «одна скачка за раз»: фронт сериализует очередь сам, но это
 /// дисциплина JS — второй параллельный вызов делил бы общий CANCEL и писал бы
 /// в те же папки глав (тот же принцип, что busy-флаг TRACKER).
@@ -157,6 +159,7 @@ pub async fn download_chapters(
     }
     let _busy = Busy;
     CANCEL.store(false, Ordering::Relaxed);
+    PAUSE.store(false, Ordering::Relaxed);
 
     let storage = FsStorage::new(&output_root);
     let library = Library::new(&output_root);
@@ -184,14 +187,14 @@ pub async fn download_chapters(
         // Потерянное событие не должно ронять скачку.
         let _ = app.emit("download://progress", event);
     };
-    let cancelled = || CANCEL.load(Ordering::Relaxed);
+    let cancelled = || CANCEL.load(Ordering::Relaxed) || PAUSE.load(Ordering::Relaxed);
     let manga = service::MangaRef {
         title: &manga_title,
         manga_id: &manga_id,
         cover_url: cover.as_deref().unwrap_or(""),
         adult,
     };
-    let report = service::download_chapters(
+    let mut report = service::download_chapters(
         src.as_ref(),
         &manga,
         &chapters,
@@ -205,6 +208,10 @@ pub async fn download_chapters(
     if report.busy {
         // Тайтл докачивает трекер: «Отмена» его не останавливает.
         return Err("Этот тайтл сейчас докачивает трекер — повторите позже.".into());
+    }
+    // Отмена важнее паузы: нажали обе — задание отменено целиком.
+    if report.cancelled && PAUSE.load(Ordering::Relaxed) && !CANCEL.load(Ordering::Relaxed) {
+        report.mark_paused();
     }
     note_download(&library, &manga_title, &source_id, &report);
     if report.chapters_done > 0 {
@@ -247,6 +254,13 @@ fn note_download(
 pub fn cancel_download() {
     tracing::debug!(ipc = "cancel_download", "IPC-команда");
     CANCEL.store(true, Ordering::Relaxed);
+}
+
+/// «Пауза»: дочитать идущую главу и остановиться; остаток — `chapters_remaining`.
+#[tauri::command]
+pub fn pause_download() {
+    tracing::debug!(ipc = "pause_download", "IPC-команда");
+    PAUSE.store(true, Ordering::Relaxed);
 }
 
 /// Источники, для которых сохранён токен (сами токены фронту не отдаём).

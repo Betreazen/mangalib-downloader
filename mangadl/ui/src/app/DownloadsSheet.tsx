@@ -119,7 +119,10 @@ function Current({ job, site, paused }: { job: Job | null; site: (id: string) =>
         </Button>
       </div>
       <Bar value={p && p.pages_total ? p.pages_done / p.pages_total : 0} label="Страницы текущей главы" />
-      <span className="num text-[12px] text-dim">{p ? `глава ${p.chapters_done + 1} из ${p.chapters_total}` : "Начинаю…"}</span>
+      <span className="num text-[12px] text-dim">
+        {p ? `глава ${p.chapters_done + 1} из ${p.chapters_total}` : "Начинаю…"}
+        {paused && <span className="text-warn"> · пауза после этой главы</span>}
+      </span>
     </section>
   );
 }
@@ -148,6 +151,7 @@ function Done({ j, sep }: { j: Job; sep: string }) {
         ) : (
           <>
             {r?.cancelled && <Chip tone="lock">остановлено</Chip>}
+            {r?.paused && <Chip tone="plain">пауза · {r.chapters_remaining} гл. в очереди</Chip>}
             {chips.filter(([n]) => n > 0).map(([n, label, tone]) => (
               <Chip key={label} tone={tone}>
                 {label} {n}

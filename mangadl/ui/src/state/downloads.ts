@@ -39,6 +39,8 @@ export interface DownloadsState {
 export interface Runner {
   download(task: Task, opts: JobOpts): Promise<DownloadReport>;
   cancel(): Promise<unknown>;
+  /** Остановить идущее задание после текущей главы (D44/Q-S2-7). */
+  pause(): Promise<unknown>;
   opts(): JobOpts;
 }
 
@@ -60,7 +62,10 @@ export function createDownloads(runner: Runner) {
     } catch (e) {
       done = { ...get().job!, status: "error", error: String(e) };
     }
-    set((s) => ({ job: null, history: [done, ...s.history] }));
+    // Пауза после главы: недокачанный хвост задания — обратно в начало очереди.
+    const left = done.report?.paused ? done.report.chapters_remaining : 0;
+    const tail = left > 0 ? [{ ...next, id: ++seq, chapters: next.chapters.slice(-left) }] : [];
+    set((s) => ({ job: null, queue: [...tail, ...s.queue], history: [done, ...s.history] }));
     void pump();
   }
 
@@ -85,6 +90,8 @@ export function createDownloads(runner: Runner) {
     },
     setPaused(paused: boolean) {
       set({ paused });
+      // Идущее задание (несколько глав одним вызовом) — стоп после текущей главы.
+      if (paused && get().job) void runner.pause();
       if (!paused) void pump();
     },
   };

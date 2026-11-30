@@ -523,6 +523,44 @@ async fn cancel_stops_between_chapters() {
     assert!(report.cancelled);
     assert_eq!(report.chapters_done, 0);
     assert!(report.errors.iter().any(|e| e.contains("Отменено")));
+    assert_eq!(report.chapters_remaining, 2);
+}
+
+#[tokio::test]
+async fn pause_mid_chapter_finishes_it_and_reports_remaining() {
+    // D44/Q-S2-7: «Пауза» нажата посреди главы 1 — она докачивается целиком,
+    // главы 2 и 3 не начинаются и уходят в остаток.
+    let server = png_server().await;
+    let tmp = tempfile::tempdir().unwrap();
+    let storage = FsStorage::new(tmp.path());
+    let library = Library::new(tmp.path());
+    let pause = std::sync::atomic::AtomicBool::new(false);
+    let progress = |msg: &str, _: usize, _: usize, _: usize, _: usize| {
+        if msg.starts_with('⬇') {
+            pause.store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+    };
+    let paused = || pause.load(std::sync::atomic::Ordering::SeqCst);
+    let mut report = download_chapters(
+        &src(&server, "fake"),
+        &manga("T"),
+        &[chapter("1"), chapter("2"), chapter("3")],
+        &storage,
+        &library,
+        &JobOpts::default(),
+        Some(&progress),
+        Some(&paused),
+    )
+    .await;
+    assert_eq!(report.chapters_done, 1, "{:?}", report.errors);
+    assert_eq!(report.chapters_remaining, 2);
+    let root = tmp.path().join("Library/T");
+    assert!(root.join("Том 1 Глава 1/001.jpg").exists());
+    assert!(!root.join("Том 1 Глава 2").exists());
+
+    report.mark_paused();
+    assert!(report.paused && !report.cancelled);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
 }
 
 #[test]

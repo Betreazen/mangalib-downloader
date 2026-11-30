@@ -3,7 +3,8 @@
 import NumberFlow from "@number-flow/react";
 import { toast } from "sonner";
 import { Link, useLocation } from "wouter";
-import { downloads } from "../app/runtime";
+import { useEffect } from "react";
+import { downloads, queryClient } from "../app/runtime";
 import { Bar } from "../components/Bar";
 import { Button } from "../components/Button";
 import { Chip } from "../components/Chip";
@@ -13,6 +14,7 @@ import { useAutoOutcomes, useDevices, useInventoryAll, useLibraryDetails, useNoD
 import type { DeviceView, FeedItem, InvEntry, LibraryTitle, LibraryTitleDetail, NoDirTitle, RecentValue, TrackReport } from "../ipc/types";
 import { onDevice } from "../lib/remote";
 import { visible } from "../lib/adult";
+import { dedupeRecent, type KnownTitle } from "../lib/recent";
 import { ago, plural, range } from "../lib/format";
 import { useDownloadsState } from "../state/downloads";
 
@@ -256,7 +258,21 @@ export function Recent({ library, adult }: { library: Item[]; adult: boolean }) 
   const nodir = useNoDirTitles();
   const inv = useInventoryAll();
   const devices = useDevices();
-  const list = visible((recent.data ?? []).map((h) => ({ ...h, adult: h.value.adult })), adult).slice(0, 6);
+  // Одна карточка на тайтл: записи с разных источников склеиваются (lib/recent).
+  const known: KnownTitle[] = [
+    ...library.map((i) => ({ id: i.detail.meta?.uid || `dir:${i.title.dir}`, title: i.detail.meta?.title ?? i.title.title, sources: i.detail.meta?.sources })),
+    ...(nodir.data ?? []).map((a) => ({ id: a.uid, title: a.title })),
+  ];
+  const { list: uniq, stale } = dedupeRecent(recent.data ?? [], known);
+  const staleKey = stale.join("\n");
+  useEffect(() => {
+    // Старые дубли известного тайтла из истории убираем (синкается на все устройства).
+    if (!staleKey) return;
+    void Promise.all(staleKey.split("\n").map((key) => call("history_remove", { kind: "recent", key })))
+      .then(() => queryClient.invalidateQueries({ queryKey: ["history", "recent"] }))
+      .catch(() => {});
+  }, [staleKey]);
+  const list = visible(uniq.map((h) => ({ ...h, adult: h.value.adult })), adult).slice(0, 6);
   if (list.length === 0) return null;
   const href = (v: RecentValue, dir?: string, uid?: string) =>
     dir ? `/title?dir=${encodeURIComponent(dir)}` : uid ? `/title?uid=${encodeURIComponent(uid)}` : `/search?q=${encodeURIComponent(v.title)}`;
