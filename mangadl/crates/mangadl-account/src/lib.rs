@@ -8,6 +8,7 @@ pub mod devices; // S4
 pub mod events;
 pub mod history;
 pub mod import_v2;
+pub mod remote;
 pub mod reports;
 pub mod settings;
 pub mod sim;

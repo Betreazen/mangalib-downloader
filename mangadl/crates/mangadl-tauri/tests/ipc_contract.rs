@@ -650,6 +650,56 @@ fn s1_commands_are_registered() {
         "settings_get",
         "settings_patch",
         "token_sources",
+        "state_by_uid",
+        "titles_without_dir",
+        "state_patch_uid",
+        "remove_bookmark_uid",
     ];
     assert_eq!(mangadl_tauri_lib::S1_COMMANDS, want);
+}
+
+/// D60: формы команд для тайтлов без папки на этом ПК (S2 подключает фейк).
+#[test]
+fn d60_uid_shapes_match_frontend() {
+    use mangadl_sync::ipc::{RemoteTitle, TitleMeta, UidState};
+    use serde_json::json;
+    let st = UidState {
+        uid: "u1".into(),
+        state: mangadl_core::TitleState::default(),
+        meta: Some(TitleMeta {
+            title: "Берсерк".into(),
+            cover_url: "c".into(),
+            sources: [("mangalib".to_string(), "1".to_string())].into(),
+            adult: false,
+        }),
+    };
+    let v = serde_json::to_value(&st).unwrap();
+    assert_eq!(
+        v["meta"],
+        json!({"title": "Берсерк", "cover_url": "c", "sources": {"mangalib": "1"}, "adult": false})
+    );
+    assert_eq!(v["uid"], "u1");
+    // state — ровно та же форма, что у state_get.
+    assert_eq!(
+        v["state"],
+        serde_json::to_value(mangadl_core::TitleState::default()).unwrap()
+    );
+    let r = RemoteTitle {
+        uid: "u1".into(),
+        title: "Берсерк".into(),
+        cover_url: "c".into(),
+        adult: false,
+        tracked: true,
+        progress: Some(mangadl_core::library::Progress {
+            chapter: "1-3".into(),
+            page: 7,
+            updated_at: 5,
+        }),
+        updated_at: 5000,
+    };
+    assert_eq!(
+        serde_json::to_value(r).unwrap(),
+        json!({"uid": "u1", "title": "Берсерк", "cover_url": "c", "adult": false, "tracked": true,
+               "progress": {"chapter": "1-3", "page": 7, "updated_at": 5}, "updated_at": 5000})
+    );
 }
