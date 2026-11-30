@@ -47,8 +47,10 @@ export function routeOf(route: string | null | undefined, dirByUid: (uid: string
   if (route.startsWith("/")) return route;
   if (route === "about") return "/settings/about";
   if (route.startsWith("title:")) {
-    const dir = dirByUid(route.slice(6));
-    return dir ? `/title?dir=${encodeURIComponent(dir)}` : "/mine";
+    const uid = route.slice(6);
+    const dir = dirByUid(uid);
+    // Нет папки (D60) или библиотека ещё не загружена (холодный старт) — тайтл по uid.
+    return dir ? `/title?dir=${encodeURIComponent(dir)}` : `/title?uid=${encodeURIComponent(uid)}`;
   }
   return null;
 }
