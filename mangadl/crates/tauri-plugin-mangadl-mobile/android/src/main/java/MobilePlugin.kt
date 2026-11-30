@@ -200,23 +200,28 @@ class MobilePlugin(private val activity: Activity) : Plugin(activity) {
     @Command
     fun downloadServiceStart(invoke: Invoke) {
         val a = invoke.parseArgs(ServiceArgs::class.java)
-        DownloadService.send(activity, DownloadService.ACTION_START, a.title, a.text, a.progress)
-        invoke.resolve()
+        // Всегда отвечаем: Rust не должен ждать ответа, которого не будет.
+        runCatching { DownloadService.send(activity, DownloadService.ACTION_START, a.title, a.text, a.progress) }
+            .onSuccess { invoke.resolve() }
+            .onFailure { invoke.reject("сервис скачки: ${it.message}") }
     }
 
     @Command
     fun downloadServiceUpdate(invoke: Invoke) {
         val a = invoke.parseArgs(ServiceArgs::class.java)
-        DownloadService.send(activity, DownloadService.ACTION_UPDATE, a.title, a.text, a.progress)
-        invoke.resolve()
+        // Всегда отвечаем: Rust не должен ждать ответа, которого не будет.
+        runCatching { DownloadService.send(activity, DownloadService.ACTION_UPDATE, a.title, a.text, a.progress) }
+            .onSuccess { invoke.resolve() }
+            .onFailure { invoke.reject("сервис скачки: ${it.message}") }
     }
 
     /** `text` непустой — итоговое уведомление («Скачано 42 гл.»). */
     @Command
     fun downloadServiceStop(invoke: Invoke) {
         val a = invoke.parseArgs(ServiceArgs::class.java)
-        DownloadService.send(activity, DownloadService.ACTION_STOP, a.title, a.text, -1)
-        invoke.resolve()
+        runCatching { DownloadService.send(activity, DownloadService.ACTION_STOP, a.title, a.text, -1) }
+            .onSuccess { invoke.resolve() }
+            .onFailure { invoke.reject("сервис скачки: ${it.message}") }
     }
 
     @Command

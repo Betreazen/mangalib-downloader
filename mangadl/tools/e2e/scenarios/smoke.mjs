@@ -1,13 +1,14 @@
 // Смоук на React-UI (S2) против mock-сайта: вход dev-session на локальном
 // mangadl-server → реестр из одного mock → поиск → тайтл → скачка → Моё → читалка.
 //   cargo build -p mangadl-server && node tools/e2e/build.mjs
-// На эмуляторе вход без Google — забота S5 (сервер хоста ему не виден).
+// На эмуляторе — тот же вход: засеянный дом в песочнице + adb reverse (S5).
 import path from "node:path";
 import { downloadAll, openReader, MOCK_TITLE, waitShell, launchSignedIn } from "../lib/flows.mjs";
 
 export default async function smoke({ launch, server, journal, live, android }) {
   if (live) throw new Error("smoke рассчитан на mock-режим (без --live)");
-  const app = android ? await launch() : (await launchSignedIn({ launch, server })).app;
+  // S5: на эмуляторе свой порт сервера сессии (8790, ORCHESTRATION.md).
+  const app = (await launchSignedIn({ launch, server, android }, android ? { port: 8790, name: "e2e-phone" } : {})).app;
   let outputRoot;
 
   await journal.step("Запуск: окно и реестр из одного mock", async () => {

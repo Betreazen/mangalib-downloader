@@ -77,14 +77,22 @@ export async function openReader(app, title = MOCK_TITLE) {
 // ---- Вход без Google (S1 dev-session) ----
 
 
-/** Дом экземпляра с уже выполненным входом (раскладка S1: accounts/last.json + session). */
-function seedHome({ userId, deviceId, token, server }) {
+/** Файлы дома с уже выполненным входом (раскладка S1: accounts/last.json + session). */
+function seedFiles({ userId, deviceId, token, server }) {
+  return {
+    "app-data/accounts/last.json": JSON.stringify({ user_id: userId, server }),
+    [`app-data/accounts/${userId}/device_id`]: deviceId,
+    [`app-data/accounts/${userId}/session`]: token,
+  };
+}
+
+/** Дом экземпляра на ПК с уже выполненным входом. */
+function seedHome(who) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "mangadl-e2e-s2-"));
-  const dir = path.join(home, "app-data", "accounts", userId);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(home, "app-data", "accounts", "last.json"), JSON.stringify({ user_id: userId, server }));
-  fs.writeFileSync(path.join(dir, "device_id"), deviceId);
-  fs.writeFileSync(path.join(dir, "session"), token);
+  for (const [rel, content] of Object.entries(seedFiles(who))) {
+    fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true });
+    fs.writeFileSync(path.join(home, rel), content);
+  }
   return home;
 }
 
@@ -93,7 +101,7 @@ function seedHome({ userId, deviceId, token, server }) {
  * на Главной (без онбординга). → { app, srv, email, home, env, deviceId } — `home` и `env`
  * нужны для перезапуска того же «устройства».
  */
-export async function launchSignedIn({ launch, server }, { name = "e2e-pc", nick = "e2e", srv: given, email: givenEmail, port = 8791, ...opts } = {}) {
+export async function launchSignedIn({ launch, server, android }, { name = "e2e-pc", nick = "e2e", srv: given, email: givenEmail, port = 8791, ...opts } = {}) {
   // srv/email — второе «устройство» того же пользователя на том же сервере.
   // port: локальный сервер своей сессии (ORCHESTRATION.md; 8791 — S2).
   const srv = given ?? (await server({ port }));
@@ -108,9 +116,17 @@ export async function launchSignedIn({ launch, server }, { name = "e2e-pc", nick
   if (!dr.ok) throw new Error(`/v1/devices → ${dr.status}`);
   const deviceId = (await dr.json()).find((d) => d.current)?.id;
   if (!deviceId) throw new Error("dev-session: нет текущего устройства в /v1/devices");
-  const home = seedHome({ userId: me.id, deviceId, token, server: srv.url });
   const env = { MANGADL_SERVER: srv.url };
-  const app = await launch({ home, env, ...opts });
+  let home = null;
+  let app;
+  if (android) {
+    // Эмулятор (S5): тот же засеянный дом, но в песочнице приложения (run-as);
+    // MANGADL_SERVER на 127.0.0.1 стенд пробрасывает adb reverse.
+    app = await launch({ seed: seedFiles({ userId: me.id, deviceId, token, server: srv.url }), env, ...opts });
+  } else {
+    home = seedHome({ userId: me.id, deviceId, token, server: srv.url });
+    app = await launch({ home, env, ...opts });
+  }
   // nick: null — оставить без ника (сценарий онбординга).
   if (!me.nick && nick) {
     await app.invoke("set_nick", { nick });

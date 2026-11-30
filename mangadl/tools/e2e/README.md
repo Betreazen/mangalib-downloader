@@ -123,6 +123,7 @@ device-sim на заглушке, читалка базы уведомлений
 | `install` | тихая установка E2E-сборки → запуск → удаление без следов | ПК (нужен `build.mjs --installer`) |
 | `server-smoke` | локальный mangadl-server: health, dev-сессия, `/v1/me`, 401 | без GUI (нужен `cargo build -p mangadl-server`) |
 | `plugin` | мобильный плагин: insets, open_url, сессия в Keystore, проба входа Google, foreground-service | `--android` (на ПК — заглушки) |
+| `storage` | без «Доступа ко всем файлам» — папка внутри приложения; с ним — `/storage/emulated/0/MangaDL`, скачка видна снаружи | `--android` |
 | `download-bg` | 40 глав, приложение свёрнуто (HOME): сервис на переднем плане, итоговое уведомление, все главы на диске | `--android` |
 | `tray` (S4) | трей, подсказка, крестик → трей, «Открыть», второй запуск, автозапуск, трей выкл. → выход | ПК, `--port 9224` |
 | `notify` (S4) | тост доходит до Windows (по базе уведомлений) | только установленная сборка, через `installed-e2e.ps1` |
@@ -225,6 +226,11 @@ node tools/e2e/run.mjs smoke --android           # тот же смоук на �
 5. запускает приложение, ищет сокет `webview_devtools_remote_<pid>` и
    делает `adb forward` на CDP-порт, дальше тот же `connectOverCDP` и тот
    же `App`.
+
+**Сеть эмулятора.** Mock доступен через `adb reverse` (127.0.0.1 в эмуляторе =
+ПК). `10.0.2.2` (NAT эмулятора) не используем: эмулятор, запущенный из
+окружения с `HTTP_PROXY` (VPN-прокси этого ПК), гонит весь TCP гостя через
+прокси, и `10.0.2.2` до ПК не доходит.
 
 APK собирается `scripts/android-apk.sh` с `EXTRA_FEATURES=devtools,tauri/devtools`
 (e2e.env и отладка WebView в release-профиле), свой `CARGO_TARGET_DIR=C:/mdlt-e2e`.

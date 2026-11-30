@@ -94,7 +94,7 @@ build` для повседневной работы не нужен. Эмуля�
 | Выбор папки | `commands.rs::pick_output_dir` / `default_output_dir` | cfg-разделены: desktop — диалог; Android — возвращают app-dir |
 | Раскладка на диск | `FsStorage` | переиспользуется как есть — app-dir на Android это обычный путь ФС |
 | mobile entry / cdylib | `lib.rs` (`mobile_entry_point`), `Cargo.toml` (`crate-type`) | готово |
-| SAF-папка (произвольная) | — | **follow-up** (см. §«Хранилище» ниже) |
+| Общая папка MangaDL | плагин (`storage_status`) + `commands.rs::pick_output_dir` (Android) | **готово** (v3-S5); SAF не делаем (Q-S5-2) |
 | foreground-service | `tauri-plugin-mangadl-mobile` (`DownloadService`) + `mangadl-tauri/src/mobile_service.rs` | **готово** (v3-S5, см. §«Фоновая скачка») |
 
 Решение по хранилищу (ponytail): на Android v1 пишем в **app external files
@@ -208,16 +208,22 @@ CARGO_TARGET_DIR="C:/mdlt" cargo tauri android build --apk -- --no-default-featu
 
 Секреты (keystore, пароли) — вне репо (правило security), как и `tokens.json`.
 
-## Хранилище на Android
+## Хранилище на Android (v3-S5, спека S5 § 8)
 
-- **v1 (задел, `android.rs`):** корень вывода = app external files dir через
-  `app.path()` (Tauri `PathResolver`). `FsStorage` пишет туда напрямую — та же
-  раскладка `<тайтл>/<источник>/<глава>/original|converted/` + CBZ, что desktop
-  (единая раскладка). Не требует SAF-разрешений, переживает переустановку скоупа.
-- **follow-up (произвольная папка):** системный пикер SAF отдаёт `content://`
-  URI, который `std::fs` не открывает. Тогда — вторая реализация
-  `OutputStorage` (`SafStorage`) поверх `tauri-plugin-fs`/JNI DocumentFile.
-  Ядро не меняется — оно знает только трейт.
+- **По умолчанию — внутри приложения** (`app_data_dir/MangaDL`): разрешений не
+  нужно, но Android стирает папку вместе с приложением при его удалении.
+- **Общая папка `/storage/emulated/0/MangaDL`** — с разрешением «Доступ ко всем
+  файлам» (`MANAGE_EXTERNAL_STORAGE`; APK раздаём сами, ограничения Google Play
+  нас не касаются). Переживает удаление приложения, видна файловым менеджерам.
+  Ядро не меняется: обычный путь ФС, `FsStorage` и читалка как есть.
+- `pick_output_dir` на Android: доступ есть — отдаёт общую папку; нет — открывает
+  системный экран разрешения и пока отдаёт app-каталог. Для онбординга есть
+  IPC плагина `storage_status` / `storage_request_all_files`.
+- SAF (`content://`, вторая реализация `OutputStorage`) не делаем, пока нет
+  публикации в Google Play (решение Q-S5-2).
+- Проверка: `node tools/e2e/run.mjs storage --android`. Отзыв доступа к
+  хранилищу Android делает, убивая процесс приложения, — в сценариях appop
+  меняется только на `allow`, сброс в конце.
 
 ## Фоновая скачка (сделано, v3-S5)
 
