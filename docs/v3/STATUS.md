@@ -14,6 +14,7 @@
 ## Ждёт решения пользователя
 
 - **ПРИЁМКА 0.3.0 (пользователь):** приложение уже установлено на этом ПК и на ноутбуке. Идти по `docs/v3/ACCEPTANCE.md`. Баги — оркестратору.
+- **Бэкап секретов (пользователю):** скопировать `C:/Users/ampro/.mangadl-secrets/` вне ПК — там ключи подписи updater (D58) и Android (D62), OAuth-секреты. Потеря ключа = нельзя выпустить обновление поверх.
 
 - **Приёмка живого входа (для пользователя, в конце):** `mangadl/scripts/s1-acceptance.ps1`, шаги — docs/v3/S1-SIM.md «Приёмка на tidewill».
 - **Для S5 (Android, позже):** Web OAuth client в том же проекте Google (GOOGLE-OAUTH.md §7), его ID — в `MANGADL_GOOGLE_CLIENT_IDS` на tidewill и `MANGADL_GOOGLE_WEB_CLIENT_ID` при сборке APK; Android client с SHA-1 ключа подписи.
