@@ -33,15 +33,18 @@ pub fn set_output_root(output_root: String) {
 
 #[tauri::command]
 pub fn auth_status() -> AuthStatus {
+    let (server, source) = crate::account_hub::server_with_source();
     let Some(a) = hub().active() else {
         return AuthStatus {
             signed_in: false,
             user: None,
             nick: None,
-            server: server_url(),
+            server,
             last_sync: None,
             pending: 0,
             email: None,
+            server_source: source.into(),
+            google_configured: google_configured(),
         };
     };
     let nick = a.account.meta_get("nick").ok().flatten();
@@ -61,8 +64,26 @@ pub fn auth_status() -> AuthStatus {
             .and_then(|s| s.parse().ok()),
         pending: a.account.pending().unwrap_or(0),
         email: a.account.meta_get("email").ok().flatten(),
+        server_source: source.into(),
+        google_configured: google_configured(),
     }
 }
+
+#[cfg(desktop)]
+fn google_configured() -> bool {
+    crate::auth::OAuthClient::from_env().is_some()
+}
+
+#[cfg(not(desktop))]
+fn google_configured() -> bool {
+    web_client_id().is_some()
+}
+
+/// Как собрать релиз со входом — в лог (mangadl.log), не в окно.
+const BUILD_HINT: &str = "релиз собирается scripts/release.ps1: он вшивает при сборке \
+(option_env!) MANGADL_GOOGLE_CLIENT_ID/_SECRET, MANGADL_GOOGLE_WEB_CLIENT_ID (APK) и \
+MANGADL_SERVER из ~/.mangadl-secrets; прямой cargo/tauri build без этих env даёт сборку \
+без входа. Проверка: auth_status.google_configured=true и server_source=built";
 
 /// Весь вход §7: браузер → loopback → id_token → сессия сервера. Ответ
 /// сразу, итог — событие `auth://done`.
@@ -98,8 +119,10 @@ async fn google_id_token(
     cancel: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<(String, Option<String>), String> {
     use tauri_plugin_opener::OpenerExt;
-    let oauth = crate::auth::OAuthClient::from_env()
-        .ok_or("сборка без MANGADL_GOOGLE_CLIENT_ID — вход через Google недоступен")?;
+    let Some(oauth) = crate::auth::OAuthClient::from_env() else {
+        tracing::error!("нет MANGADL_GOOGLE_CLIENT_ID ни в env, ни в сборке; {BUILD_HINT}");
+        return Err("сборка без MANGADL_GOOGLE_CLIENT_ID — вход через Google недоступен".into());
+    };
     let open = |url: &str| {
         app.opener()
             .open_url(url, None::<&str>)
@@ -126,7 +149,10 @@ async fn google_id_token(
     _cancel: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<(String, Option<String>), String> {
     use base64::Engine;
-    let web = web_client_id().ok_or("вход на телефоне ещё не настроен (нет Web client ID)")?;
+    let Some(web) = web_client_id() else {
+        tracing::error!("нет MANGADL_GOOGLE_WEB_CLIENT_ID ни в env, ни в сборке; {BUILD_HINT}");
+        return Err("вход на телефоне ещё не настроен (нет Web client ID)".into());
+    };
     let nonce = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
     let (app, n) = (app.clone(), nonce.clone());
     // google_sign_in блокирует поток до выбора аккаунта.

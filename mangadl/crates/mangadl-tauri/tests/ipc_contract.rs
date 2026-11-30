@@ -551,11 +551,14 @@ fn s1_shapes_match_frontend() {
         last_sync: Some(1),
         pending: 2,
         email: Some("k@x.io".into()),
+        server_source: "built".into(),
+        google_configured: true,
     };
     assert_eq!(
         serde_json::to_value(&st).unwrap(),
         json!({"signed_in": true, "user": {"id": "u", "nick": null}, "nick": null,
-               "server": "http://x", "last_sync": 1, "pending": 2, "email": "k@x.io"})
+               "server": "http://x", "last_sync": 1, "pending": 2, "email": "k@x.io",
+               "server_source": "built", "google_configured": true})
     );
     let done = SyncDone {
         pulled: 1,
