@@ -2,7 +2,7 @@
 // за S5). Обход всех экранов со снимками (adb screencap); ошибка навигации не
 // валит обход — пишется в журнал. Не проверка, а материал для мобильной вёрстки.
 //   node tools/e2e/run.mjs mobile-audit --android
-import { go, LIBRARY, launchSignedIn, MOCK_TITLE, waitShell } from "../lib/flows.mjs";
+import { downloadAll, go, LIBRARY, launchSignedIn, MOCK_TITLE, openReader, waitShell } from "../lib/flows.mjs";
 
 export default async function mobileAudit({ launch, server, journal, android }) {
   if (!android) throw new Error("mobile-audit — сценарий для --android");
@@ -24,25 +24,9 @@ export default async function mobileAudit({ launch, server, journal, android }) 
 
   await screen("Главная", () => waitShell(app));
 
-  // Контент для «Моё» и читалки — скачка через IPC (экран тут не важен).
-  await journal.step(
-    "Подготовка: скачать тайтл через IPC",
-    async () => {
-      const outputRoot = await app.invoke("default_output_dir");
-      const chapters = await app.invoke("get_chapters", { sourceId: "mock", mangaId: "e2e-1" });
-      const r = await app.invoke("download_chapters", {
-        sourceId: "mock",
-        mangaId: "e2e-1",
-        mangaTitle: MOCK_TITLE,
-        cover: null,
-        chapters,
-        outputRoot,
-        opts: { make_cbz_files: false, skip_existing: true },
-      });
-      return { done: r.chapters_done };
-    },
-    { shot: false },
-  );
+  // Контент для «Моё» и читалки — скачка через UI (как smoke): прямой
+  // download_chapters в default_output_dir библиотека не видела.
+  await journal.step("Подготовка: скачать тайтл", () => downloadAll(app), { shot: false });
 
   await screen("Поиск: результаты", async () => {
     await go(app, /Поиск/);
@@ -62,10 +46,13 @@ export default async function mobileAudit({ launch, server, journal, android }) 
 
   await screen("Моё", () => go(app, LIBRARY));
 
-  await screen("Читалка", async () => {
-    await page.getByRole("link", { name: new RegExp(MOCK_TITLE) }).first().click();
-    await page.getByRole("link", { name: /▶ (Читать с начала|Продолжить)/ }).click();
-    await page.getByRole("img", { name: /^стр\. \d+$/ }).first().waitFor({ timeout: 15_000 });
+  await screen("Читалка", () => openReader(app));
+
+  await screen("Главная: «Продолжить чтение»", async () => {
+    await page.keyboard.press("Escape"); // выйти из читалки
+    await pause(500);
+    await go(app, /Главная/);
+    await page.getByText("Продолжить чтение").first().waitFor({ timeout: 10_000 });
   });
 
   await screen("Топ-100", async () => {

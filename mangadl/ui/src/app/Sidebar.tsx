@@ -43,8 +43,8 @@ export function Sidebar() {
   const fresh = (auto.data ?? []).filter((o) => o.count > 0).length;
 
   return (
-    <aside className="sticky top-0 flex h-screen w-[232px] shrink-0 flex-col gap-7 border-r-2 border-rule bg-bg-deep px-4 py-[22px] max-lg:w-16 max-lg:items-center max-lg:px-2">
-      <div className="flex items-center gap-2.5">
+    <aside className="sticky top-0 flex h-screen w-[232px] shrink-0 flex-col gap-7 border-r-2 border-rule bg-bg-deep px-4 py-[22px] max-lg:w-16 max-lg:items-center max-lg:px-2 mob:fixed mob:inset-x-0 mob:top-auto mob:bottom-0 mob:z-40 mob:h-auto mob:w-full mob:flex-row mob:gap-0 mob:border-t-2 mob:border-r-0 mob:px-1 mob:pt-1 mob:pb-[calc(4px+var(--safe-b))]">
+      <div className="flex items-center gap-2.5 mob:hidden">
         <span className="font-display text-[26px] leading-none text-accent-2" aria-hidden="true">
           漫
         </span>
@@ -55,7 +55,7 @@ export function Sidebar() {
         <button
           type="button"
           onClick={() => setUi({ palette: true })}
-          className="flex w-full cursor-pointer items-center justify-between border-2 border-rule-soft px-3 py-[9px] text-[14px] font-medium text-dim [@media(hover:hover)]:hover:border-fg max-lg:w-11 max-lg:justify-center max-lg:px-0"
+          className="flex w-full cursor-pointer items-center justify-between border-2 border-rule-soft px-3 py-[9px] text-[14px] font-medium text-dim [@media(hover:hover)]:hover:border-fg max-lg:w-11 max-lg:justify-center max-lg:px-0 mob:hidden"
         >
           <span className="flex items-center gap-2">
             <Search size={16} aria-hidden="true" />
@@ -65,7 +65,7 @@ export function Sidebar() {
         </button>
       </RailTip>
 
-      <nav aria-label="Разделы" className="flex w-full flex-col gap-1.5">
+      <nav aria-label="Разделы" className="flex w-full flex-col gap-1.5 mob:w-auto mob:flex-1 mob:flex-row mob:gap-0">
         {SECTIONS.map(({ to, label, icon: Icon, match }) => {
           const on = match(path);
           return (
@@ -74,7 +74,7 @@ export function Sidebar() {
                 href={to}
                 aria-current={on ? "page" : undefined}
                 className={clsx(
-                  "relative flex w-full items-center gap-3 border-2 px-3 py-2.5 text-[15px] font-medium no-underline max-lg:justify-center max-lg:px-0",
+                  "relative flex w-full items-center gap-3 border-2 px-3 py-2.5 text-[15px] font-medium no-underline max-lg:justify-center max-lg:px-0 mob:min-h-11 mob:flex-1",
                   on
                     ? "-translate-x-0.5 -translate-y-0.5 border-rule bg-accent text-accent-fg shadow-[3px_3px_0_var(--rule)]"
                     : "border-transparent text-fg-2 [@media(hover:hover)]:hover:border-rule-soft [@media(hover:hover)]:hover:text-fg",
@@ -99,7 +99,7 @@ export function Sidebar() {
         })}
       </nav>
 
-      <div className="mt-auto flex w-full flex-col gap-3.5">
+      <div className="mt-auto flex w-full flex-col gap-3.5 mob:mt-0 mob:w-auto mob:flex-row mob:items-center mob:gap-1">
         <MiniDownloads onOpen={() => setUi({ downloads: true })} />
         <Account />
       </div>

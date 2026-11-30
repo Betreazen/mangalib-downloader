@@ -34,8 +34,8 @@ export function Settings() {
   const [, params] = useRoute("/settings/:section");
   const section = params?.section ?? "account";
   return (
-    <div className="px-9 pt-7 pb-9">
-      <div className="grid grid-cols-[220px_minmax(0,1fr)] gap-8 max-lg:grid-cols-1">
+    <div className="px-9 pt-7 pb-9 mob:px-4 mob:pt-4">
+      <div className="grid grid-cols-[220px_minmax(0,1fr)] gap-8 max-lg:grid-cols-1 mob:gap-5">
         <nav aria-label="Подразделы настроек" className="flex flex-col gap-1">
           <h1 className="font-display m-0 mb-5 text-[34px] leading-none font-normal">Настройки</h1>
           {SECTIONS.map(([id, label]) => (
@@ -213,7 +213,7 @@ function Account() {
       <Dialog.Root open={unsynced != null} onOpenChange={(o) => !o && setUnsynced(null)}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/60" />
-          <Dialog.Content className="fixed top-1/3 left-1/2 z-50 flex w-[440px] -translate-x-1/2 flex-col gap-4 border-2 border-rule bg-panel p-6 shadow-[6px_6px_0_var(--crit)]">
+          <Dialog.Content className="fixed top-1/3 left-1/2 z-50 flex w-[440px] mob:w-[calc(100%-32px)] -translate-x-1/2 flex-col gap-4 border-2 border-rule bg-panel p-6 shadow-[6px_6px_0_var(--crit)]">
             <Dialog.Title className="font-display m-0 text-[22px] font-normal">Нет связи с сервером</Dialog.Title>
             <Dialog.Description className="m-0 text-fg-2">
               {unsynced} несинхронизированных изменений пропадут, если выйти сейчас.
@@ -478,7 +478,7 @@ function ReaderPrefs() {
   return (
     <Card title="Читалка">
       <p className="m-0 text-[14px] text-fg-2">Масштаб, направление (RTL) и режим (страницы или лента) запоминаются для каждого тайтла и синхронизируются между устройствами.</p>
-      <dl className="m-0 grid grid-cols-[140px_1fr] gap-x-6 gap-y-1.5 text-[13px]">
+      <dl className="m-0 grid grid-cols-[140px_1fr] mob:grid-cols-[110px_minmax(0,1fr)] gap-x-6 mob:gap-x-3 gap-y-1.5 text-[13px]">
         {[
           ["← →, Пробел", "страницы"],
           ["[ ]", "главы"],

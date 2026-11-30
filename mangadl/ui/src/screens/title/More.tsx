@@ -103,7 +103,7 @@ export function More({ m }: { m: TitleModel }) {
         </section>
       </div>
 
-      <footer className="sticky bottom-0 z-10 -mx-9 flex flex-wrap items-center justify-between gap-4 border-t-2 border-rule bg-bg-deep px-9 py-3.5">
+      <footer className="sticky bottom-0 z-10 -mx-9 flex flex-wrap items-center justify-between gap-4 border-t-2 border-rule bg-bg-deep px-9 py-3.5 mob:bottom-[var(--tabs-h)] mob:-mx-4 mob:gap-2 mob:px-4 mob:py-2.5">
         <span className="num text-[13px] text-fg-2">
           <b className="text-[18px] text-fg">{chosen.length}</b> гл. выбрано{avg > 0 && chosen.length > 0 && ` · ~${mb} МБ`}{src && ` · ${sourceName(src.result.source_id)}, ${branchLabel}`}
         </span>

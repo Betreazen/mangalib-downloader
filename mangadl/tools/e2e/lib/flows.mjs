@@ -110,6 +110,18 @@ export async function launchSignedIn({ launch, server, android }, { name = "e2e-
   const r = await fetch(`${srv.url}/v1/me`, { headers: { authorization: `Bearer ${token}`, "x-mangadl-version": "99.0.0" } });
   if (!r.ok) throw new Error(`/v1/me → ${r.status}`);
   const me = await r.json();
+  // Android (S5-09): ник ставим на сервере до запуска — тогда окно получает его
+  // синком (auth://nick) без page.reload(): reload посреди IPC теряет ответы
+  // Tauri, на Android они приходят через eval («reading 'runCallback'»).
+  if (android && !me.nick && nick) {
+    const nr = await fetch(`${srv.url}/v1/me/nick`, {
+      method: "PUT",
+      headers: { authorization: `Bearer ${token}`, "x-mangadl-version": "99.0.0", "content-type": "application/json" },
+      body: JSON.stringify({ nick }),
+    });
+    if (!nr.ok) throw new Error(`/v1/me/nick → ${nr.status}`);
+    me.nick = nick;
+  }
   // id устройства — серверный (dev-session заводит uuid), как при настоящем входе;
   // иначе инвентарь подписан id, которого нет в /v1/devices.
   const dr = await fetch(`${srv.url}/v1/devices`, { headers: { authorization: `Bearer ${token}`, "x-mangadl-version": "99.0.0" } });
@@ -139,8 +151,9 @@ export async function launchSignedIn({ launch, server, android }, { name = "e2e-
       if (Date.now() > deadline) throw new Error("ник не пришёл синком за 20 с");
       await new Promise((r) => setTimeout(r, 300));
     }
-    // Окно стартовало без ника и стоит на онбординге — открыть заново с ником.
-    await app.page.reload();
+    // Окно стартовало без ника и стоит на онбординге — открыть заново с ником
+    // (на Android React сам перечитывает вход по auth://nick).
+    if (!android) await app.page.reload();
   }
   if (me.nick || nick) {
     try {

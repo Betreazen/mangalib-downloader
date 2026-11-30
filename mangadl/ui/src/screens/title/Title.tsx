@@ -48,7 +48,7 @@ export function Title() {
   if (!m.name) return <p className="px-9 pt-7 text-dim">Открываю тайтл…</p>;
 
   return (
-    <div className="flex flex-col gap-7 px-9 pt-6 pb-9">
+    <div className="flex flex-col gap-7 px-9 pt-6 pb-9 mob:gap-5 mob:px-4 mob:pt-4">
       {from ? (
         <Link href={`/search?q=${encodeURIComponent(from)}`} className="self-start text-[14px] text-link">
           ← Поиск: «{from}»{m.sources.length > 0 && ` · ${plural(m.sources.length, ["сайт", "сайта", "сайтов"])}`}
@@ -93,7 +93,7 @@ function Compact({ m, onClose }: { m: TitleModel; onClose: () => void }) {
     <header className="flex items-center gap-4">
       <Cover title={m.name} src={m.cover} label={0} className="w-16" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <h1 className="font-display m-0 truncate text-[30px] leading-none font-normal">{m.name}</h1>
+        <h1 className="font-display m-0 truncate text-[30px] leading-none font-normal mob:text-[22px] mob:leading-tight mob:whitespace-normal">{m.name}</h1>
         <span className="num text-[12px] text-dim">
           {m.sources.length} источников{here > 0 && ` · на этом ПК ${here}${total ? ` из ${total}` : ""}`}
         </span>
@@ -128,8 +128,8 @@ function Hero({ m }: { m: TitleModel }) {
 
 
   return (
-    <section className="rise grid grid-cols-[250px_minmax(0,1fr)] gap-9">
-      <Cover title={m.name} src={m.cover} label={34} className="w-[250px] shadow-[8px_8px_0_var(--accent-2)]" />
+    <section className="rise grid grid-cols-[250px_minmax(0,1fr)] gap-9 mob:grid-cols-1 mob:gap-5">
+      <Cover title={m.name} src={m.cover} label={34} className="w-[250px] shadow-[8px_8px_0_var(--accent-2)] mob:w-[160px]" />
       <div className="flex min-w-0 flex-col gap-3.5">
         <div className="flex flex-wrap gap-2">
           {d?.genres.map((g) => <Chip key={g}>{g}</Chip>)}
@@ -137,7 +137,7 @@ function Hero({ m }: { m: TitleModel }) {
           {d?.author && <Chip>{d.author}</Chip>}
           {m.adultTitle && <Chip tone="adult">18+</Chip>}
         </div>
-        <h1 className="font-display m-0 text-[56px] leading-[1.02] font-normal">{m.name}</h1>
+        <h1 className="font-display m-0 text-[56px] leading-[1.02] font-normal mob:text-[32px]">{m.name}</h1>
         {alt.length > 0 && <span className="text-[15px] text-fg-2">{alt.join(" · ")}</span>}
         {d?.description && <p className="m-0 max-w-[62ch] text-[15px] text-fg-2">{d.description}</p>}
 

@@ -17,7 +17,7 @@ export function Tour() {
     <aside
       role="dialog"
       aria-label={`Подсказка ${step + 1} из ${TIPS.length}`}
-      className="fixed bottom-6 left-[260px] z-30 flex w-[340px] flex-col gap-2 border-2 border-rule bg-panel p-4 shadow-[6px_6px_0_var(--accent-2)] max-lg:left-[88px]"
+      className="fixed bottom-6 left-[260px] z-30 flex w-[340px] flex-col gap-2 border-2 border-rule bg-panel p-4 shadow-[6px_6px_0_var(--accent-2)] max-lg:left-[88px] mob:right-3 mob:left-3 mob:bottom-[calc(var(--tabs-h)+12px)] mob:w-auto"
     >
       <span className="eyebrow">
         {step + 1} / {TIPS.length}
