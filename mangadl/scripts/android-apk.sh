@@ -109,6 +109,14 @@ if ! grep -q 'android-signing.gradle' "$GRADLE_APP"; then
   printf '\napply(from = "../../../../../scripts/android-signing.gradle")\n' >> "$GRADLE_APP"
 fi
 
+# Версия APK: tauri.properties пишет только `cargo tauri android build`, которого
+# скрипт не зовёт — иначе там навсегда 0.1.0 и обновление поверх не встаёт.
+# versionCode — формула tauri-cli: major*1000000 + minor*1000 + patch.
+VER=$(grep -m1 '^version' "$ROOT/Cargo.toml" | sed 's/.*"\(.*\)".*/\1/')
+IFS=. read -r VMAJ VMIN VPAT <<<"$VER"
+printf 'tauri.android.versionName=%s\ntauri.android.versionCode=%s\n' \
+  "$VER" "$((VMAJ * 1000000 + VMIN * 1000 + VPAT))" >"$GEN/app/tauri.properties"
+
 echo "== APK =="
 (cd "$GEN" && ./gradlew.bat "assemble${FLAVOR}${VARIANT}" \
   -x "rustBuild${FLAVOR}${VARIANT}" -x "rustBuildUniversal${VARIANT}" --console=plain)
